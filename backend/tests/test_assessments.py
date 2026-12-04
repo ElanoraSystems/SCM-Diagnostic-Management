@@ -1,0 +1,164 @@
+from decimal import Decimal
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from apps.assessments.models import Engagement, Snapshot
+from apps.core.refs import is_valid_ref, next_ref
+from apps.methodology.models import LegalRegisterEntry
+from tests.conftest import api, attach_evidence, score_all
+from tests.test_engine import CRITICAL
+
+pytestmark = pytest.mark.django_db
+
+
+def test_reference_scheme_has_valid_check_digit(db):
+    ref = next_ref("E")
+    assert is_valid_ref(ref) and not is_valid_ref(ref[:-1] + str((int(ref[-1]) + 1) % 10))
+    assert next_ref("E") != ref
+
+
+def test_create_engagement_builds_72_responses_8_gates_and_reference(eng):
+    e = Engagement.objects.get(pk=eng["id"])
+    assert e.responses.count() == 72 and e.gates.count() == 8
+    assert eng["reference"].endswith("-R1") and is_valid_ref(eng["enterprise_ref"])
+    assert eng["size_class"] == "small" and eng["size_provisional"] is False
+
+
+def test_tf01_end_to_end_through_the_api(world, eng):
+    score_all(world.assessor, eng["id"])
+    r = api(world.assessor).post(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert Decimal(r["ehi"]) == Decimal("40.25") and r["total_gap"] == 57
+    assert r["headline_display"].startswith("Vulnerable (capped — 7 critical gaps open")
+
+
+def test_score_needs_grade_and_grade_d_clears_score(world, eng):
+    c = api(world.assessor)
+    assert c.put(f"/api/engagements/{eng['id']}/responses/D01-SA/", {"score": 3}, format="json").status_code == 400
+    r = c.put(f"/api/engagements/{eng['id']}/responses/D01-SA/", {"score": 3, "grade": "D"}, format="json").json()
+    assert r["score"] is None  # Grade D is insufficient evidence: no score
+
+
+def test_optimistic_concurrency(world, eng):
+    c = api(world.assessor)
+    first = c.put(f"/api/engagements/{eng['id']}/responses/D01-SA/", {"score": 2, "grade": "B"}, format="json").json()
+    stale = c.put(f"/api/engagements/{eng['id']}/responses/D01-SA/", {"score": 3, "grade": "B", "revision": first["revision"] - 1},
+                  format="json")
+    assert stale.status_code == 400
+
+
+def test_na_leaves_the_domain_only_after_lead_approval(world, eng):
+    score_all(world.assessor, eng["id"], {"D08-C": {"score": None, "grade": "", "not_applicable": True, "na_rationale": "No vehicles"}})
+    pending = api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert pending["domains"]["D08"]["applicable"] == 6 and Decimal(pending["domains"]["D08"]["coverage"]) < 1
+    assert api(world.assessor).post(f"/api/engagements/{eng['id']}/responses/D08-C/approve-na/").status_code == 403
+    api(world.lead).post(f"/api/engagements/{eng['id']}/responses/D08-C/approve-na/")
+    done = api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert done["domains"]["D08"]["applicable"] == 5 and Decimal(done["coverage"]) == 1
+
+
+def test_evidence_is_hashed_deduplicated_and_validated(world, eng):
+    a = attach_evidence(world.assessor, eng["id"], ["D02-G"])
+    b = attach_evidence(world.assessor, eng["id"], ["D03-G"])
+    assert a["sha256"] == b["sha256"] and len(a["sha256"]) == 64
+    from apps.core.models import FileBlob
+
+    assert FileBlob.objects.filter(sha256=a["sha256"]).count() == 1
+    bad = api(world.assessor).post(f"/api/engagements/{eng['id']}/evidence/",
+                                   {"file": SimpleUploadedFile("x.exe", b"MZ"), "title": "x"}, format="multipart")
+    assert bad.status_code == 400
+    lie = api(world.assessor).post(f"/api/engagements/{eng['id']}/evidence/",
+                                   {"file": SimpleUploadedFile("x.pdf", b"not a pdf"), "title": "x"}, format="multipart")
+    assert lie.status_code == 400
+    dl = api(world.assessor).get(f"/api/engagements/{eng['id']}/evidence/{a['id']}/download/")
+    assert dl.status_code == 200 and b"".join(dl.streaming_content).startswith(b"%PDF")
+
+
+def test_tenant_isolation_and_client_visibility(world, eng):
+    assert api(world.viewer).get("/api/engagements/").json() == []  # not published yet
+    assert api(world.other_viewer).get(f"/api/engagements/{eng['id']}/").status_code == 404
+    assert api(world.viewer).get(f"/api/engagements/{eng['id']}/responses/").status_code in (403, 404)
+
+
+def _approve(world, eid):
+    c = api(world.assessor)
+    assert api(world.assessor).post(f"/api/engagements/{eid}/transition/", {"to": "submitted"}, format="json").status_code == 200
+    assert api(world.reviewer).post(f"/api/engagements/{eid}/transition/", {"to": "technical_review"}, format="json").status_code == 200
+    return api(world.reviewer).post(f"/api/engagements/{eid}/transition/", {"to": "approved"}, format="json")
+
+
+def test_workflow_blocks_self_approval_and_wrong_roles(world, eng):
+    score_all(world.assessor, eng["id"])
+    api(world.assessor).post(f"/api/engagements/{eng['id']}/transition/", {"to": "submitted"}, format="json")
+    Engagement.objects.filter(pk=eng["id"]).update(assessor=world.reviewer)  # reviewer is also the assessor
+    api(world.reviewer).post(f"/api/engagements/{eng['id']}/transition/", {"to": "technical_review"}, format="json")
+    r = api(world.reviewer).post(f"/api/engagements/{eng['id']}/transition/", {"to": "approved"}, format="json")
+    assert r.status_code == 403 and "Self-approval" in r.json()["detail"]
+    assert api(world.assessor).post(f"/api/engagements/{eng['id']}/transition/", {"to": "published"}, format="json").status_code == 400
+
+
+def test_final_publication_is_blocked_then_provisional_allowed(world, eng):
+    score_all(world.assessor, eng["id"])
+    assert _approve(world, eng["id"]).status_code == 200
+    blocked = api(world.lead).post(f"/api/engagements/{eng['id']}/transition/", {"to": "published"}, format="json")
+    assert blocked.status_code == 400
+    codes = {b["code"] for b in blocked.json()["blockers"]}
+    assert {"critical_evidence", "legal_register", "critical_gap_no_p1"} <= codes
+    ok = api(world.lead).post(f"/api/engagements/{eng['id']}/transition/", {"to": "published", "provisional": True}, format="json")
+    assert ok.status_code == 200
+    snap = Snapshot.objects.get(engagement_id=eng["id"])
+    assert snap.final is False and snap.data["limitations"]
+    with pytest.raises(ValueError):
+        snap.data = {}
+        snap.save()
+
+
+def test_final_publication_succeeds_when_every_gate_is_met(world, eng):
+    over = {c: {"score": 2} for c in CRITICAL}
+    score_all(world.assessor, eng["id"], over)
+    attach_evidence(world.assessor, eng["id"], sorted(CRITICAL))
+    LegalRegisterEntry.objects.update(review_status="reviewed")
+    assert _approve(world, eng["id"]).status_code == 200
+    assert api(world.lead).get(f"/api/engagements/{eng['id']}/blockers/").json() == []
+    r = api(world.lead).post(f"/api/engagements/{eng['id']}/transition/", {"to": "published"}, format="json")
+    assert r.status_code == 200 and Snapshot.objects.get(engagement_id=eng["id"]).final
+    # published outputs are now visible to the client viewer, and to nobody outside the client
+    assert len(api(world.viewer).get("/api/engagements/").json()) == 1
+    assert api(world.other_viewer).get("/api/engagements/").json() == []
+    dash = api(world.funder_user).get(f"/api/engagements/{eng['id']}/dashboard/")
+    assert dash.status_code == 404  # funder not linked to this engagement
+
+
+def test_reopen_creates_a_new_revision_and_supersedes_the_snapshot(world, eng):
+    score_all(world.assessor, eng["id"])
+    _approve(world, eng["id"])
+    r = api(world.lead).post(f"/api/engagements/{eng['id']}/transition/", {"to": "draft", "comment": "fix D02"}, format="json")
+    assert r.status_code == 200 and r.json()["revision"] == 2 and r.json()["status"] == "draft"
+    assert Snapshot.objects.get(engagement_id=eng["id"]).superseded
+
+
+def test_gate_conditional_needs_a_condition_and_pass_needs_evidence_to_publish(world, eng):
+    c = api(world.assessor)
+    assert c.put(f"/api/engagements/{eng['id']}/gates/G5/", {"status": "conditional"}, format="json").status_code == 400
+    ok = c.put(f"/api/engagements/{eng['id']}/gates/G5/", {"status": "conditional", "condition_text": "Apply for licence",
+                                                           "due_date": "2027-03-01"}, format="json")
+    assert ok.status_code == 200
+    c.put(f"/api/engagements/{eng['id']}/gates/G1/", {"status": "pass"}, format="json")
+    codes = {b["code"] for b in api(world.lead).get(f"/api/engagements/{eng['id']}/blockers/").json()}
+    assert "gate_no_evidence" in codes
+
+
+def test_client_list_is_staff_only_and_me_is_clean_when_signed_out(world):
+    assert [c["name"] for c in api(world.lead).get("/api/clients/").json()] == ["Acme Recyclers", "Other Client"]
+    assert api(world.viewer).get("/api/clients/").status_code == 403
+    from rest_framework.test import APIClient
+
+    anon = APIClient().get("/api/auth/me/")
+    assert anon.status_code == 200 and anon.content in (b"", b"null")  # no user, and no 403 in the console
+
+
+def test_tier1_returns_indicative_score_without_classification(world):
+    r = api(world.lead).post("/api/engagements/", {"name": "Screen", "client": world.client.pk, "tier": 1}, format="json").json()
+    score_all(world.assessor, r["id"])
+    out = api(world.assessor).get(f"/api/engagements/{r['id']}/calculate/").json()
+    assert out["label"] == "indicative" and out["classification"] is None

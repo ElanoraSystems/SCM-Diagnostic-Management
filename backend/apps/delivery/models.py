@@ -1,0 +1,307 @@
+"""Findings, root causes, management responses, interventions, KPIs, material flow, VCAM plans,
+beneficiaries and integrations (M10-M12, M14, M15)."""
+
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+
+from apps.assessments.models import Engagement, Evidence, Snapshot
+from apps.core.tenancy import TenantModel
+from apps.methodology.models import MethodologyVersion
+
+User = settings.AUTH_USER_MODEL
+STAGES = [(2, "Stage 2 Capability development"), (3, "Stage 3 Strategy and tactical plan"),
+          (4, "Stage 4 Operational resource enablement"), (5, "Stage 5 Performance enhancement")]
+
+
+class Finding(models.Model):
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="findings")
+    title = models.CharField(max_length=300)
+    symptom = models.TextField()
+    indicator_codes = models.JSONField(default=list, blank=True)
+    implication = models.TextField(blank=True)
+    severity = models.CharField(max_length=10, default="medium")
+    shared = models.BooleanField(default=False)  # visible to client contributors for a management response
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RootCause(models.Model):
+    """Causality rule (6.6): hypothesis, evidence both ways, a validation test and result, reviewer approval."""
+
+    class State(models.TextChoices):
+        HYPOTHESIS = "hypothesis", "Hypothesis"
+        VALIDATED = "validated", "Validated"
+        REJECTED = "rejected", "Rejected"
+
+    finding = models.ForeignKey(Finding, on_delete=models.CASCADE, related_name="causes")
+    hypothesis = models.TextField()
+    why_chain = models.JSONField(default=list, blank=True)  # Five Whys
+    supporting = models.TextField(blank=True)
+    contradicting = models.TextField(blank=True)
+    validation_test = models.TextField(blank=True)
+    validation_result = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=State.choices, default=State.HYPOTHESIS)
+    reviewer = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
+    evidence = models.ManyToManyField(Evidence, blank=True, related_name="+")
+
+
+class ManagementResponse(models.Model):
+    """Client's response to a finding. Append-only versions; never changes scores (addition to spec)."""
+
+    class Stance(models.TextChoices):
+        AGREE = "agree", "Agree"
+        DISAGREE = "disagree", "Disagree"
+        PARTIAL = "partial", "Partially agree"
+
+    class Review(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        QUERIED = "queried", "Queried"
+        REJECTED = "rejected", "Rejected"
+
+    finding = models.ForeignKey(Finding, on_delete=models.CASCADE, related_name="responses")
+    version = models.PositiveIntegerField()
+    stance = models.CharField(max_length=10, choices=Stance.choices)
+    text = models.TextField()
+    committed_action = models.TextField(blank=True)
+    owner = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    at = models.DateTimeField(auto_now_add=True)
+    review = models.CharField(max_length=10, choices=Review.choices, default=Review.PENDING)
+    review_reason = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["version"]
+
+
+class ActionTemplate(models.Model):
+    """Versioned rule/candidate action (spec 8). 72 x 6 generic entries plus the Exhibit 18 seed rules."""
+
+    methodology = models.ForeignKey(MethodologyVersion, on_delete=models.CASCADE, related_name="+")
+    code = models.CharField(max_length=30)
+    indicator_code = models.CharField(max_length=10)
+    level_min = models.PositiveSmallIntegerField(default=0)
+    level_max = models.PositiveSmallIntegerField(default=5)
+    trigger = models.TextField(blank=True)
+    investigate = models.TextField(blank=True)
+    action = models.TextField()
+    success_kpi = models.CharField(max_length=300, blank=True)
+    vcam_stage = models.PositiveSmallIntegerField(choices=STAGES)
+    containment = models.BooleanField(default=False)
+    containment_action = models.TextField(blank=True)
+    requires_validated_cause = models.BooleanField(default=False)
+    equipment_risk = models.BooleanField(default=False)
+    market_linkage = models.BooleanField(default=False)
+    status = models.CharField(max_length=12, default="provisional")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["methodology", "code"], name="uniq_action_template")]
+
+
+class Intervention(models.Model):
+    class Kind(models.TextChoices):
+        CONTAINMENT = "containment", "Critical-risk containment"
+        INVESTIGATE = "investigate", "Investigate (evidence insufficient)"
+        CAUSE = "cause", "Validated cause-specific action"
+        MATURITY = "maturity", "Maturity-based candidate"
+        MANUAL = "manual", "Consultant-added"
+
+    class State(models.TextChoices):
+        PROPOSED = "proposed", "Proposed"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        DONE = "done", "Done"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="interventions")
+    finding = models.ForeignKey(Finding, null=True, blank=True, on_delete=models.SET_NULL, related_name="interventions")
+    template = models.ForeignKey(ActionTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    cause = models.ForeignKey(RootCause, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    indicator_code = models.CharField(max_length=10, blank=True)
+    action = models.TextField()
+    rationale = models.TextField(blank=True)
+    alternatives = models.TextField(blank=True)
+    # Every intervention needs a VCAM stage tag; NOT NULL on purpose (spec 8.1).
+    vcam_stage = models.PositiveSmallIntegerField(choices=STAGES, validators=[MinValueValidator(2), MaxValueValidator(5)])
+    vcam_reason = models.TextField(blank=True)  # required when the consultant changes the default stage
+    ips_strategic = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_stakeholder = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_urgency = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_feasibility = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_dependency = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_risk = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_value = models.PositiveSmallIntegerField(null=True, blank=True)
+    ips_score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    priority = models.CharField(max_length=2, blank=True)
+    override_p1 = models.BooleanField(default=False)
+    containment_action = models.TextField(blank=True)
+    owner = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    kpi = models.CharField(max_length=300, blank=True)
+    validation_method = models.CharField(max_length=300, blank=True)
+    cost_range = models.CharField(max_length=100, blank=True)
+    benefit = models.TextField(blank=True)
+    equipment_risk = models.BooleanField(default=False)
+    market_linkage = models.BooleanField(default=False)
+    depends_on = models.ManyToManyField("self", symmetrical=False, blank=True, related_name="dependents")
+    status = models.CharField(max_length=10, choices=State.choices, default=State.PROPOSED)
+    decision_reason = models.TextField(blank=True)
+    decided_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class KPIObservation(models.Model):
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="kpis")
+    kpi = models.CharField(max_length=40)
+    period = models.DateField()
+    unit = models.CharField(max_length=20, blank=True)
+    direction = models.CharField(max_length=10, blank=True)  # higher | lower | zero
+    baseline = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    target = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    actual = models.DecimalField(max_digits=16, decimal_places=4, null=True, blank=True)
+    source = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["engagement", "kpi", "period"], name="uniq_kpi_period")]
+        ordering = ["kpi", "period"]
+
+
+class MaterialFlow(models.Model):
+    """Monthly tonnes by material (spec MaterialFlowObservation). Missing periods stay missing."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="flows")
+    site = models.CharField(max_length=200, blank=True)
+    period = models.DateField()
+    material = models.CharField(max_length=60)
+    stock_open = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    tonnes_in = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    tonnes_out = models.DecimalField(max_digits=12, decimal_places=3, default=0)  # sold / dispatched
+    residue = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    other_out = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    rejected = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    stock_close = models.DecimalField(max_digits=12, decimal_places=3, default=0)
+    sales_zar = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    source_document = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["period", "material"]
+
+
+class Beneficiary(TenantModel):
+    """Enrolled owner, prospective owner, worker or co-op member (spec Beneficiary, BP-1). Protected data."""
+
+    class Role(models.TextChoices):
+        OWNER = "owner", "Owner / manager"
+        PROSPECTIVE = "prospective_owner", "Prospective owner"
+        WORKER = "worker", "Worker"
+        MEMBER = "member", "Co-op member"
+        PICKER = "waste_picker", "Waste picker"
+
+    reference = models.CharField(max_length=30, unique=True)  # P-YY-NNNNNN-C
+    engagement = models.ForeignKey(Engagement, null=True, blank=True, on_delete=models.SET_NULL, related_name="beneficiaries")
+    enterprise_ref = models.CharField(max_length=30, blank=True)
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.WORKER)
+    full_name = models.CharField(max_length=200, blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    id_number = models.CharField(max_length=20, blank=True)
+    consent = models.JSONField(default=dict, blank=True)  # given, at, language, special_info
+    profile = models.JSONField(default=dict, blank=True)  # BP-1 and A-part answers (protected)
+    enrolled_on = models.DateField(null=True, blank=True)
+    exit_on = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.reference
+
+
+class CompetencyAssessment(models.Model):
+    beneficiary = models.ForeignKey(Beneficiary, on_delete=models.CASCADE, related_name="competencies")
+    framework = models.CharField(max_length=60)  # role framework, e.g. baler_operator
+    framework_version = models.CharField(max_length=10, default="1")
+    scores = models.JSONField(default=dict)  # element -> 0-5
+    method = models.CharField(max_length=40, blank=True)  # observation / practical task / certificate
+    assessor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    assessed_on = models.DateField(auto_now_add=True)
+
+
+class DevelopmentPlan(models.Model):
+    class Kind(models.TextChoices):
+        EDP = "EDP", "Enterprise Development Plan"
+        IDP = "IDP", "Individual Development Plan"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="plans")
+    kind = models.CharField(max_length=3, choices=Kind.choices)
+    owner = models.ForeignKey(Beneficiary, null=True, blank=True, on_delete=models.CASCADE, related_name="plans")
+    version = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=10, default="draft")  # draft | approved | superseded
+    baseline_snapshot = models.ForeignKey(Snapshot, null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PlanAction(models.Model):
+    plan = models.ForeignKey(DevelopmentPlan, on_delete=models.CASCADE, related_name="actions")
+    intervention = models.ForeignKey(Intervention, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    title = models.CharField(max_length=300)
+    vcam_stage = models.PositiveSmallIntegerField(choices=STAGES)
+    horizon = models.CharField(max_length=10, blank=True)  # 30 | 60 | 90 | long
+    mentor = models.CharField(max_length=200, blank=True)
+    owner = models.CharField(max_length=200, blank=True)
+    target_date = models.DateField(null=True, blank=True)
+    milestone = models.CharField(max_length=200, blank=True)
+    cost = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    benefit = models.TextField(blank=True)
+    actual = models.TextField(blank=True)
+    status = models.CharField(max_length=12, default="planned")  # planned | in_progress | done | blocked
+    completion_evidence = models.TextField(blank=True)
+
+
+class LockedBaseline(models.Model):
+    """Stage 1 baseline (KPI baselines, BP-5 earnings, EHI, FRI): written once, never edited."""
+
+    engagement = models.OneToOneField(Engagement, on_delete=models.PROTECT, related_name="baseline")
+    data = models.JSONField()
+    locked_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    locked_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError("The Stage 1 baseline is locked")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("The Stage 1 baseline is locked")
+
+
+class Reassessment(models.Model):
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="reassessments")
+    due_on = models.DateField()
+    label = models.CharField(max_length=30)
+    done = models.BooleanField(default=False)
+
+
+class FundingHandoff(models.Model):
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="handoffs")
+    idempotency_key = models.CharField(max_length=80, unique=True)
+    payload = models.JSONField()
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ImportBatch(models.Model):
+    """Staged import (spec 11.2): validate, preview, then commit once per idempotency key."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="imports")
+    idempotency_key = models.CharField(max_length=80, unique=True)
+    kind = models.CharField(max_length=20)  # material_flow | kpi | evidence
+    source = models.CharField(max_length=60, default="manual")  # manual fallback or an Elanora module name
+    payload = models.JSONField()
+    errors = models.JSONField(default=list)
+    status = models.CharField(max_length=10, default="staged")  # staged | committed | rejected
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)

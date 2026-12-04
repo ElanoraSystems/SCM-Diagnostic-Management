@@ -1,0 +1,585 @@
+"""Rules for findings, causes, interventions, KPIs, material flow, VCAM plans and integrations."""
+
+import datetime as dt
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.assessments import services as asvc
+from apps.assessments.models import Engagement, Evidence, Response, Status
+from apps.core.models import AuditLog
+from apps.core.refs import next_ref
+from apps.core.security import require_role
+from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
+
+from .models import (
+    ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
+    Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
+    RootCause,
+)
+from .rules import KPI_DICTIONARY, ensure_templates
+
+MIN_COHORT = 5  # minimum cohort size before beneficiary data is shown, to prevent identification (ED-12)
+STAFF_EDIT = ("assessor", "engagement_lead")
+
+
+def D(x):
+    return None if x in (None, "") else Decimal(str(x))
+
+
+# ---------------------------------------------------------------- findings, causes, management response
+def save_finding(user, eng, data, finding=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    f = finding or Finding(engagement=eng, created_by=user)
+    for k in ("title", "symptom", "indicator_codes", "implication", "severity", "shared"):
+        if k in data:
+            setattr(f, k, data[k])
+    f.save()
+    return f
+
+
+def save_cause(user, finding, data, cause=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(finding.engagement)
+    c = cause or RootCause(finding=finding)
+    for k in ("hypothesis", "why_chain", "supporting", "contradicting", "validation_test", "validation_result"):
+        if k in data:
+            setattr(c, k, data[k])
+    if data.get("status") == "validated":
+        # Causality rule: hypothesis, evidence both ways, a test and its result, then reviewer approval.
+        missing = [k for k in ("hypothesis", "supporting", "validation_test", "validation_result") if not getattr(c, k)]
+        if missing:
+            raise ValidationError({"status": f"Cannot validate a cause without: {', '.join(missing)}"})
+        require_role(user, "reviewer", "engagement_lead")
+        c.status, c.reviewer, c.approved_at = "validated", user, timezone.now()
+    elif data.get("status") in ("hypothesis", "rejected"):
+        c.status = data["status"]
+    c.save()
+    return c
+
+
+@transaction.atomic
+def add_management_response(user, finding, data):
+    org = user.organisation
+    eng = finding.engagement
+    client_ok = (user.role == "client_contributor" and org.kind == "client" and eng.client_id == org.pk
+                 and finding.shared and eng.status in (Status.APPROVED, Status.PUBLISHED))
+    if not client_ok:
+        raise PermissionDenied("Only the client's contributors can respond, and only to findings shared with them.")
+    if data.get("stance") not in ("agree", "disagree", "partial") or not data.get("text"):
+        raise ValidationError("A stance and response text are required.")
+    last = finding.responses.order_by("-version").first()
+    mr = ManagementResponse.objects.create(
+        finding=finding, version=(last.version + 1 if last else 1), stance=data["stance"], text=data["text"],
+        committed_action=data.get("committed_action", ""), owner=data.get("owner", ""),
+        due_date=data.get("due_date"), by=user)
+    AuditLog.record(user, "management_response", mr, {"finding": finding.pk, "version": mr.version})
+    return mr
+
+
+def review_management_response(user, mr, review, reason=""):
+    require_role(user, "reviewer", "engagement_lead", "assessor")
+    if review not in ("accepted", "queried", "rejected"):
+        raise ValidationError("Unknown review decision.")
+    if review in ("queried", "rejected") and not reason:
+        raise ValidationError("A reason is required.")
+    mr.review, mr.review_reason, mr.reviewed_by = review, reason, user
+    mr.save()
+    return mr
+
+
+# ---------------------------------------------------------------- interventions
+def rescore(iv):
+    res = ips({k: getattr(iv, f"ips_{k}") for k in IPS_WEIGHTS}, override=iv.override_p1)
+    iv.ips_score, iv.priority = res["score"], res["priority"] or ""
+
+
+def _new(eng, tpl, kind, code, resp, action=None, rationale="", **extra):
+    iv = Intervention(
+        engagement=eng, template=tpl, kind=kind, indicator_code=code, action=action or tpl.action,
+        rationale=rationale or f"{code} scored {resp.score} (grade {resp.grade or 'n/a'}).",
+        vcam_stage=tpl.vcam_stage, kpi=tpl.success_kpi, equipment_risk=tpl.equipment_risk,
+        market_linkage=tpl.market_linkage,
+        validation_method=f"Re-assess {code} at Stage 5 with Grade A/B evidence",
+        alternatives="Do nothing; monitor and re-assess at the next scheduled re-assessment.", **extra)
+    rescore(iv)
+    return iv
+
+
+@transaction.atomic
+def recommend(user, eng):
+    """Rule precedence (8): 1 critical override, 2 evidence insufficiency, 3 validated cause-specific,
+    4 maturity-based, 5 consultant review. Never recommends spend because a score is low."""
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    ensure_templates(eng.methodology)
+    by_ind = defaultdict(list)
+    for t in ActionTemplate.objects.filter(methodology=eng.methodology):
+        by_ind[t.indicator_code].append(t)
+    validated = set()
+    for c in RootCause.objects.filter(finding__engagement=eng, status="validated").select_related("finding"):
+        validated.update(c.finding.indicator_codes)
+    seen = set(eng.interventions.values_list("template_id", "kind", "indicator_code"))
+    made = []
+
+    def add(iv):
+        key = (iv.template_id, iv.kind, iv.indicator_code)
+        if key not in seen:
+            seen.add(key)
+            iv.save()
+            made.append(iv)
+
+    for r in eng.responses.select_related("indicator").prefetch_related("evidence"):
+        code = r.indicator.code
+        if r.na_effective or r.score is None:
+            continue
+        cands = [t for t in by_ind[code] if t.level_min <= r.score <= t.level_max]
+        seed = [t for t in cands if t.code.startswith("SEED")]
+        generic = [t for t in cands if t.code.startswith("GEN")]
+        weak_evidence = r.grade not in ("A", "B") or not r.evidence.exists()
+        gap_open = r.red_flag or (r.indicator.critical and r.score <= 1 and r.grade in ("A", "B"))
+        if gap_open:  # 1. critical-risk override: containment first, P1 regardless of IPS
+            t = (seed or generic)[0]
+            contain = t.containment_action or (
+                f"Contain the exposure for {r.indicator.title.lower()} now: stop or limit the activity, "
+                "make the area safe and record what was done.")
+            add(_new(eng, t, "containment", code, r, rationale=f"Critical gap open on {code}.", override_p1=True,
+                     containment_action=contain, due_date=None))
+            continue
+        if weak_evidence and r.score <= 2:  # 2. evidence insufficiency: investigate before recommending
+            t = (seed or generic)[0]
+            add(_new(eng, t, "investigate", code, r,
+                     action=f"Investigate {code}: obtain Grade A/B evidence ({t.investigate or 'see the indicator checklist'}) "
+                            "before recommending action.",
+                     rationale=f"{code} scored {r.score} on Grade {r.grade or 'n/a'} evidence."))
+            continue
+        if r.score <= 2 or (r.target is not None and r.score < r.target):
+            for t in (seed + generic)[:1]:  # 3./4. validated cause-specific, then maturity-based
+                if t.requires_validated_cause and code not in validated:
+                    add(_new(eng, t, "investigate", code, r,
+                             action=f"Validate whether a resource constraint causes the {code} gap before any purchase "
+                                    "or roll-out is considered."))
+                else:
+                    add(_new(eng, t, "cause" if code in validated else "maturity", code, r))
+    AuditLog.record(user, "recommend", eng, {"created": len(made)})
+    return made
+
+
+EDITABLE_IV = ("action", "rationale", "alternatives", "owner", "due_date", "kpi", "validation_method", "cost_range",
+               "benefit", "containment_action", "finding", "equipment_risk", "market_linkage")
+
+
+def update_intervention(user, iv, data):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(iv.engagement)
+    for k in EDITABLE_IV:
+        if k in data:
+            setattr(iv, k, data[k] if k != "finding" else Finding.objects.filter(pk=data[k], engagement=iv.engagement).first())
+    if "vcam_stage" in data and int(data["vcam_stage"]) != iv.vcam_stage:
+        if not data.get("vcam_reason"):
+            raise ValidationError({"vcam_reason": "Changing the default VCAM stage needs a reason."})
+        iv.vcam_stage, iv.vcam_reason = int(data["vcam_stage"]), data["vcam_reason"]
+    for k in IPS_WEIGHTS:
+        key = f"ips_{k}"
+        if key in data:
+            v = data[key]
+            if v is not None and not 1 <= int(v) <= 5:
+                raise ValidationError({key: "Rating must be 1-5."})
+            setattr(iv, key, v)
+    rescore(iv)
+    iv.save()
+    if "depends_on" in data:
+        iv.depends_on.set(Intervention.objects.filter(engagement=iv.engagement, pk__in=data["depends_on"]).exclude(pk=iv.pk))
+    return iv
+
+
+def sequencing_blockers(iv):
+    """8.1 sequencing rules; containment overrides all of them."""
+    if iv.override_p1 or iv.kind == "containment":
+        return []
+    eng, out = iv.engagement, []
+    r = {x.indicator.code: x for x in eng.responses.filter(indicator__code__in=["D04-C", "D07-E"])
+         .select_related("indicator").prefetch_related("evidence")}
+    if iv.vcam_stage == 4 and iv.equipment_risk:
+        c = r.get("D04-C")
+        competent = c and c.score is not None and c.score >= 2 and c.grade in ("A", "B") and c.evidence.exists()
+        comps = CompetencyAssessment.objects.filter(beneficiary__engagement=eng)
+        if not competent and not any(a.scores and sum(a.scores.values()) / len(a.scores) >= 2 for a in comps):
+            out.append("Equipment that carries injury risk needs the operators' Stage 2 competency evidenced first.")
+    if iv.vcam_stage == 4 and not eng.interventions.filter(vcam_stage=3, status="approved").exists():
+        out.append("Stage 4 resources need an approved Stage 3 plan showing how they will be used and paid for.")
+    if iv.vcam_stage == 5 and iv.market_linkage:
+        m = r.get("D07-E")
+        if not (m and m.score is not None and m.score >= 2):
+            out.append("Market-linkage support follows evidence that the enterprise meets offtaker quality (D07-E of 2 or more).")
+    return out
+
+
+@transaction.atomic
+def decide(user, iv, status, reason=""):
+    require_role(user, "engagement_lead", "reviewer")
+    if status not in ("approved", "rejected"):
+        raise ValidationError("Decision must be approved or rejected.")
+    if status == "rejected" and not reason:
+        raise ValidationError({"reason": "A reason is required to reject a recommendation."})
+    if status == "approved":
+        found = sequencing_blockers(iv)
+        if found:
+            raise ValidationError({"blockers": found})
+    iv.status, iv.decision_reason, iv.decided_by = status, reason, user
+    iv.save()
+    AuditLog.record(user, f"intervention_{status}", iv, {"reason": reason})
+    return iv
+
+
+def priority_distribution(eng):
+    out = {"P1": 0, "P2": 0, "P3": 0, "P4": 0, "unrated": 0}
+    for iv in eng.interventions.exclude(status="rejected"):
+        out[iv.priority or "unrated"] += 1
+    return out
+
+
+def delivery_blockers(eng, res):
+    """Quality gates (14) owned by this app."""
+    out = []
+    approved = eng.interventions.filter(status="approved")
+    for iv in approved:
+        if iv.priority in ("P1", "P2") or iv.override_p1:
+            miss = [n for n, v in (("owner", iv.owner), ("timing", iv.due_date), ("KPI", iv.kpi),
+                                   ("validation method", iv.validation_method)) if not v]
+            if miss:
+                out.append(("recommendation_incomplete", f"Intervention #{iv.pk} ({iv.indicator_code}) lacks {', '.join(miss)}"))
+        if (iv.override_p1 or iv.priority == "P1") and not iv.containment_action:
+            out.append(("no_containment", f"P1 intervention #{iv.pk} lacks a containment action"))
+        if not iv.override_p1 and not iv.priority:
+            out.append(("ips_missing", f"Intervention #{iv.pk} has missing IPS ratings"))
+        for b in sequencing_blockers(iv):
+            out.append(("sequencing", f"Intervention #{iv.pk}: {b}"))
+    for code in res.get("open_critical_gaps", []):
+        if not approved.filter(indicator_code=code, override_p1=True).exists():
+            out.append(("critical_gap_no_p1", f"Critical gap {code} has no approved P1 containment intervention"))
+    return out
+
+
+# ---------------------------------------------------------------- material flow and KPIs
+def balance(row):
+    """Mass-balance variance (7.4): (in - out - delta stock) / in, with residue and other losses counted as out."""
+    if not row.tonnes_in:
+        return None
+    out = row.tonnes_out + row.residue + row.other_out
+    return (row.tonnes_in - out - (row.stock_close - row.stock_open)) / row.tonnes_in * 100
+
+
+def flow_summary(eng):
+    periods = defaultdict(lambda: defaultdict(Decimal))
+    for f in eng.flows.all():
+        p = periods[f.period.isoformat()]
+        for k in ("stock_open", "tonnes_in", "tonnes_out", "residue", "other_out", "rejected", "stock_close"):
+            p[k] += getattr(f, k)
+    rows = []
+    for period, p in sorted(periods.items()):
+        tin = p["tonnes_in"]
+        var = (tin - p["tonnes_out"] - p["residue"] - p["other_out"] - (p["stock_close"] - p["stock_open"])) / tin * 100 if tin else None
+        rows.append({"period": period, **{k: str(v) for k, v in p.items()},
+                     "recovery_rate": str(p["tonnes_out"] / tin * 100) if tin else None,
+                     "residue_rate": str(p["residue"] / tin * 100) if tin else None,
+                     "mass_balance_variance": None if var is None else str(var),
+                     "rejection_rate": str(p["rejected"] / p["tonnes_out"] * 100) if p["tonnes_out"] else None})
+    return rows
+
+
+def kpi_series(eng, kpi):
+    """Missing periods are returned as gaps, never interpolated (7.4)."""
+    obs = {o.period: o for o in eng.kpis.filter(kpi=kpi)}
+    if not obs:
+        return []
+    out, cur, last = [], min(obs), max(obs)
+    while cur <= last:
+        o = obs.get(cur)
+        out.append({"period": cur.isoformat(), "actual": None if o is None else str(o.actual),
+                    "baseline": None if o is None or o.baseline is None else str(o.baseline),
+                    "target": None if o is None or o.target is None else str(o.target), "missing": o is None})
+        cur = (cur.replace(day=1) + dt.timedelta(days=32)).replace(day=1)
+    return out
+
+
+# ---------------------------------------------------------------- beneficiaries, VCAM plans, baseline
+def create_beneficiary(user, eng, data):
+    require_role(user, "assessor", "engagement_lead")
+    b = Beneficiary(tenant=eng.tenant, client=eng.client, engagement=eng, enterprise_ref=eng.enterprise_ref,
+                    reference=next_ref("P"))
+    for k in ("role", "full_name", "phone", "email", "id_number", "consent", "profile", "enrolled_on"):
+        if k in data:
+            setattr(b, k, data[k])
+    b.save()
+    AuditLog.record(user, "enrol", b, {"reference": b.reference})
+    return b
+
+
+def cohort_stats(tenant, minimum=MIN_COHORT):
+    """Aggregates only; any cell below the minimum cohort size is withheld (11.3, ED-12)."""
+    people = Beneficiary.objects.filter(tenant=tenant)
+    total = people.count()
+    if total < minimum:
+        return {"total": None, "withheld": True, "minimum_cohort": minimum}
+    out = {"total": total, "withheld": False, "minimum_cohort": minimum, "gender": {}, "youth": 0, "disability": 0}
+    for b in people:
+        g = (b.profile or {}).get("gender") or "not stated"
+        out["gender"][g] = out["gender"].get(g, 0) + 1
+        out["youth"] += (b.profile or {}).get("age_band") in ("18-24", "25-35")
+        out["disability"] += (b.profile or {}).get("disability") == "yes"
+    for k in ("youth", "disability"):
+        out[k] = out[k] if out[k] >= minimum else None
+    out["gender"] = {k: (v if v >= minimum else None) for k, v in out["gender"].items()}
+    return out
+
+
+def readiness(eng):
+    res = asvc.compute(eng)
+    scores = {r.indicator.code: r.score for r in eng.responses.filter(
+        indicator__code__in=["D04-E", "D05-C", "D05-G", "D10-C", "D10-G"]).select_related("indicator")}
+    gate_map = {"pass": 2, "conditional": 1, "fail": 0}
+    for g in eng.gates.filter(gate__code__in=["G5", "G8"]).select_related("gate"):
+        scores[g.gate.code] = gate_map.get(g.status)
+    return operational_readiness(scores, bool(res.get("open_critical_gaps")))
+
+
+def _add_months(d, n):
+    y, m = divmod(d.month - 1 + n, 12)
+    return d.replace(year=d.year + y, month=m + 1, day=min(d.day, 28))
+
+
+@transaction.atomic
+def generate_edp(user, eng):
+    require_role(user, "engagement_lead")
+    if eng.status not in (Status.APPROVED, Status.PUBLISHED):
+        raise ValidationError("The EDP is generated from an approved snapshot.")
+    snap = eng.snapshots.filter(revision=eng.revision).latest("id")
+    prev = eng.plans.filter(kind="EDP")
+    version = prev.count() + 1
+    prev.update(status="superseded")
+    plan = DevelopmentPlan.objects.create(engagement=eng, kind="EDP", version=version, baseline_snapshot=snap)
+    horizon = {"P1": "30", "P2": "60", "P3": "90", "P4": "long"}
+    for iv in eng.interventions.filter(status="approved").order_by("vcam_stage"):
+        PlanAction.objects.create(plan=plan, intervention=iv, title=iv.action[:300], vcam_stage=iv.vcam_stage,
+                                  horizon=horizon.get(iv.priority, "30" if iv.override_p1 else "long"),
+                                  owner=iv.owner, target_date=iv.due_date, benefit=iv.benefit)
+    for idp in DevelopmentPlan.objects.filter(engagement=eng, kind="IDP", status="approved"):
+        for a in idp.actions.all():  # IDPs roll up into the EDP
+            PlanAction.objects.create(plan=plan, title=f"[IDP {idp.owner.reference}] {a.title}"[:300],
+                                      vcam_stage=a.vcam_stage, horizon="90", target_date=a.target_date)
+    AuditLog.record(user, "generate_edp", plan, {"version": version})
+    return plan
+
+
+@transaction.atomic
+def approve_plan(user, plan):
+    require_role(user, "engagement_lead")
+    plan.status, plan.approved_by = "approved", user
+    plan.save()
+    if plan.kind == "EDP":
+        today = timezone.localdate()
+        eng = plan.engagement
+        eng.reassessments.filter(done=False).delete()
+        for n, label in ((6, "6 months"), (12, "12 months"), (24, "Annual 2"), (36, "Annual 3")):
+            Reassessment.objects.create(engagement=eng, due_on=_add_months(today, n), label=label)
+        lock_baseline(user, eng)
+    return plan
+
+
+def generate_idp(user, beneficiary):
+    require_role(user, "assessor", "engagement_lead")
+    comp = beneficiary.competencies.order_by("-assessed_on", "-id").first()
+    if comp is None or beneficiary.engagement is None:
+        raise ValidationError("Record a competency assessment first.")
+    plan = DevelopmentPlan.objects.create(engagement=beneficiary.engagement, kind="IDP", owner=beneficiary,
+                                          version=beneficiary.plans.count() + 1)
+    for element, score in sorted(comp.scores.items()):
+        if score < 3:
+            PlanAction.objects.create(plan=plan, title=f"Develop {element.replace('_', ' ')} (now {score}/5)",
+                                      vcam_stage=2, horizon="90")
+    return plan
+
+
+@transaction.atomic
+def lock_baseline(user, eng):
+    """Stage 1 baseline: locked once, at EDP approval (4.2)."""
+    require_role(user, "engagement_lead")
+    if hasattr(eng, "baseline"):
+        return eng.baseline
+    res = asvc.compute(eng)
+    kpis = {o.kpi: str(o.baseline) for o in eng.kpis.exclude(baseline=None).order_by("period")}
+    incomes = {b.reference: (b.profile or {}).get("income_baseline") for b in eng.beneficiaries.all()
+               if (b.profile or {}).get("income_baseline") is not None}
+    data = {"ehi": res.get("ehi"), "fri": res.get("fri"), "headline": res.get("headline_display"),
+            "kpi_baselines": kpis, "beneficiary_income_baseline": incomes, "revision": eng.revision}
+    return LockedBaseline.objects.create(engagement=eng, data=data, locked_by=user)
+
+
+def impact_scorecard(eng):
+    """12.2: economic, social and environmental measures from the same locked data."""
+    res = asvc.compute(eng)
+    base = getattr(eng, "baseline", None)
+    latest = {k: (kpi_series(eng, k) or [{}])[-1].get("actual") for k in
+              ("jobs_fte", "reclaimer_income", "landfill_diversion", "recovery_rate", "residue_rate")}
+    people = eng.beneficiaries.all()
+    above = [b for b in people if (b.profile or {}).get("income_baseline") is not None
+             and (b.profile or {}).get("income_current", 0) > b.profile["income_baseline"]]
+    measured = [b for b in people if (b.profile or {}).get("income_baseline") is not None]
+    plan_actions = PlanAction.objects.filter(plan__engagement=eng, plan__kind="IDP")
+    return {
+        "economic": {"fte_jobs": latest["jobs_fte"], "ehi": res.get("ehi"), "fri": res.get("fri"),
+                     "baseline_ehi": base.data["ehi"] if base else None,
+                     "share_above_baseline": (len(above) / len(measured) * 100) if len(measured) >= MIN_COHORT else None},
+        "social": {"reclaimer_income_paid": latest["reclaimer_income"],
+                   "idp_actions_done": plan_actions.filter(status="done").count(), "idp_actions_total": plan_actions.count()},
+        "environmental": {"tonnes_diverted": latest["landfill_diversion"], "recovery_rate": latest["recovery_rate"],
+                          "residue_rate": latest["residue_rate"],
+                          "open_licence_gaps": [c for c in res.get("open_critical_gaps", []) if c.startswith("D10")]},
+    }
+
+
+def snapshot_extras(eng):
+    findings = []
+    for f in eng.findings.prefetch_related("causes", "responses", "interventions"):
+        last = f.responses.order_by("-version").first()
+        findings.append({"id": f.pk, "title": f.title, "symptom": f.symptom, "implication": f.implication,
+                         "indicators": f.indicator_codes, "severity": f.severity,
+                         "causes": [{"hypothesis": c.hypothesis, "status": c.status, "supporting": c.supporting,
+                                     "contradicting": c.contradicting, "test": c.validation_test,
+                                     "result": c.validation_result} for c in f.causes.all()],
+                         "management_response": None if last is None else {
+                             "stance": last.stance, "text": last.text, "action": last.committed_action,
+                             "owner": last.owner, "due": str(last.due_date or ""), "version": last.version,
+                             "review": last.review}})
+    ivs = [{"id": i.pk, "kind": i.kind, "indicator": i.indicator_code, "action": i.action, "stage": i.vcam_stage,
+            "priority": i.priority, "ips": None if i.ips_score is None else str(i.ips_score),
+            "owner": i.owner, "due": str(i.due_date or ""), "kpi": i.kpi, "validation": i.validation_method,
+            "containment": i.containment_action, "rationale": i.rationale, "alternatives": i.alternatives,
+            "benefit": i.benefit, "cost": i.cost_range, "depends_on": [d.pk for d in i.depends_on.all()]}
+           for i in eng.interventions.filter(status="approved").prefetch_related("depends_on")]
+    return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng),
+            "kpis": {k: kpi_series(eng, k) for k in KPI_DICTIONARY if eng.kpis.filter(kpi=k).exists()},
+            "readiness": readiness(eng), "impact": impact_scorecard(eng),
+            "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
+
+
+# ---------------------------------------------------------------- integrations (M15)
+def funding_handoff(user, eng, key):
+    require_role(user, "engagement_lead")
+    if eng.status not in (Status.APPROVED, Status.PUBLISHED):
+        raise ValidationError("Hand off only an approved engagement.")
+    existing = FundingHandoff.objects.filter(idempotency_key=key).first()
+    if existing:
+        return existing
+    res = asvc.compute(eng)
+    payload = {"reference": eng.reference, "fri": res.get("fri"), "fri_status": res.get("fri_status"),
+               "headline": res.get("headline_display"),
+               "gates": [{"code": g.gate.code, "status": g.status, "condition": g.condition_text, "due": str(g.due_date or "")}
+                         for g in eng.gates.select_related("gate")]}
+    return FundingHandoff.objects.create(engagement=eng, idempotency_key=key, payload=payload, created_by=user)
+
+
+def _num(v, field, errs, i, required=False):
+    if v in (None, ""):
+        if required:
+            errs.append({"row": i, "field": field, "error": "required"})
+        return None
+    try:
+        d = Decimal(str(v))
+    except InvalidOperation:
+        errs.append({"row": i, "field": field, "error": "not a number"})
+        return None
+    if d < 0:
+        errs.append({"row": i, "field": field, "error": "must not be negative"})
+    return d
+
+
+def validate_import(kind, payload):
+    errs = []
+    if payload.get("schema_version") != "1":
+        return [{"row": None, "field": "schema_version", "error": "unknown schema version"}]
+    for i, row in enumerate(payload.get("rows", [])):
+        try:
+            dt.date.fromisoformat(row.get("period") or row.get("evidence_date") or "2000-01-01")
+        except ValueError:
+            errs.append({"row": i, "field": "period", "error": "must be an ISO 8601 date"})
+        if kind == "material_flow":
+            if not row.get("material"):
+                errs.append({"row": i, "field": "material", "error": "required"})
+            _num(row.get("tonnes_in"), "tonnes_in", errs, i, True)
+            for f in ("tonnes_out", "residue", "other_out", "rejected", "stock_open", "stock_close"):
+                _num(row.get(f), f, errs, i)
+        elif kind == "kpi":
+            if row.get("kpi") not in KPI_DICTIONARY:
+                errs.append({"row": i, "field": "kpi", "error": "unknown KPI"})
+            _num(row.get("actual"), "actual", errs, i, True)
+        elif kind == "evidence":
+            if not row.get("title"):
+                errs.append({"row": i, "field": "title", "error": "required"})
+            if row.get("grade", "C") not in "ABCD":
+                errs.append({"row": i, "field": "grade", "error": "must be A-D"})
+        else:
+            errs.append({"row": None, "field": "kind", "error": "unknown import kind"})
+            break
+    return errs
+
+
+@transaction.atomic
+def stage_import(user, eng, key, kind, source, payload):
+    require_role(user, "assessor", "engagement_lead")
+    existing = ImportBatch.objects.filter(idempotency_key=key).first()
+    if existing:
+        return existing
+    errs = validate_import(kind, payload)
+    return ImportBatch.objects.create(engagement=eng, idempotency_key=key, kind=kind, source=source or "manual",
+                                      payload=payload, errors=errs, status="rejected" if errs else "staged",
+                                      created_by=user)
+
+
+@transaction.atomic
+def commit_import(user, batch, resolution=""):
+    """Commit once; never overwrite silently: existing periods need an explicit resolution (overwrite|skip)."""
+    require_role(user, "assessor", "engagement_lead")
+    eng = batch.engagement
+    asvc.ensure_editable(eng)
+    if batch.status == "committed":
+        return batch
+    if batch.status != "staged":
+        raise ValidationError("This batch has validation errors; fix and re-submit under a new key.")
+    conflicts = []
+    for row in batch.payload["rows"]:
+        if batch.kind in ("material_flow", "kpi"):
+            existing = (MaterialFlow.objects.filter(engagement=eng, period=row["period"], material=row["material"])
+                        if batch.kind == "material_flow"
+                        else KPIObservation.objects.filter(engagement=eng, kpi=row["kpi"], period=row["period"]))
+            if existing.exists():
+                conflicts.append(f"{row.get('material') or row['kpi']} {row['period']}")
+                if resolution != "overwrite":
+                    continue  # skipped, or the whole batch is refused below until a decision is made
+                existing.delete()
+        if batch.kind == "material_flow":
+            f = {k: D(row.get(k)) or 0 for k in ("tonnes_in", "tonnes_out", "residue", "other_out", "rejected",
+                                                  "stock_open", "stock_close")}
+            MaterialFlow.objects.create(engagement=eng, period=row["period"], material=row["material"],
+                                        source_document=row.get("source_document", batch.source), **f)
+        elif batch.kind == "kpi":
+            _, unit, direction, _ = KPI_DICTIONARY[row["kpi"]]
+            KPIObservation.objects.create(engagement=eng, kpi=row["kpi"], period=row["period"], unit=unit,
+                                          direction=direction, actual=D(row["actual"]), baseline=D(row.get("baseline")),
+                                          target=D(row.get("target")), source=row.get("source") or batch.source)
+        else:  # evidence: graded on entry, imported evidence never above the grade supplied (default C)
+            Evidence.objects.create(tenant=eng.tenant, client=eng.client, engagement=eng, kind="import",
+                                    title=row["title"], source=row.get("source") or batch.source,
+                                    grade=row.get("grade", "C"), evidence_date=row.get("evidence_date"),
+                                    uploaded_by=user)
+    if conflicts and not resolution:
+        raise ValidationError({"conflicts": conflicts, "detail": "Choose overwrite or skip to resolve explicitly."})
+    batch.status = "committed"
+    batch.save()
+    AuditLog.record(user, "import_commit", batch, {"kind": batch.kind, "rows": len(batch.payload["rows"])})
+    return batch

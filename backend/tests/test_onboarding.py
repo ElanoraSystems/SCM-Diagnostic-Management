@@ -1,0 +1,93 @@
+import re
+
+import pytest
+from django.core import mail
+from rest_framework.test import APIClient
+
+from apps.core.models import Organisation, User
+from tests.conftest import api, score_all
+
+pytestmark = pytest.mark.django_db
+
+
+def link_from_mail():
+    m = re.search(r"#/set-password/([\w-]+)/([\w-]+)", mail.outbox[-1].body)
+    return m.group(1), m.group(2)
+
+
+def test_only_leads_and_methodology_admins_can_onboard(world):
+    for u in (world.assessor, world.reviewer, world.viewer, world.funder_user):
+        assert api(u).post("/api/organisations/", {"name": "X", "kind": "client"}, format="json").status_code == 403
+        assert api(u).get("/api/users/").status_code == 403
+    assert api(world.lead).post("/api/organisations/", {"name": "New Co", "kind": "client"}, format="json").status_code == 201
+
+
+def test_organisations_are_scoped_unique_and_typed(world):
+    c = api(world.lead)
+    assert c.post("/api/organisations/", {"name": "Acme Recyclers", "kind": "client"}, format="json").status_code == 400  # duplicate
+    assert c.post("/api/organisations/", {"name": "Z", "kind": "consultancy"}, format="json").status_code == 400
+    names = [o["name"] for o in c.get("/api/organisations/").json()]
+    assert "Acme Recyclers" in names and "SCM Management Consulting" not in names
+    other = Organisation.objects.create(name="Other Firm", kind="consultancy")
+    Organisation.objects.create(name="Their Client", kind="client", parent=other)
+    assert "Their Client" not in [o["name"] for o in c.get("/api/organisations/").json()]
+
+
+def test_user_creation_checks_role_against_organisation(world):
+    c = api(world.lead)
+    body = {"username": "newbie", "email": "n@x.test", "role": "client_viewer", "organisation": world.client.pk}
+    assert c.post("/api/users/", {**body, "role": "assessor"}, format="json").status_code == 400  # staff role in a client org
+    assert c.post("/api/users/", {**body, "organisation": world.scm.pk}, format="json").status_code == 400  # client role on staff org
+    assert c.post("/api/users/", {**body, "organisation": 9999}, format="json").status_code == 400
+    foreign = Organisation.objects.create(name="Foreign", kind="client", parent=Organisation.objects.create(name="Rival", kind="consultancy"))
+    assert c.post("/api/users/", {**body, "organisation": foreign.pk}, format="json").status_code == 400  # another tenant's client
+    assert c.post("/api/users/", {**body, "email": "bad"}, format="json").status_code == 400
+    ok = c.post("/api/users/", body, format="json")
+    assert ok.status_code == 201 and ok.json()["has_password"] is False
+    assert c.post("/api/users/", body, format="json").status_code == 400  # username taken
+
+
+def test_new_user_sets_their_own_password_from_the_emailed_link(world):
+    api(world.lead).post("/api/users/", {"username": "sam", "email": "sam@x.test", "role": "assessor"}, format="json")
+    assert mail.outbox[-1].to == ["sam@x.test"]
+    uid, token = link_from_mail()
+    anon = APIClient()
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": "bad", "password": "Str0ng-Pass-9x!"}, format="json").status_code == 400
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": token, "password": "12345678"}, format="json").status_code == 400  # weak
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": token, "password": "Str0ng-Pass-9x!"}, format="json").status_code == 204
+    assert User.objects.get(username="sam").check_password("Str0ng-Pass-9x!")
+    # the link works once
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": token, "password": "An0ther-Pass-7y!"}, format="json").status_code == 400
+
+
+def test_deactivation_blocks_sign_in_and_you_cannot_deactivate_yourself(world):
+    c = api(world.lead)
+    assert c.patch(f"/api/users/{world.lead.pk}/", {"is_active": False}, format="json").status_code == 400
+    assert c.patch(f"/api/users/{world.assessor.pk}/", {"is_active": False}, format="json").status_code == 200
+    assert not User.objects.get(pk=world.assessor.pk).is_active
+    assert c.patch(f"/api/users/{world.assessor.pk}/", {"role": "client_viewer"}, format="json").status_code == 400
+    rival = User.objects.create_user("rival", password="x", role="engagement_lead",
+                                     organisation=Organisation.objects.create(name="Rival", kind="consultancy"))
+    assert c.patch(f"/api/users/{rival.pk}/", {"is_active": False}, format="json").status_code == 404  # other tenant
+
+
+def test_funder_sees_an_engagement_only_after_it_is_linked_and_published(world, eng):
+    c = api(world.lead)
+    assert c.post(f"/api/engagements/{eng['id']}/funders/", {"funder": world.client.pk}, format="json").status_code == 400  # not a funder
+    linked = c.post(f"/api/engagements/{eng['id']}/funders/", {"funder": world.funder.pk}, format="json").json()
+    assert [f["name"] for f in linked] == ["Waste Fund"]
+    assert api(world.funder_user).get("/api/engagements/").json() == []  # not published yet
+    from apps.assessments.models import Engagement
+
+    Engagement.objects.filter(pk=eng["id"]).update(status="published")
+    assert len(api(world.funder_user).get("/api/engagements/").json()) == 1
+    c.post(f"/api/engagements/{eng['id']}/funders/", {"funder": world.funder.pk, "action": "remove"}, format="json")
+    assert api(world.funder_user).get("/api/engagements/").json() == []
+
+
+def test_resend_link_works(world):
+    c = api(world.lead)
+    created = c.post("/api/users/", {"username": "kim", "email": "kim@x.test", "role": "client_viewer", "organisation": world.client.pk},
+                     format="json").json()
+    n = len(mail.outbox)
+    assert c.post(f"/api/users/{created['id']}/").status_code == 204 and len(mail.outbox) == n + 1

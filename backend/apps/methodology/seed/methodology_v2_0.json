@@ -1,0 +1,125 @@
+{
+  "version": "2.0.0",
+  "status": "provisional",
+  "notes": "Seed derived from SCM Enterprise Diagnostic System Specification v2.0 (26 Nov 2026). All values are [Proposed] and require SCM sign-off. Domain names are placeholders until reconciled to SCM-CBOK Chapter 4. Indicator questions and anchors are only authored for the three exemplars; the rest use the generic anchors.",
+  "dimensions": [
+    {"code": "SA", "name": "Strategic alignment", "weight": "15"},
+    {"code": "G", "name": "Governance", "weight": "20"},
+    {"code": "C", "name": "Capability", "weight": "20"},
+    {"code": "E", "name": "Execution", "weight": "20"},
+    {"code": "I", "name": "Intelligence", "weight": "10"},
+    {"code": "V", "name": "Value", "weight": "15"}
+  ],
+  "domains": [
+    {"code": "D01", "name": "Strategy & business model", "critical": [], "cells": {"SA": "Value-chain position & business model", "G": "Owner / director accountability", "C": "Management capability", "E": "Business-plan delivery", "I": "Management reporting", "V": "Owner earnings & return on capital"}},
+    {"code": "D02", "name": "Governance & legal", "critical": ["G"], "cells": {"SA": "Legal form & ownership fit", "G": "Statutory compliance (CIPC, SARS, UIF, COIDA)", "C": "Compliance & risk capability", "E": "Contract & obligation management", "I": "Risk register & early warning", "V": "Penalties, losses & fraud avoided"}},
+    {"code": "D03", "name": "Finance & funding", "critical": ["G"], "cells": {"SA": "Budget & funding plan", "G": "Financial & cash-payment controls", "C": "Bookkeeping capability", "E": "Cash & working-capital management", "I": "Margin by material stream", "V": "Financial sustainability & bankability"}},
+    {"code": "D04", "name": "People & safety", "critical": ["G", "E"], "cells": {"SA": "Workforce plan", "G": "Labour & OHS compliance", "C": "Skills & operator certification", "E": "Safe work practice & PPE", "I": "Incident & attendance data", "V": "Output per worker & decent work"}},
+    {"code": "D05", "name": "Operations & site", "critical": [], "cells": {"SA": "Site layout & process design", "G": "SOPs & housekeeping", "C": "Equipment & capacity (scales, balers, vehicles)", "E": "Throughput, yield & downtime", "I": "Mass balance & weighing records", "V": "Cost per tonne processed"}},
+    {"code": "D06", "name": "Market access", "critical": [], "cells": {"SA": "Target markets & positioning", "G": "Customer & offtaker due diligence", "C": "Commercial capability", "E": "Customer & tender pipeline", "I": "Commodity price intelligence", "V": "Revenue diversification"}},
+    {"code": "D07", "name": "Sales & offtake", "critical": ["G"], "cells": {"SA": "Offtake strategy (contract vs spot)", "G": "Pricing, grading & weighing integrity", "C": "Negotiation & sales skills", "E": "Offtake reliability & rejection rate", "I": "Sales forecasting", "V": "Gross margin per tonne"}},
+    {"code": "D08", "name": "Feedstock & logistics", "critical": [], "cells": {"SA": "Feedstock sourcing strategy", "G": "Supplier & reclaimer payment traceability", "C": "Fleet & collection capability", "E": "Collection reliability & route efficiency", "I": "Feedstock volume & quality data", "V": "Cost per tonne collected"}},
+    {"code": "D09", "name": "Technology & data", "critical": [], "cells": {"SA": "Digital roadmap (incl. Elanora adoption)", "G": "Data protection & access (POPIA)", "C": "Systems & digital skills", "E": "System use & reliability", "I": "Data quality & SAWIS-ready reporting", "V": "Technology benefits realised"}},
+    {"code": "D10", "name": "Environmental compliance", "critical": ["G", "E"], "cells": {"SA": "Environmental & diversion goals", "G": "Licence / norms registration & conditions", "C": "Environmental infrastructure (surfaces, bunding, fire equipment)", "E": "Fire, pollution & nuisance prevention", "I": "SAWIS & environmental reporting", "V": "Landfill diversion & environmental benefit"}},
+    {"code": "D11", "name": "Stakeholders & integration", "critical": [], "cells": {"SA": "Municipal, PRO & community alignment", "G": "Agreement governance (SLAs, leases)", "C": "Relationship management", "E": "Commitments delivered to partners", "I": "Stakeholder & reclaimer register", "V": "Social value (jobs, reclaimer income)"}},
+    {"code": "D12", "name": "Innovation & growth", "critical": [], "cells": {"SA": "Growth roadmap (new streams, beneficiation)", "G": "Investment appraisal discipline", "C": "Development resources", "E": "Commercialisation of new lines", "I": "Opportunity research", "V": "New revenue share"}}
+  ],
+  "fri": ["D01-SA", "D01-E", "D02-G", "D03-SA", "D03-G", "D03-E", "D03-I", "D03-V", "D05-E", "D05-I", "D07-SA", "D07-V", "D10-G", "D11-G"],
+  "generic_anchors": [
+    {"score": 0, "label": "Absent", "description": "Confirmed no capability"},
+    {"score": 1, "label": "Informal", "description": "Ad hoc, person-dependent"},
+    {"score": 2, "label": "Structured", "description": "Documented, owned and used"},
+    {"score": 3, "label": "Integrated", "description": "Consistent cross-functional operation"},
+    {"score": 4, "label": "Intelligent", "description": "Proactive data-driven decisions"},
+    {"score": 5, "label": "Transformational", "description": "Continuous adaptation demonstrated"}
+  ],
+  "anchor_overrides": {
+    "D10-G": {
+      "question": "Does the enterprise hold the waste licence or norms-and-standards registration its activities require, and does it comply with the conditions?",
+      "evidence": ["Registration certificate or licence", "Site plan with operational area", "Competent-authority correspondence", "Observation of impermeable surfaces, access control and signage required by the conditions"],
+      "anchors": [
+        "No registration or licence where one is required",
+        "Application started, not submitted",
+        "Registered or licensed; conditions not understood",
+        "Registered; conditions documented and mostly met",
+        "Conditions monitored with records; audit findings closed",
+        "Sustained clean compliance across two periods; proactive engagement with the authority"
+      ]
+    },
+    "D05-I": {
+      "question": "Can the enterprise account for every tonne received, sold, held in stock and sent to residue?",
+      "evidence": ["Purchase and sale weigh slips", "Monthly stock counts", "Offtaker remittances", "Residue disposal slips"],
+      "anchors": [
+        "No record of tonnes received or sold",
+        "Owner recalls volumes; occasional slips kept",
+        "Every purchase and sale weighed and recorded daily; monthly totals by material",
+        "Monthly mass balance (in - out - stock change) reconciled to cash and stock count; variance investigated",
+        "Yield and residue tracked by stream and supplier; data drives pricing and sourcing decisions",
+        "Near real-time digital records shared with offtakers or PROs; sustained over at least two reassessments"
+      ]
+    },
+    "D03-G": {
+      "question": "Are payments to reclaimers and suppliers authorised, recorded, reconciled and protected against loss or fraud?",
+      "evidence": ["Purchase register matched to weigh slips", "Cash-up and float records", "Bank deposit slips", "Share of payments made electronically", "Segregation of weighing, paying and recording"],
+      "anchors": [
+        "Cash paid with no record",
+        "Partial records; no reconciliation",
+        "Every payment recorded; weekly reconciliation by owner",
+        "Daily cash-up reconciled to weigh slips; segregation where staffing allows",
+        "Mostly electronic payments; exceptions reviewed",
+        "Fully traceable payments integrated with SAWPRS-aligned reclaimer records"
+      ]
+    }
+  },
+  "bands": [
+    {"name": "Critical", "lower": "0", "horizon": "Immediate - 30 days", "meaning": "Survival or licence-to-operate at risk; stabilise before any growth funding"},
+    {"name": "Vulnerable", "lower": "20", "horizon": "30 - 90 days", "meaning": "Operating, but key controls or compliance absent; fundable only with conditions and close support"},
+    {"name": "Developing", "lower": "40", "horizon": "3 - 6 months", "meaning": "Core operation works; systems, data and compliance need strengthening"},
+    {"name": "Established", "lower": "60", "horizon": "6 - 12 months", "meaning": "Reliable, compliant operation; ready for growth capital"},
+    {"name": "Advanced", "lower": "80", "horizon": "6 - 18 months", "meaning": "Data-driven, integrated; candidate anchor enterprise or hub"},
+    {"name": "Transformational", "lower": "90", "horizon": "Continuous", "meaning": "Sector-leading; sustained over reassessments"}
+  ],
+  "gates": [
+    {"code": "G1", "name": "Legal entity", "test": "Registered entity (company, cooperative or other approved form) in active status", "typical_evidence": "CIPC registration and annual return status"},
+    {"code": "G2", "name": "Tax", "test": "Valid tax compliance status", "typical_evidence": "SARS tax compliance status PIN"},
+    {"code": "G3", "name": "Banking", "test": "Business bank account in the entity's name", "typical_evidence": "Bank confirmation letter"},
+    {"code": "G4", "name": "Supplier registration", "test": "Registered on the Central Supplier Database where public funds or procurement are involved", "typical_evidence": "CSD summary report"},
+    {"code": "G5", "name": "Licence-to-operate", "test": "Waste licence or norms-and-standards registration held for the activities performed, or written confirmation that none is required", "typical_evidence": "Licence or registration certificate; competent-authority correspondence"},
+    {"code": "G6", "name": "Worker protection", "test": "COIDA registration where the enterprise has employees", "typical_evidence": "Letter of good standing"},
+    {"code": "G7", "name": "Ownership verification", "test": "B-BBEE status evidenced at the level the fund requires", "typical_evidence": "B-BBEE certificate or sworn affidavit"},
+    {"code": "G8", "name": "Site tenure", "test": "Legal right to occupy the site and land use consistent with the activity", "typical_evidence": "Lease, permission to occupy, zoning confirmation"}
+  ],
+  "segments": [
+    {"code": "S1", "name": "Collection and transport", "profile": "Bakkie or truck fleet; commercial or residential routes; municipal or private contracts", "emphasis": "Vehicle roadworthiness, driver PrDP, route efficiency, load security, cost per tonne collected"},
+    {"code": "S2", "name": "Buy-back centre / drop-off", "profile": "Cash-intensive; buys from reclaimers and public; sells to aggregators or recyclers", "emphasis": "Scale calibration and weighing integrity, cash-payment controls, reclaimer registration and fair-price practice, storage norms"},
+    {"code": "S3", "name": "Sorting and baling (MRF)", "profile": "Manual or semi-mechanised sorting; balers; forklifts", "emphasis": "Baler and forklift safety, fire prevention, registration against sorting/baling norms, yield and residue rate"},
+    {"code": "S4", "name": "Processing / recycling", "profile": "Washing, flaking, pelletising, beneficiation", "emphasis": "Product quality specifications, energy and water use, effluent, equipment uptime, offtake contracts"},
+    {"code": "S5", "name": "Organics and composting", "profile": "Garden waste chipping, composting, food-waste processing", "emphasis": "Odour, vector and leachate control, product quality, licence or norms applicability"},
+    {"code": "S6", "name": "Builders' rubble", "profile": "Crushing and screening of construction and demolition waste", "emphasis": "Dust and noise, crusher safety, aggregate quality, site rehabilitation obligations"},
+    {"code": "S7", "name": "E-waste and lighting", "profile": "Collection, dismantling, refurbishment", "emphasis": "Hazardous fractions (e.g. lamps, batteries), data destruction, downstream certification, EPR scheme participation"},
+    {"code": "S8", "name": "Tyres", "profile": "Collection, storage, processing", "emphasis": "Fire risk and storage limits, EPR or scheme arrangements, product markets"},
+    {"code": "S9", "name": "Hazardous waste services", "profile": "Licensed collection, transport or treatment", "emphasis": "Licence scope and conditions, dangerous-goods transport, manifests and safe disposal certificates; Tier 2 minimum"}
+  ],
+  "size_thresholds": [
+    {"sector": "Community, Social and Personal Services", "micro": "5", "small": "22", "medium": "70"},
+    {"sector": "Wholesale", "micro": "20", "small": "80", "medium": "220"},
+    {"sector": "Manufacturing", "micro": "10", "small": "50", "medium": "170"},
+    {"sector": "Transport, Storage and Communications", "micro": "7.5", "small": "45", "medium": "140"},
+    {"sector": "Electricity, Gas and Water", "micro": "10", "small": "60", "medium": "180"}
+  ],
+  "legal_register": [
+    {"instrument": "National Environmental Management: Waste Act, 2008 (Act 59 of 2008) and waste-management activity list", "relevance": "Whether an activity needs a licence or norms compliance", "linked": "D10-G, G5", "status": "In force; amendment bill under consultation"},
+    {"instrument": "National Norms and Standards for Sorting, Shredding, Grinding, Crushing, Screening, Chipping or Baling of General Waste (GN 1093 of 2017)", "relevance": "Registration, site, operational and reporting requirements; full application at 1,000 m2 or more of operational area", "linked": "D10-G, D10-C, D05-G, G5", "status": "In force"},
+    {"instrument": "National Norms and Standards for the Storage of Waste", "relevance": "Storage areas, containment, duration", "linked": "D10-C, D10-E", "status": "In force - verify current version"},
+    {"instrument": "National Waste Information Regulations, 2012 (GN R625)", "relevance": "SAWIS registration and quarterly reporting", "linked": "D10-I, D09-I", "status": "In force"},
+    {"instrument": "Regulations regarding Extended Producer Responsibility, 2020 (GN R1184), as amended, and the sector EPR schemes", "relevance": "PRO relationships, offtake, service fees, reclaimer arrangements", "linked": "D07-SA, D11-SA, D11-G", "status": "In force"},
+    {"instrument": "Draft National Waste Management Strategy 2026", "relevance": "Policy direction for diversion and integration", "linked": "D01-SA, D10-SA (advisory)", "status": "Draft"},
+    {"instrument": "Waste Picker Integration Guideline for South Africa (2020); SAWPRS", "relevance": "Fair, traceable dealings with reclaimers", "linked": "D08-G, D11-I, D11-V", "status": "Guideline"},
+    {"instrument": "Occupational Health and Safety Act, 1993 and regulations", "relevance": "Machinery, PPE, incident reporting, competent persons", "linked": "D04-G, D04-E", "status": "In force"},
+    {"instrument": "Compensation for Occupational Injuries and Diseases Act, 1993", "relevance": "Registration and good standing", "linked": "D02-G, G6", "status": "In force"},
+    {"instrument": "National Road Traffic Act, 1996 and dangerous-goods requirements", "relevance": "Roadworthiness, driver permits, hazardous loads", "linked": "D08-C, D08-E (S1, S9)", "status": "In force"},
+    {"instrument": "Protection of Personal Information Act, 2013", "relevance": "Worker and reclaimer data", "linked": "D09-G", "status": "In force"},
+    {"instrument": "National Small Enterprise Act, 1996 (as amended by Act 21 of 2024) - criteria for size categories", "relevance": "Size class configuration (Section 2.2)", "linked": "Engagement profile", "status": "In force - confirm thresholds against Government Gazette 54750 (27 May 2026)"},
+    {"instrument": "Companies Act / Cooperatives Act; Tax Administration Act; B-BBEE codes; municipal by-laws and land-use schemes", "relevance": "Entity status, tax, ownership verification, site rights", "linked": "D02-G, G1-G4, G7, G8", "status": "In force - municipality-specific"}
+  ]
+}

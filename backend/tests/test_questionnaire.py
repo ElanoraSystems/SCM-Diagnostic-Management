@@ -1,0 +1,149 @@
+import re
+
+import pytest
+from django.core import mail
+from rest_framework.test import APIClient
+
+from apps.assessments.models import Evidence, Response
+from apps.delivery.models import MaterialFlow
+from apps.questionnaire import content
+from apps.questionnaire.services import part_c_checks
+from tests.conftest import api
+
+pytestmark = pytest.mark.django_db
+
+
+def invite(world, eng, route="business", scope_tier=None, channel="email"):
+    r = api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/",
+                                 {"channel": channel, "destination": "pat@example.test", "route": route, "name": "Pat"},
+                                 format="json")
+    assert r.status_code == 201, r.content
+    body = mail.outbox[-1].body
+    return r.json(), re.search(r"#/p/([\w-]+)", body).group(1), re.search(r"code is (\d{6})", body).group(1)
+
+
+def login(token, code):
+    anon = APIClient()
+    r = anon.post("/api/p/start/", {"token": token, "code": code}, format="json")
+    assert r.status_code == 200, r.content
+    c = APIClient()
+    c.credentials(HTTP_X_PARTICIPANT_TOKEN=r.json()["session"])
+    return c
+
+
+def fill(questions, skip=()):
+    out = {}
+    for q in questions:
+        if q["id"] in skip or q.get("special"):
+            continue
+        t, opts = q["type"], q["options"]
+        v = ("2026-03-01" if t == "date" else "5" if t in ("number", "money", "kg") else "ok" if t == "text"
+             else [opts[0][0]] if t == "multi" else opts[0][0])
+        out[q["id"]] = {"value": v}
+    return out
+
+
+def test_questionnaire_has_72_reworded_indicator_questions_and_no_part_g():
+    ind = [q for q in content.QUESTIONS if q.get("indicator")]
+    assert len(ind) == 72 and {q["part"] for q in content.QUESTIONS} == set("ABCDEF")
+    text = {q["indicator"]: q["text"] for q in ind}
+    assert text["D10-G"] == "Do you hold all the waste licences or registrations you need?"
+    assert text["D01-V"] == "Does the business make a profit after all costs?"
+    assert len([q for q in ind if q["rapid"]]) == 24  # G and E of each domain
+
+
+def test_one_time_code_login_locks_after_five_wrong_attempts(world, eng):
+    _, token, code = invite(world, eng)
+    anon = APIClient()
+    for _ in range(5):
+        assert anon.post("/api/p/start/", {"token": token, "code": "000000"}, format="json").status_code in (401, 403)
+    assert anon.post("/api/p/start/", {"token": token, "code": code}, format="json").status_code in (401, 403)
+    assert anon.get("/api/p/questionnaire/").status_code in (401, 403)
+
+
+def test_consent_gates_answers_and_special_information(world, eng):
+    _, token, code = invite(world, eng, "individual")
+    c = login(token, code)
+    assert c.put("/api/p/answers/", {"answers": {"A1.age_band": {"value": "18-24"}}}, format="json").status_code == 403
+    assert c.post("/api/p/consent/", {"agreed": False}, format="json").status_code == 400
+    assert c.post("/api/p/consent/", {"agreed": True, "special_info": False}, format="json").status_code == 200
+    ok = c.put("/api/p/answers/", {"answers": {"A1.age_band": {"value": "18-24"}, "A1.disability": {"value": "yes"}}}, format="json")
+    assert ok.status_code == 200 and "A1.disability" not in ok.json()["answers"]  # no special-information consent
+    assert c.put("/api/p/answers/", {"answers": {"A1.age_band": {"value": "99"}}}, format="json").status_code == 400
+    assert c.put("/api/p/answers/", {"answers": {"A5.weekly": {"value": "-5"}}}, format="json").status_code == 400
+    assert c.put("/api/p/answers/", {"answers": {"B2.D01-SA": {"value": "yes"}}}, format="json").status_code == 400  # not in this route
+
+
+def test_full_business_submission_prefills_but_never_scores(world, eng):
+    _, token, code = invite(world, eng, "business")
+    c = login(token, code)
+    c.post("/api/p/consent/", {"agreed": True}, format="json")
+    qs = c.get("/api/p/questionnaire/").json()
+    assert qs["participant_reference"].startswith("P-") and {q["part"] for q in qs["questions"]} == set("BCDEF")
+    early = c.post("/api/p/submit/")
+    assert early.status_code == 400 and early.json()["missing"]
+    answers = fill(qs["questions"])
+    answers["B2.D10-G"] = {"value": "no"}
+    answers["C1.pet.received"] = {"value": "12000", "estimate": True}
+    answers["C1.pet.sold"] = {"value": "9000"}
+    assert c.put("/api/p/answers/", {"answers": answers}, format="json").status_code == 200
+    done = c.post("/api/p/submit/")
+    assert done.status_code == 200 and done.json()["status"] == "submitted"
+    r = Response.objects.get(engagement_id=eng["id"], indicator__code="D10-G")
+    assert r.participant_answer["answer"] == "no" and r.score is None  # self-report only
+    ev = Evidence.objects.get(engagement_id=eng["id"], kind="interview")
+    assert ev.grade == "C" and ev.access == "restricted"  # grade-C ceiling
+    flow = MaterialFlow.objects.get(engagement_id=eng["id"], material="pet")
+    assert str(flow.tonnes_in) == "12.000" and str(flow.tonnes_out) == "9.000"
+    assert c.put("/api/p/answers/", {"answers": {"B1.main": {"value": "x"}}}, format="json").status_code == 400  # locked once submitted
+
+
+def test_person_submission_stores_profile_with_special_consent(world, eng):
+    _, token, code = invite(world, eng, "individual")
+    c = login(token, code)
+    c.post("/api/p/consent/", {"agreed": True, "special_info": True}, format="json")
+    qs = c.get("/api/p/questionnaire/").json()["questions"]
+    answers = fill(qs)
+    answers.update({"A1.gender": {"value": "female"}, "A1.disability": {"value": "no"}, "A1.age_band": {"value": "25-35"},
+                    "A5.month": {"value": "1800"}})
+    c.put("/api/p/answers/", {"answers": answers}, format="json")
+    assert c.post("/api/p/submit/").status_code == 200
+    from apps.delivery.models import Beneficiary
+
+    b = Beneficiary.objects.get(engagement_id=eng["id"])
+    assert b.profile["gender"] == "female" and b.profile["disability"] == "no" and b.profile["income_baseline"] == 1800.0
+
+
+def test_rapid_screen_shows_only_governance_and_execution_questions(world):
+    r = api(world.lead).post("/api/engagements/", {"name": "Screen", "client": world.client.pk, "tier": 1}, format="json").json()
+    _, token, code = invite(world, r)
+    c = login(token, code)
+    ind = [q for q in c.get("/api/p/questionnaire/").json()["questions"] if q.get("indicator")]
+    assert len(ind) == 24 and all(q["indicator"].split("-")[1] in ("G", "E") for q in ind)
+
+
+def test_officer_can_complete_on_behalf_and_it_is_recorded_as_assisted(world, eng):
+    meta, token, code = invite(world, eng, "individual")
+    c = api(world.assessor)
+    login(token, code)  # create the response set
+    consent = {"agreed": True}
+    r = c.put(f"/api/engagements/{eng['id']}/invitations/{meta['id']}/answers/",
+              {"consent": consent, "answers": {"A1.age_band": {"value": "36-45"}}}, format="json")
+    assert r.status_code == 200 and r.json()["mode"] == "assisted"
+    assert c.get(f"/api/engagements/{eng['id']}/invitations/").json()[0]["status"] == "in_progress"
+
+
+def test_part_c_system_computes_totals_and_flags_problems():
+    out = part_c_checks({"C1.pet.received": "100", "C1.glass.received": "50", "C1.pet.sold": "400",
+                         "C2.opening": "0", "C2.received": "150", "C2.sold": "100", "C2.residue": "10", "C2.closing": "20",
+                         "C3.in.sales": "1000", "C3.in.grants": "500", "C4.paid_total": "100", "C4.paid_electronic": "30",
+                         "C4.paid_cash": "50"})
+    assert out["C1_total_received"] == "150" and out["money_in"] == "1500"
+    assert any("more sold than received" in w for w in out["warnings"])
+    assert any("Mass balance" in w for w in out["warnings"])
+    assert any("does not equal total paid" in w for w in out["warnings"])
+
+
+def test_a_client_user_cannot_invite(world, eng):
+    r = api(world.contributor).post(f"/api/engagements/{eng['id']}/invitations/", {"destination": "a@b.c"}, format="json")
+    assert r.status_code in (403, 404)

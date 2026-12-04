@@ -1,0 +1,413 @@
+"""Business rules for engagements: set-up, scoring, calculation, review workflow, quality gates,
+snapshot. Views stay thin; everything that must hold is enforced here."""
+
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.core.models import AuditLog
+from apps.core.refs import next_ref
+from apps.core.security import check_upload, is_staff, require_role
+from apps.engine import calc
+from apps.methodology.models import (
+    ClassificationBand, Gate, Indicator, LegalRegisterEntry, MethodologyVersion, SizeThreshold,
+)
+
+from .models import (
+    Engagement, Evidence, GateResult, Response, ReviewComment, ReviewEvent, Snapshot, Status,
+)
+
+EDITABLE = {Status.DRAFT, Status.RETURNED}
+
+
+def jsonable(obj):
+    if isinstance(obj, Decimal):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [jsonable(v) for v in obj]
+    return obj
+
+
+# ---------------------------------------------------------------- visibility
+def engagements_for(user):
+    """Staff see their tenant; clients and funders see only published engagements they belong to."""
+    org = getattr(user, "organisation", None)
+    if not user.is_authenticated or org is None:
+        return Engagement.objects.none()
+    if is_staff(user):
+        return Engagement.objects.filter(tenant=org)
+    pub = Engagement.objects.filter(status=Status.PUBLISHED)
+    if org.kind == "client":
+        return pub.filter(client=org)
+    if org.kind == "funder":
+        return pub.filter(funders=org)
+    return Engagement.objects.none()
+
+
+def editable(eng):
+    return eng.status in EDITABLE
+
+
+def ensure_editable(eng):
+    if not editable(eng):
+        raise ValidationError(f"Engagement is {eng.status}; reopen it to make changes.")
+
+
+# ---------------------------------------------------------------- set-up
+def _int(v):
+    return None if v in (None, "") else int(v)
+
+
+def _dec(v):
+    return None if v in (None, "") else Decimal(str(v))
+
+
+def derive_size(methodology, sector, fte, turnover):
+    """Smallest class whose FTE and turnover limits both hold; provisional when data is missing."""
+    rows = list(SizeThreshold.objects.filter(version=methodology, sector__iexact=sector))
+    if not rows or fte is None:
+        return "", True
+    order = {"micro": 0, "small": 1, "medium": 2}
+    for r in sorted(rows, key=lambda r: order[r.size_class]):
+        if fte <= r.max_fte and (turnover is None or turnover <= r.max_turnover_zar):
+            return r.size_class, turnover is None
+    return "", True  # above medium: out of scope (2.2); flagged for the engagement lead
+
+
+@transaction.atomic
+def create_engagement(user, data):
+    require_role(user, "engagement_lead", "assessor")
+    from apps.core.models import Organisation
+
+    client = Organisation.objects.filter(pk=data.get("client"), kind="client", parent=user.organisation).first()
+    if client is None:
+        raise ValidationError({"client": "Unknown client company."})
+    methodology = MethodologyVersion.objects.order_by("-id").first()
+    if methodology is None:
+        raise ValidationError("No methodology version is loaded.")
+    sector = data.get("sector") or "Community, Social and Personal Services"
+    data = {**data, "fte": _int(data.get("fte")), "turnover_zar": _dec(data.get("turnover_zar")),
+            "funding_requested_zar": _dec(data.get("funding_requested_zar"))}
+    size, prov = derive_size(methodology, sector, data["fte"], data["turnover_zar"])
+    ent_ref = data.get("enterprise_ref") or next_ref("E")
+    round_no = Engagement.objects.filter(tenant=user.organisation, enterprise_ref=ent_ref).count() + 1
+    eng = Engagement.objects.create(
+        tenant=user.organisation, client=client, name=data["name"], enterprise_ref=ent_ref,
+        reference=f"{ent_ref}-R{round_no}", tier=data.get("tier", 2), segments=data.get("segments", []),
+        sector=sector, size_class=size, size_provisional=prov, fte=data.get("fte"),
+        turnover_zar=data.get("turnover_zar"), funding_requested_zar=data.get("funding_requested_zar"),
+        period_start=data.get("period_start"), period_end=data.get("period_end"),
+        scope=data.get("scope", ""), profile=data.get("profile", {}), methodology=methodology,
+        assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
+    )
+    Response.objects.bulk_create(
+        Response(engagement=eng, indicator=i) for i in Indicator.objects.filter(version=methodology)
+    )
+    GateResult.objects.bulk_create(
+        GateResult(engagement=eng, gate=g) for g in Gate.objects.filter(version=methodology)
+    )
+    AuditLog.record(user, "create", eng, {"reference": eng.reference})
+    return eng
+
+
+def update_engagement(user, eng, data):
+    require_role(user, "engagement_lead", "assessor")
+    ensure_editable(eng)
+    for f in ("name", "tier", "segments", "sector", "fte", "turnover_zar", "funding_requested_zar",
+              "period_start", "period_end", "scope", "profile", "owner_consents_annexures"):
+        if f in data:
+            v = data[f]
+            setattr(eng, f, _int(v) if f == "fte" else _dec(v) if f in ("turnover_zar", "funding_requested_zar") else v)
+    for f, role in (("assessor", None), ("reviewer", None), ("lead", None)):
+        if f in data:
+            from apps.core.models import User
+
+            setattr(eng, f, User.objects.filter(pk=data[f], organisation=user.organisation).first())
+    eng.size_class, eng.size_provisional = derive_size(eng.methodology, eng.sector, eng.fte, eng.turnover_zar)
+    eng.save()
+    AuditLog.record(user, "update", eng, {k: str(v) for k, v in data.items()})
+    return eng
+
+
+# ---------------------------------------------------------------- scoring
+@transaction.atomic
+def save_response(user, eng, code, data):
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    resp = Response.objects.select_for_update().get(engagement=eng, indicator__code=code)
+    if "revision" in data and data["revision"] != resp.revision:
+        raise ValidationError({"revision": "Someone else changed this response. Reload and review."})
+    score = data.get("score", resp.score)
+    grade = data.get("grade", resp.grade)
+    if score is not None and not 0 <= int(score) <= 5:
+        raise ValidationError({"score": "Score must be 0-5."})
+    if grade == "D":
+        score = None  # insufficient usable evidence: no score (5.3)
+    if score is not None and not grade:
+        raise ValidationError({"grade": "An evidence grade is required with a score."})
+    if data.get("not_applicable") and not data.get("na_rationale", resp.na_rationale):
+        raise ValidationError({"na_rationale": "N/A needs a rationale."})
+    for f in ("rationale", "target", "not_applicable", "na_rationale", "red_flag", "red_flag_note"):
+        if f in data:
+            setattr(resp, f, data[f])
+    if "not_applicable" in data:
+        resp.na_approved_by = None  # any change to N/A needs approval again
+    resp.score, resp.grade, resp.assessor = (None if score is None else int(score)), grade or "", user
+    resp.revision += 1
+    resp.save()
+    AuditLog.record(user, "score", resp, {"code": code, "score": resp.score, "grade": resp.grade})
+    return resp
+
+
+def approve_na(user, eng, code):
+    require_role(user, "engagement_lead")
+    resp = Response.objects.get(engagement=eng, indicator__code=code)
+    if not resp.not_applicable:
+        raise ValidationError("This indicator is not marked N/A.")
+    resp.na_approved_by = user
+    resp.score, resp.grade = None, ""
+    resp.save()
+    AuditLog.record(user, "approve_na", resp, {"code": code})
+    return resp
+
+
+def add_evidence(user, eng, meta, upload=None, responses=()):
+    require_role(user, "assessor", "engagement_lead", "reviewer")
+    ev = Evidence(tenant=eng.tenant, client=eng.client, engagement=eng, uploaded_by=user,
+                  kind=meta.get("kind", "document"), title=meta.get("title") or (upload.name if upload else "Evidence"),
+                  source=meta.get("source", ""), evidence_date=meta.get("evidence_date"),
+                  location_ref=meta.get("location_ref", ""), grade=meta.get("grade", "C"),
+                  access=meta.get("access", "confidential"), gps_lat=meta.get("gps_lat"),
+                  gps_lon=meta.get("gps_lon"), captured_at=meta.get("captured_at"))
+    if upload is not None:
+        check_upload(upload)
+        ev.store(upload)
+    ev.save()
+    ev.responses.set(Response.objects.filter(engagement=eng, indicator__code__in=responses))
+    AuditLog.record(user, "evidence", ev, {"sha256": ev.sha256})
+    return ev
+
+
+def set_gate(user, eng, code, data):
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    g = GateResult.objects.get(engagement=eng, gate__code=code)
+    status = data.get("status", g.status)
+    if status == "conditional" and not (data.get("condition_text") or g.condition_text):
+        raise ValidationError({"condition_text": "A condition is required for a remediable gate."})
+    for f in ("status", "condition_text", "due_date", "closure_note"):
+        if f in data:
+            setattr(g, f, data[f])
+    if "evidence" in data:
+        g.evidence.set(Evidence.objects.filter(engagement=eng, pk__in=data["evidence"]))
+    g.save()
+    AuditLog.record(user, "gate", g, {"code": code, "status": g.status})
+    return g
+
+
+# ---------------------------------------------------------------- calculation
+def engine_inputs(eng):
+    resps = eng.responses.select_related("indicator__domain", "indicator__dimension")
+    inds = []
+    for r in resps:
+        i = r.indicator
+        if eng.tier == 1 and not i.rapid_screen:
+            continue
+        inds.append(calc.Ind(code=i.code, domain=i.domain.code, dimension=i.dimension.code, weight=i.weight,
+                             critical=i.critical, score=r.score, grade=r.grade or None, na=r.na_effective,
+                             target=r.target, red_flag=r.red_flag))
+    return inds
+
+
+def compute(eng):
+    bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc.DEFAULT_BANDS
+    fri_codes = list(Indicator.objects.filter(version=eng.methodology, fri_member=True).values_list("code", flat=True))
+    gates = {g.gate.code: g.status for g in eng.gates.select_related("gate")}
+    inds = engine_inputs(eng)
+    if eng.tier == 1:
+        out = calc.rapid_screen(inds, bands)
+        out["tier"] = 1
+        out["gates"] = gates
+    else:
+        out = calc.calculate(inds, bands=bands, fri_codes=fri_codes, gate_status=gates)
+        out["tier"] = eng.tier
+    out["methodology"] = eng.methodology.code
+    out["computed_at"] = timezone.now().isoformat()
+    return jsonable(out)
+
+
+def progress(eng):
+    rows = {}
+    for r in eng.responses.select_related("indicator__domain").prefetch_related("evidence"):
+        d = rows.setdefault(r.indicator.domain.code, {"name": r.indicator.domain.name, "total": 0, "scored": 0,
+                                                      "na": 0, "missing_evidence": 0})
+        d["total"] += 1
+        d["na"] += r.na_effective
+        d["scored"] += r.score is not None
+        d["missing_evidence"] += r.score is not None and not r.evidence.all()
+    return rows
+
+
+def dashboard(eng):
+    res = compute(eng)
+    heat = {}
+    for r in eng.responses.select_related("indicator__domain", "indicator__dimension"):
+        heat.setdefault(r.indicator.domain.code, {})[r.indicator.dimension.code] = {
+            "code": r.indicator.code, "score": r.score, "grade": r.grade, "critical": r.indicator.critical,
+            "target": r.target, "na": r.na_effective,
+            "gap": None if r.score is None or r.target is None else max(0, r.target - r.score)}
+    out = {"calc": res, "heatmap": heat, "progress": progress(eng)}
+    try:
+        from apps.delivery.services import priority_distribution
+
+        out["priorities"] = priority_distribution(eng)
+    except ImportError:  # pragma: no cover
+        out["priorities"] = {}
+    return out
+
+
+# ---------------------------------------------------------------- quality gates (spec 14)
+def blockers(eng):
+    out = []
+    res = compute(eng)
+    if res.get("status") != "ok" or res.get("unassessed_critical"):
+        out.append(("critical_unassessed", f"Critical indicators unassessed: {res.get('unassessed_critical', 'all')}"))
+    crit = eng.responses.filter(indicator__critical=True, not_applicable=False).prefetch_related("evidence")
+    for r in crit:
+        if r.score is not None and (r.grade not in ("A", "B") or not r.evidence.exists()):
+            out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
+    for g in eng.gates.select_related("gate").prefetch_related("evidence"):
+        if g.status == "pass" and not g.evidence.exists():
+            out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))
+    if eng.comments.filter(resolved=False).exists():
+        out.append(("open_comments", "Unresolved review comments remain"))
+    if LegalRegisterEntry.objects.filter(version=eng.methodology, review_status="unreviewed").exclude(linked="").exists():
+        out.append(("legal_register", "Legal-register entries driving a gate or cap have not been reviewed"))
+    try:
+        from apps.delivery.services import delivery_blockers
+
+        out += delivery_blockers(eng, res)
+    except ImportError:  # pragma: no cover
+        pass
+    return [{"code": c, "message": m} for c, m in out]
+
+
+# ---------------------------------------------------------------- snapshot
+def build_snapshot_data(eng, final_blockers):
+    inds = []
+    for r in eng.responses.select_related("indicator__domain", "indicator__dimension").prefetch_related("evidence"):
+        i = r.indicator
+        inds.append({"code": i.code, "title": i.title, "domain": i.domain.code, "domain_name": i.domain.name,
+                     "dimension": i.dimension.code, "critical": i.critical, "score": r.score, "grade": r.grade,
+                     "rationale": r.rationale, "target": r.target, "na": r.na_effective, "na_rationale": r.na_rationale,
+                     "red_flag": r.red_flag, "evidence": [e.pk for e in r.evidence.all()]})
+    data = {
+        "engagement": {"id": eng.pk, "name": eng.name, "reference": eng.reference, "tier": eng.tier,
+                       "client": eng.client.name, "segments": eng.segments, "sector": eng.sector,
+                       "size_class": eng.size_class, "size_provisional": eng.size_provisional,
+                       "period_start": str(eng.period_start or ""), "period_end": str(eng.period_end or ""),
+                       "revision": eng.revision, "scope": eng.scope, "profile": eng.profile},
+        "methodology": {"code": eng.methodology.code, "status": eng.methodology.status},
+        "legal_register": list(LegalRegisterEntry.objects.filter(version=eng.methodology)
+                               .values("instrument", "review_status")),
+        "calc": compute(eng), "indicators": inds,
+        "gates": [{"code": g.gate.code, "name": g.gate.name, "status": g.status, "condition": g.condition_text,
+                   "due": str(g.due_date or ""), "evidence": [e.pk for e in g.evidence.all()]}
+                  for g in eng.gates.select_related("gate").prefetch_related("evidence")],
+        "evidence": [{"id": e.pk, "title": e.title, "kind": e.kind, "grade": e.grade, "sha256": e.sha256,
+                      "verified": e.verified, "date": str(e.evidence_date or ""), "source": e.source}
+                     for e in eng.evidence.all()],
+        "history": [{"from": v.from_status, "to": v.to_status, "by": v.by.username if v.by else "",
+                     "at": v.at.isoformat(), "comment": v.comment} for v in eng.events.select_related("by")],
+        "limitations": [b["message"] for b in final_blockers],
+    }
+    try:
+        from apps.delivery.services import snapshot_extras
+
+        data.update(snapshot_extras(eng))
+    except ImportError:  # pragma: no cover
+        pass
+    return jsonable(data)
+
+
+# ---------------------------------------------------------------- workflow
+FLOW = {
+    (Status.DRAFT, Status.SUBMITTED): ("assessor", "engagement_lead"),
+    (Status.RETURNED, Status.SUBMITTED): ("assessor", "engagement_lead"),
+    (Status.SUBMITTED, Status.TECHNICAL_REVIEW): ("reviewer",),
+    (Status.TECHNICAL_REVIEW, Status.RETURNED): ("reviewer",),
+    (Status.TECHNICAL_REVIEW, Status.APPROVED): ("reviewer",),
+    (Status.APPROVED, Status.PUBLISHED): ("engagement_lead",),
+}
+
+
+@transaction.atomic
+def transition(user, eng, to, comment="", provisional=False):
+    eng = Engagement.objects.select_for_update().get(pk=eng.pk)
+    if to == "draft":
+        return reopen(user, eng, comment)
+    key = (Status(eng.status), Status(to))
+    if key not in FLOW:
+        raise ValidationError(f"Cannot move from {eng.status} to {to}.")
+    require_role(user, *FLOW[key])
+    if to == Status.SUBMITTED:
+        if eng.responses.exclude(score=None).filter(grade="").exists():
+            raise ValidationError("Every score needs an evidence grade before submission.")
+    if to == Status.TECHNICAL_REVIEW:
+        eng.reviewer = user
+    if to == Status.APPROVED:
+        if eng.assessor_id and eng.assessor_id == user.pk:
+            raise PermissionDenied("Self-approval is blocked: the reviewer must differ from the assessor.")
+        Snapshot.objects.create(engagement=eng, revision=eng.revision, created_by=user,
+                                data=build_snapshot_data(eng, blockers(eng)))
+    if to == Status.PUBLISHED:
+        found = blockers(eng)
+        if found and not provisional:
+            raise ValidationError({"blockers": found, "detail": "Final publication is blocked; publish as provisional "
+                                                                "or resolve the blockers."})
+        snap = eng.snapshots.filter(revision=eng.revision).latest("id")
+        snap.final = not found
+        snap.save()
+    event = ReviewEvent.objects.create(engagement=eng, revision=eng.revision, from_status=eng.status,
+                                       to_status=to, by=user, comment=comment)
+    eng.status = to
+    eng.save(update_fields=["status", "reviewer"])
+    AuditLog.record(user, "transition", eng, {"to": to, "event": event.pk})
+    return eng
+
+
+def reopen(user, eng, comment=""):
+    """Reopening creates a new revision and invalidates approvals and report approvals (10.1)."""
+    require_role(user, "engagement_lead")
+    if eng.status not in (Status.APPROVED, Status.PUBLISHED):
+        raise ValidationError("Only an approved or published engagement can be reopened.")
+    eng.snapshots.update(superseded=True)
+    try:
+        from apps.reports.models import Report
+
+        Report.objects.filter(engagement=eng).update(approved_by=None, approved_at=None, status="superseded")
+    except ImportError:  # pragma: no cover
+        pass
+    ReviewEvent.objects.create(engagement=eng, revision=eng.revision, from_status=eng.status,
+                               to_status=Status.DRAFT, by=user, comment=comment or "Reopened")
+    eng.revision += 1
+    eng.status = Status.DRAFT
+    eng.save(update_fields=["revision", "status"])
+    AuditLog.record(user, "reopen", eng, {"revision": eng.revision})
+    return eng
+
+
+def add_comment(user, eng, text, code=""):
+    require_role(user, "reviewer", "engagement_lead", "assessor")
+    return ReviewComment.objects.create(engagement=eng, author=user, text=text, indicator_code=code)
+
+
+def resolve_comment(user, comment):
+    require_role(user, "assessor", "reviewer", "engagement_lead")
+    comment.resolved, comment.resolved_by = True, user
+    comment.save()
+    return comment

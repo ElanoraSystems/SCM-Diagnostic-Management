@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: scm_diagnostic
+      POSTGRES_USER: scm
+      POSTGRES_PASSWORD: scm
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scm -d scm_diagnostic"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    environment:
+      DB_HOST: db
+      DB_NAME: scm_diagnostic
+      DB_USER: scm
+      DB_PASSWORD: scm
+      STORAGE_BACKEND: database   # set to "s3" later (see backend/config/settings.py)
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

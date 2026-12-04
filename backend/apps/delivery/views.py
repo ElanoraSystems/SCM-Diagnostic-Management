@@ -1,0 +1,346 @@
+import csv
+
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response as R
+from rest_framework.views import APIView
+
+from apps.assessments import services as asvc
+from apps.assessments.models import Engagement, Status
+from apps.assessments.views import load
+from apps.core.security import is_staff, mask, require_role, require_staff
+
+from . import services as s
+from .models import (
+    Beneficiary, DevelopmentPlan, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    MaterialFlow, PlanAction, RootCause,
+)
+from .rules import KPI_DICTIONARY
+
+
+def d(obj, fields):
+    out = {"id": obj.pk}
+    for f in fields:
+        v = getattr(obj, f)
+        out[f] = str(v) if hasattr(v, "quantize") else v
+    return out
+
+
+FINDING = ("title", "symptom", "indicator_codes", "implication", "severity", "shared")
+CAUSE = ("hypothesis", "why_chain", "supporting", "contradicting", "validation_test", "validation_result", "status")
+MRESP = ("version", "stance", "text", "committed_action", "owner", "due_date", "review", "review_reason", "at")
+IV = ("kind", "indicator_code", "action", "rationale", "alternatives", "vcam_stage", "vcam_reason", "ips_strategic",
+      "ips_stakeholder", "ips_urgency", "ips_feasibility", "ips_dependency", "ips_risk", "ips_value", "ips_score",
+      "priority", "override_p1", "containment_action", "owner", "due_date", "kpi", "validation_method", "cost_range",
+      "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
+
+
+def iv_dict(i):
+    out = d(i, IV)
+    out["depends_on"] = [x.pk for x in i.depends_on.all()]
+    out["sequencing_blockers"] = s.sequencing_blockers(i) if i.status == "proposed" else []
+    return out
+
+
+def load_for_findings(request, pk):
+    """Staff see the engagement; client contributors see approved/published ones, but only shared findings."""
+    user = request.user
+    if is_staff(user):
+        return load(request, pk), True
+    org = user.organisation
+    eng = get_object_or_404(Engagement, pk=pk, client=org if org.kind == "client" else None,
+                            status__in=[Status.APPROVED, Status.PUBLISHED])
+    return eng, False
+
+
+class Findings(APIView):
+    def get(self, request, pk):
+        eng, staff = load_for_findings(request, pk)
+        qs = eng.findings.prefetch_related("causes", "responses")
+        if not staff:
+            qs = qs.filter(shared=True)
+        out = []
+        for f in qs:
+            row = d(f, FINDING)
+            row["causes"] = [d(c, CAUSE) for c in f.causes.all()] if staff else []
+            row["responses"] = [d(m, MRESP) for m in f.responses.all()]
+            out.append(row)
+        return R(out)
+
+    def post(self, request, pk):
+        f = s.save_finding(request.user, load(request, pk, staff=True), request.data)
+        return R(d(f, FINDING), status=201)
+
+
+class FindingOne(APIView):
+    def patch(self, request, pk, fid):
+        eng = load(request, pk, staff=True)
+        f = s.save_finding(request.user, eng, request.data, get_object_or_404(Finding, pk=fid, engagement=eng))
+        return R(d(f, FINDING))
+
+
+class Causes(APIView):
+    def post(self, request, pk, fid):
+        eng = load(request, pk, staff=True)
+        c = s.save_cause(request.user, get_object_or_404(Finding, pk=fid, engagement=eng), request.data)
+        return R(d(c, CAUSE), status=201)
+
+    def patch(self, request, pk, fid, cid):
+        eng = load(request, pk, staff=True)
+        f = get_object_or_404(Finding, pk=fid, engagement=eng)
+        c = s.save_cause(request.user, f, request.data, get_object_or_404(RootCause, pk=cid, finding=f))
+        return R(d(c, CAUSE))
+
+
+class MgmtResponses(APIView):
+    def post(self, request, pk, fid):
+        eng, _ = load_for_findings(request, pk)
+        mr = s.add_management_response(request.user, get_object_or_404(Finding, pk=fid, engagement=eng), request.data)
+        return R(d(mr, MRESP), status=201)
+
+
+class MgmtReview(APIView):
+    def post(self, request, pk, fid, rid):
+        eng = load(request, pk, staff=True)
+        mr = get_object_or_404(ManagementResponse, pk=rid, finding__pk=fid, finding__engagement=eng)
+        return R(d(s.review_management_response(request.user, mr, request.data.get("review"),
+                                                request.data.get("reason", "")), MRESP))
+
+
+class Recommend(APIView):
+    def post(self, request, pk):
+        made = s.recommend(request.user, load(request, pk, staff=True))
+        return R([iv_dict(i) for i in made], status=201)
+
+
+class Interventions(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        qs = eng.interventions.prefetch_related("depends_on")
+        if not is_staff(request.user):
+            qs = qs.filter(status="approved")
+        return R([iv_dict(i) for i in qs])
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "assessor", "engagement_lead")
+        asvc.ensure_editable(eng)
+        if not request.data.get("vcam_stage"):
+            raise ValidationError({"vcam_stage": "Every intervention needs a VCAM stage tag."})
+        iv = Intervention(engagement=eng, kind="manual", action=request.data.get("action", ""),
+                          indicator_code=request.data.get("indicator_code", ""), vcam_stage=int(request.data["vcam_stage"]))
+        iv.save()
+        iv = s.update_intervention(request.user, iv, {k: v for k, v in request.data.items() if k != "vcam_stage"})
+        return R(iv_dict(iv), status=201)
+
+
+class InterventionOne(APIView):
+    def patch(self, request, pk, iid):
+        eng = load(request, pk, staff=True)
+        return R(iv_dict(s.update_intervention(request.user, get_object_or_404(Intervention, pk=iid, engagement=eng),
+                                               request.data)))
+
+
+class InterventionDecide(APIView):
+    def post(self, request, pk, iid):
+        eng = load(request, pk, staff=True)
+        iv = get_object_or_404(Intervention, pk=iid, engagement=eng)
+        return R(iv_dict(s.decide(request.user, iv, request.data.get("status"), request.data.get("reason", ""))))
+
+
+class KPIs(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"dictionary": {k: {"name": v[0], "unit": v[1], "direction": v[2], "indicators": v[3]}
+                                 for k, v in KPI_DICTIONARY.items()},
+                  "series": {k: s.kpi_series(eng, k) for k in KPI_DICTIONARY if eng.kpis.filter(kpi=k).exists()}})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "assessor", "engagement_lead")
+        asvc.ensure_editable(eng)
+        kpi = request.data.get("kpi")
+        if kpi not in KPI_DICTIONARY:
+            raise ValidationError({"kpi": "Unknown KPI."})
+        _, unit, direction, _ = KPI_DICTIONARY[kpi]
+        o, _ = KPIObservation.objects.update_or_create(
+            engagement=eng, kpi=kpi, period=request.data["period"],
+            defaults={"unit": unit, "direction": direction, "actual": s.D(request.data.get("actual")),
+                      "baseline": s.D(request.data.get("baseline")), "target": s.D(request.data.get("target")),
+                      "source": request.data.get("source", "")})
+        return R(d(o, ("kpi", "period", "actual", "baseline", "target", "unit", "direction", "source")), status=201)
+
+
+class Flow(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"summary": s.flow_summary(eng),
+                  "rows": [d(f, ("period", "material", "tonnes_in", "tonnes_out", "residue", "other_out", "rejected",
+                                 "stock_open", "stock_close", "source_document")) |
+                           {"variance": None if s.balance(f) is None else str(s.balance(f))} for f in eng.flows.all()]})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "assessor", "engagement_lead")
+        asvc.ensure_editable(eng)
+        row = request.data
+        errs = s.validate_import("material_flow", {"schema_version": "1", "rows": [row]})
+        if errs:
+            raise ValidationError(errs)
+        f = MaterialFlow.objects.create(engagement=eng, period=row["period"], material=row["material"],
+                                        source_document=row.get("source_document", ""),
+                                        **{k: s.D(row.get(k)) or 0 for k in ("tonnes_in", "tonnes_out", "residue", "other_out",
+                                                                             "rejected", "stock_open", "stock_close")})
+        return R({"id": f.pk, "variance": None if s.balance(f) is None else str(s.balance(f))}, status=201)
+
+
+def ben_dict(b, staff_full):
+    row = d(b, ("reference", "role", "full_name", "phone", "email", "id_number", "consent", "profile", "enrolled_on",
+                "exit_on", "enterprise_ref"))
+    return row if staff_full else mask(row)
+
+
+class Beneficiaries(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R([ben_dict(b, True) for b in eng.beneficiaries.all()])
+
+    def post(self, request, pk):
+        b = s.create_beneficiary(request.user, load(request, pk, staff=True), request.data)
+        return R(ben_dict(b, True), status=201)
+
+
+class Competency(APIView):
+    def post(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "assessor", "engagement_lead")
+        b = get_object_or_404(Beneficiary, pk=bid, engagement=eng)
+        scores = request.data.get("scores", {})
+        if not scores or any(not 0 <= int(v) <= 5 for v in scores.values()):
+            raise ValidationError({"scores": "Element scores 0-5 are required."})
+        c = b.competencies.create(framework=request.data.get("framework", "general"), scores=scores,
+                                  method=request.data.get("method", ""), assessor=request.user)
+        return R({"id": c.pk}, status=201)
+
+
+class IDP(APIView):
+    def post(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        plan = s.generate_idp(request.user, get_object_or_404(Beneficiary, pk=bid, engagement=eng))
+        return R({"id": plan.pk, "actions": plan.actions.count()}, status=201)
+
+
+def plan_dict(p):
+    return {"id": p.pk, "kind": p.kind, "version": p.version, "status": p.status, "owner": p.owner.reference if p.owner else None,
+            "actions": [d(a, ("title", "vcam_stage", "horizon", "owner", "mentor", "target_date", "milestone", "status",
+                              "cost", "benefit", "actual")) for a in p.actions.order_by("vcam_stage", "id")]}
+
+
+class Plans(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        qs = eng.plans.filter(status__in=["approved"]) if not is_staff(request.user) else eng.plans.all()
+        return R([plan_dict(p) for p in qs.prefetch_related("actions")])
+
+    def post(self, request, pk):  # generate a new EDP from the approved snapshot
+        return R(plan_dict(s.generate_edp(request.user, load(request, pk, staff=True))), status=201)
+
+
+class PlanApprove(APIView):
+    def post(self, request, pk, plid):
+        eng = load(request, pk, staff=True)
+        return R(plan_dict(s.approve_plan(request.user, get_object_or_404(DevelopmentPlan, pk=plid, engagement=eng))))
+
+
+class PlanActionOne(APIView):
+    def patch(self, request, pk, plid, aid):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "assessor", "engagement_lead")
+        a = get_object_or_404(PlanAction, pk=aid, plan__pk=plid, plan__engagement=eng)
+        for f in ("status", "actual", "mentor", "owner", "target_date", "milestone", "cost", "completion_evidence"):
+            if f in request.data:
+                setattr(a, f, request.data[f])
+        a.save()
+        return R(d(a, ("title", "status", "actual")))
+
+
+class Baseline(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        b = getattr(eng, "baseline", None)
+        return R(None if b is None else {"data": b.data, "locked_at": b.locked_at})
+
+    def post(self, request, pk):
+        b = s.lock_baseline(request.user, load(request, pk, staff=True))
+        return R({"data": b.data, "locked_at": b.locked_at}, status=201)
+
+
+class Readiness(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        return R({"readiness": s.readiness(eng), "impact": s.impact_scorecard(eng),
+                  "reassessments": [{"due_on": r.due_on, "label": r.label, "done": r.done} for r in eng.reassessments.all()]})
+
+
+class Handoff(APIView):
+    def post(self, request, pk):
+        key = request.headers.get("Idempotency-Key") or request.data.get("idempotency_key")
+        if not key:
+            raise ValidationError("An Idempotency-Key is required.")
+        h = s.funding_handoff(request.user, load(request, pk, staff=True), key)
+        return R(h.payload, status=201)
+
+
+class ImportValidate(APIView):
+    def post(self, request, pk):
+        load(request, pk, staff=True)
+        return R({"errors": s.validate_import(request.data.get("kind"), request.data.get("payload", {}))})
+
+
+class ImportCommit(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        key = request.headers.get("Idempotency-Key") or request.data.get("idempotency_key")
+        if not key:
+            raise ValidationError("An Idempotency-Key is required.")
+        batch = s.stage_import(request.user, eng, key, request.data.get("kind"), request.data.get("source"),
+                               request.data.get("payload", {}))
+        if batch.status == "rejected":
+            return R({"status": "rejected", "errors": batch.errors}, status=422)
+        batch = s.commit_import(request.user, batch, request.data.get("resolution", ""))
+        return R({"status": batch.status})
+
+
+class Portfolio(APIView):
+    """Cohort views across the tenant. Benchmarks and beneficiary figures appear only above the minimum cohort size."""
+
+    def get(self, request):
+        require_staff(request.user)
+        qs = Engagement.objects.filter(tenant=request.user.organisation, status__in=["approved", "published"])
+        rows, by_seg = [], {}
+        for e in qs:
+            c = asvc.compute(e)
+            if c.get("status") == "ok" and c.get("ehi") is not None:
+                rows.append(float(c["ehi"]))
+                for seg in e.segments or ["unassigned"]:
+                    by_seg.setdefault(seg, []).append(float(c["ehi"]))
+        bench = {k: round(sum(v) / len(v), 1) for k, v in by_seg.items() if len(v) >= s.MIN_COHORT}
+        return R({"engagements": qs.count(), "assessed": len(rows),
+                  "average_ehi": round(sum(rows) / len(rows), 1) if len(rows) >= s.MIN_COHORT else None,
+                  "benchmarks_by_segment": bench, "minimum_cohort": s.MIN_COHORT,
+                  "beneficiaries": s.cohort_stats(request.user.organisation)})
+
+
+class Export(APIView):
+    """Indicator-level CSV. Free-text rationale is withheld from client and funder audiences."""
+
+    def get(self, request, pk):
+        eng = load(request, pk)
+        resp = HttpResponse(content_type="text/csv")
+        resp["Content-Disposition"] = f'attachment; filename="{eng.reference}-scores.csv"'
+        w = csv.writer(resp)
+        w.writerow(["indicator", "score", "grade", "target"] + (["rationale"] if is_staff(request.user) else []))
+        for r in eng.responses.select_related("indicator").order_by("indicator__code"):
+            w.writerow([r.indicator.code, r.score, r.grade, r.target] + ([r.rationale] if is_staff(request.user) else []))
+        return resp

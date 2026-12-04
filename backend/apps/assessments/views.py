@@ -1,0 +1,236 @@
+from django.http import FileResponse, Http404
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response as R
+from rest_framework.views import APIView
+
+from apps.core.models import AuditLog
+from apps.core.security import is_staff, require_role, require_staff
+from apps.methodology.models import Gate, Indicator, MethodologyVersion
+
+from . import services as s
+from .models import Engagement, Evidence, GateResult, ReviewComment
+
+
+def eng_dict(e):
+    return {"id": e.pk, "name": e.name, "reference": e.reference, "enterprise_ref": e.enterprise_ref,
+            "client": {"id": e.client_id, "name": e.client.name}, "tier": e.tier, "segments": e.segments,
+            "sector": e.sector, "size_class": e.size_class, "size_provisional": e.size_provisional,
+            "fte": e.fte, "turnover_zar": e.turnover_zar, "funding_requested_zar": e.funding_requested_zar,
+            "period_start": e.period_start, "period_end": e.period_end, "scope": e.scope, "profile": e.profile,
+            "status": e.status, "revision": e.revision, "methodology": e.methodology.code,
+            "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
+            "owner_consents_annexures": e.owner_consents_annexures}
+
+
+def resp_dict(r):
+    return {"code": r.indicator.code, "score": r.score, "grade": r.grade, "rationale": r.rationale,
+            "target": r.target, "not_applicable": r.not_applicable, "na_rationale": r.na_rationale,
+            "na_approved": r.na_approved_by_id is not None, "red_flag": r.red_flag, "red_flag_note": r.red_flag_note,
+            "participant_answer": r.participant_answer, "revision": r.revision,
+            "evidence": [e.pk for e in r.evidence.all()]}
+
+
+def ev_dict(e):
+    return {"id": e.pk, "kind": e.kind, "title": e.title, "source": e.source, "evidence_date": e.evidence_date,
+            "location_ref": e.location_ref, "grade": e.grade, "access": e.access, "file_name": e.file_name,
+            "sha256": e.sha256, "size": e.size, "verified": e.verified, "gps": [e.gps_lat, e.gps_lon],
+            "responses": [r.indicator.code for r in e.responses.select_related("indicator")]}
+
+
+def gate_dict(g):
+    return {"code": g.gate.code, "name": g.gate.name, "test": g.gate.test, "status": g.status,
+            "condition_text": g.condition_text, "due_date": g.due_date, "closure_note": g.closure_note,
+            "evidence": [e.pk for e in g.evidence.all()]}
+
+
+def load(request, pk, staff=False):
+    eng = get_object_or_404(s.engagements_for(request.user).select_related("client", "methodology"), pk=pk)
+    if staff:
+        require_staff(request.user)
+    return eng
+
+
+class Catalogue(APIView):
+    """Current methodology for building the assessment screens."""
+
+    def get(self, request):
+        v = MethodologyVersion.objects.order_by("-id").first()
+        inds = Indicator.objects.filter(version=v).select_related("domain", "dimension")
+        return R({"version": v.code, "status": v.status,
+                  "indicators": [{"code": i.code, "title": i.title, "question": i.question, "domain": i.domain.code,
+                                  "domain_name": i.domain.name, "dimension": i.dimension.code,
+                                  "critical": i.critical, "rapid_screen": i.rapid_screen, "anchors": i.anchors,
+                                  "evidence_checklist": i.evidence_checklist} for i in inds],
+                  "gates": [{"code": g.code, "name": g.name, "test": g.test} for g in Gate.objects.filter(version=v)]})
+
+
+class Clients(APIView):
+    """The consultancy's client companies, for the new-engagement form."""
+
+    def get(self, request):
+        require_staff(request.user)
+        from apps.core.models import Organisation
+
+        qs = Organisation.objects.filter(kind="client", parent=request.user.organisation).order_by("name")
+        return R([{"id": o.pk, "name": o.name} for o in qs])
+
+
+class EngagementList(APIView):
+    def get(self, request):
+        qs = s.engagements_for(request.user).select_related("client", "methodology")
+        for f in ("status", "tier", "client"):
+            if request.query_params.get(f):
+                qs = qs.filter(**{f: request.query_params[f]})
+        if request.query_params.get("segment"):
+            qs = qs.filter(segments__contains=[request.query_params["segment"]])
+        return R([eng_dict(e) for e in qs])
+
+    def post(self, request):
+        return R(eng_dict(s.create_engagement(request.user, request.data)), status=201)
+
+
+class EngagementDetail(APIView):
+    def get(self, request, pk):
+        return R(eng_dict(load(request, pk)))
+
+    def patch(self, request, pk):
+        return R(eng_dict(s.update_engagement(request.user, load(request, pk, staff=True), request.data)))
+
+
+class Responses(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        qs = eng.responses.select_related("indicator").prefetch_related("evidence").order_by("indicator__code")
+        return R([resp_dict(r) for r in qs])
+
+
+class ResponseOne(APIView):
+    def put(self, request, pk, code):
+        eng = load(request, pk, staff=True)
+        return R(resp_dict(s.save_response(request.user, eng, code, request.data)))
+
+
+class ApproveNA(APIView):
+    def post(self, request, pk, code):
+        return R(resp_dict(s.approve_na(request.user, load(request, pk, staff=True), code)))
+
+
+class EvidenceList(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        qs = eng.evidence.prefetch_related("responses__indicator")
+        if request.query_params.get("indicator"):
+            qs = qs.filter(responses__indicator__code=request.query_params["indicator"])
+        return R([ev_dict(e) for e in qs])
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        meta = {k: v for k, v in request.data.items() if k not in ("file", "responses")}
+        codes = request.data.getlist("responses") if hasattr(request.data, "getlist") else request.data.get("responses", [])
+        ev = s.add_evidence(request.user, eng, meta, request.FILES.get("file"), codes)
+        return R(ev_dict(ev), status=201)
+
+
+class EvidenceDownload(APIView):
+    def get(self, request, pk, eid):
+        eng = load(request, pk, staff=True)
+        ev = get_object_or_404(Evidence, pk=eid, engagement=eng)
+        if not ev.file_path:
+            raise Http404
+        from django.core.files.storage import default_storage
+
+        AuditLog.record(request.user, "download", ev)
+        return FileResponse(default_storage.open(ev.file_path), as_attachment=True, filename=ev.file_name)
+
+
+class EvidenceVerify(APIView):
+    def post(self, request, pk, eid):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "reviewer", "engagement_lead")
+        ev = get_object_or_404(Evidence, pk=eid, engagement=eng)
+        ev.verified, ev.verified_by = True, request.user
+        ev.save()
+        AuditLog.record(request.user, "verify", ev)
+        return R(ev_dict(ev))
+
+
+class Gates(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        qs = eng.gates.select_related("gate").prefetch_related("evidence")
+        return R([gate_dict(g) for g in qs])
+
+
+class GateOne(APIView):
+    def put(self, request, pk, code):
+        return R(gate_dict(s.set_gate(request.user, load(request, pk, staff=True), code, request.data)))
+
+
+class Calculate(APIView):
+    def get(self, request, pk):
+        return R(s.compute(load(request, pk)))
+
+    post = get
+
+
+class Dashboard(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk)
+        data = s.dashboard(eng)
+        if request.user.organisation.kind == "funder":  # gate status, FRI and headline only (10.1)
+            c = data["calc"]
+            return R({"calc": {k: c.get(k) for k in ("headline_display", "fri", "fri_status", "tier")},
+                      "gates": [gate_dict(g) for g in eng.gates.select_related("gate")]})
+        return R(data)
+
+
+class Blockers(APIView):
+    def get(self, request, pk):
+        return R(s.blockers(load(request, pk, staff=True)))
+
+
+class Transition(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        eng = s.transition(request.user, eng, request.data["to"], request.data.get("comment", ""),
+                           bool(request.data.get("provisional")))
+        return R(eng_dict(eng))
+
+
+class Events(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R([{"from": e.from_status, "to": e.to_status, "by": e.by.username if e.by else None,
+                   "at": e.at, "comment": e.comment, "revision": e.revision} for e in eng.events.select_related("by")])
+
+
+class Comments(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R([{"id": c.pk, "code": c.indicator_code, "text": c.text, "resolved": c.resolved,
+                   "author": c.author.username if c.author else None, "at": c.at} for c in eng.comments.all()])
+
+    def post(self, request, pk):
+        c = s.add_comment(request.user, load(request, pk, staff=True), request.data["text"],
+                          request.data.get("code", ""))
+        return R({"id": c.pk}, status=201)
+
+
+class CommentResolve(APIView):
+    def post(self, request, pk, cid):
+        eng = load(request, pk, staff=True)
+        s.resolve_comment(request.user, get_object_or_404(ReviewComment, pk=cid, engagement=eng))
+        return R(status=204)
+
+
+class Audit(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        require_role(request.user, "engagement_lead", "reviewer")
+        qs = AuditLog.objects.filter(model__startswith="assessments.", object_id__in=[str(eng.pk)])[:200]
+        return R([{"user": a.user.username if a.user else None, "action": a.action, "at": a.at,
+                   "changes": a.changes} for a in qs.select_related("user")])

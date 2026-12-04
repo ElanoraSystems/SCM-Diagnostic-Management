@@ -1,0 +1,289 @@
+"""Invitation, one-time code login, autosave, computed Part C checks and submission (M18)."""
+
+import hashlib
+import secrets
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
+
+from django.conf import settings
+from django.core import signing
+from django.core.mail import send_mail
+from django.db import transaction
+from django.utils import timezone
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, ValidationError
+
+from apps.assessments import services as asvc
+from apps.assessments.models import Evidence, Response
+from apps.core.models import AuditLog
+from apps.core.security import require_role
+from apps.delivery import services as dsvc
+from apps.delivery.models import KPIObservation, MaterialFlow
+
+from . import content
+from .models import Answer, Invitation, ResponseSet
+
+CODE_TTL = timedelta(days=7)
+MAX_ATTEMPTS = 5
+SESSION_SALT = "participant-session"
+SESSION_MAX_AGE = 60 * 60 * 12
+
+
+def _h(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def send_message(channel, destination, text):
+    """Email goes through Django's mail backend (console in development, SMTP in production).
+    ponytail: SMS and WhatsApp use the same hook; set MESSAGING_PROVIDER to a callable path to send for real."""
+    if channel == "email":
+        send_mail("Your SCM questionnaire", text, settings.DEFAULT_FROM_EMAIL, [destination])
+    else:
+        provider = getattr(settings, "MESSAGING_PROVIDER", None)
+        if provider:
+            from django.utils.module_loading import import_string
+
+            import_string(provider)(channel, destination, text)
+        else:
+            print(f"[{channel} to {destination}] {text}")  # development fallback
+
+
+@transaction.atomic
+def invite(user, eng, data):
+    require_role(user, "assessor", "engagement_lead")
+    channel, dest = data.get("channel", "email"), data.get("destination", "").strip()
+    if not dest:
+        raise ValidationError({"destination": "An email address or cellphone number is required."})
+    if channel == "email" and "@" not in dest:
+        raise ValidationError({"destination": "Enter a valid email address."})
+    route = data.get("route", "individual")
+    if route not in content.ROUTES:
+        raise ValidationError({"route": "Unknown route."})
+    ben = dsvc.create_beneficiary(user, eng, {"role": data.get("role", "worker"), "full_name": data.get("name", ""),
+                                              "phone": dest if channel != "email" else "",
+                                              "email": dest if channel == "email" else ""})
+    token, code = secrets.token_urlsafe(24), f"{secrets.randbelow(10**6):06d}"
+    inv = Invitation.objects.create(
+        engagement=eng, beneficiary=ben, channel=channel, destination=dest, route=route,
+        scope="rapid" if eng.tier == 1 else "standard", language=data.get("language", "en"),
+        token_hash=_h(token), code_hash=_h(code), code_expires=timezone.now() + CODE_TTL, created_by=user)
+    link = f"{settings.PUBLIC_URL}/#/p/{token}"
+    send_message(channel, dest, f"Your questionnaire is ready: {link}\nYour one-time code is {code}. It expires in 7 days.")
+    AuditLog.record(user, "invite", inv, {"channel": channel})
+    return inv, (token if settings.DEBUG else None)
+
+
+def start(token, code):
+    """Returns (session, error). Failures are returned, not raised: every request is atomic, and raising
+    would roll back the failed-attempt counter and defeat the lockout."""
+    inv = Invitation.objects.filter(token_hash=_h(token), revoked=False).first()
+    if inv is None or inv.attempts >= MAX_ATTEMPTS or inv.code_expires < timezone.now():
+        return None, "This link is invalid or has expired. Ask your officer for a new one."
+    if _h(code) != inv.code_hash:
+        inv.attempts += 1
+        inv.save(update_fields=["attempts"])
+        return None, "That code is not correct."
+    inv.last_used, inv.attempts = timezone.now(), 0
+    inv.save(update_fields=["last_used", "attempts"])
+    ResponseSet.objects.get_or_create(invitation=inv)
+    return signing.TimestampSigner(salt=SESSION_SALT).sign(str(inv.pk)), None
+
+
+def invitation_from_session(token):
+    try:
+        pk = signing.TimestampSigner(salt=SESSION_SALT).unsign(token, max_age=SESSION_MAX_AGE)
+    except signing.BadSignature:
+        raise AuthenticationFailed("Session expired. Open your link again.")
+    inv = Invitation.objects.filter(pk=pk, revoked=False).select_related("engagement", "beneficiary").first()
+    if inv is None:
+        raise AuthenticationFailed("Invitation not found.")
+    return inv
+
+
+def questions_for(inv):
+    parts = content.ROUTES[inv.route]
+    out = []
+    for qn in content.QUESTIONS:
+        if qn["part"] not in parts:
+            continue
+        if inv.scope == "rapid" and qn["part"] == "B" and qn.get("indicator") and not qn.get("rapid"):
+            continue
+        out.append(qn)
+    return out
+
+
+def view(inv, lang=None):
+    rs = inv.response_set
+    answers = {a.question_id: {"value": a.value, "estimate": a.estimate, "unknown": a.unknown} for a in rs.answers.all()}
+    qs = questions_for(inv)
+    lang = lang or inv.language
+    return {"version": content.VERSION, "language": lang if lang in content.LANGUAGES else "en",
+            "languages": content.LANGUAGES, "route": inv.route, "status": rs.status, "consent": rs.consent,
+            "help_requested": rs.help_requested, "mode": rs.mode, "answers": answers,
+            "participant_reference": inv.beneficiary.reference,
+            "questions": [{k: v for k, v in qn.items() if k != "personal"} | {"personal": bool(qn.get("personal"))}
+                          for qn in qs],
+            "progress": {"answered": sum(1 for qn in qs if qn["id"] in answers), "total": len(qs)}}
+
+
+def give_consent(inv, data):
+    if not data.get("agreed"):
+        raise ValidationError("Consent is needed before you can continue.")
+    rs = inv.response_set
+    rs.consent = {"given": True, "at": timezone.now().isoformat(), "language": data.get("language", inv.language),
+                  "special_info": bool(data.get("special_info")), "how": "digital"}
+    rs.save(update_fields=["consent"])
+    inv.beneficiary.consent = rs.consent
+    inv.beneficiary.save(update_fields=["consent"])
+    return rs
+
+
+def _clean(qn, value):
+    t = qn["type"]
+    if value in (None, ""):
+        return None
+    if t in ("number", "money", "kg"):
+        try:
+            d = Decimal(str(value))
+        except InvalidOperation:
+            raise ValidationError({qn["id"]: "Enter a number."})
+        if d < 0:
+            raise ValidationError({qn["id"]: "Must not be negative."})
+        return str(d)
+    if t in ("choice", "scale"):
+        if value not in [o[0] for o in qn["options"]]:
+            raise ValidationError({qn["id"]: "Choose one of the listed answers."})
+    if t == "multi":
+        if not isinstance(value, list) or any(v not in [o[0] for o in qn["options"]] for v in value):
+            raise ValidationError({qn["id"]: "Choose from the listed answers."})
+    return value
+
+
+def save_answers(inv, answers, by="self"):
+    """Autosave. Unknown question ids are rejected; special-information answers need consent."""
+    rs = inv.response_set
+    if rs.status == "submitted":
+        raise ValidationError("This questionnaire has been submitted.")
+    if not rs.consent.get("given"):
+        raise PermissionDenied("Consent is needed before answering.")
+    allowed = {qn["id"]: qn for qn in questions_for(inv)}
+    for qid, a in answers.items():
+        qn = allowed.get(qid)
+        if qn is None:
+            raise ValidationError({qid: "Unknown question."})
+        if qn.get("special") and not rs.consent.get("special_info"):
+            continue  # special personal information is stored only with its own consent
+        Answer.objects.update_or_create(
+            response_set=rs, question_id=qid,
+            defaults={"value": _clean(qn, a.get("value")), "estimate": bool(a.get("estimate")),
+                      "unknown": bool(a.get("unknown")), "answered_by": by})
+    return view(inv)
+
+
+def request_help(inv):
+    rs = inv.response_set
+    rs.help_requested = True
+    rs.save(update_fields=["help_requested"])
+
+
+def part_c_checks(vals):
+    """Totals computed by the system and the mass-balance / cash checks (never typed by the participant)."""
+    def n(k):
+        v = vals.get(k)
+        return Decimal(str(v)) if v not in (None, "") else None
+
+    out = {"warnings": []}
+    mats = [m for m, _ in content.C_MATERIALS]
+    for f in ("received", "sold", "sales"):
+        vs = [n(f"C1.{m}.{f}") for m in mats]
+        out[f"C1_total_{f}"] = str(sum(v for v in vs if v is not None)) if any(v is not None for v in vs) else None
+    for m in mats:
+        r, s = n(f"C1.{m}.received"), n(f"C1.{m}.sold")
+        if r is not None and s is not None and s > r + (n("C2.opening") or 0):
+            out["warnings"].append(f"{m}: more sold than received plus opening stock")
+    mi = [n(f"C3.in.{k}") for k in ("sales", "collection", "pro", "trading", "grants")]
+    mo = [n(f"C3.out.{k}") for k in ("pickers", "wages", "drawings", "transport", "rent", "utilities", "repairs", "ppe",
+                                     "disposal", "admin", "other")]
+    out["money_in"] = str(sum(v for v in mi if v is not None)) if any(v is not None for v in mi) else None
+    out["money_out"] = str(sum(v for v in mo if v is not None)) if any(v is not None for v in mo) else None
+    o, rc, sold, res, oth, cl = (n("C2.opening"), n("C2.received"), n("C2.sold"), n("C2.residue"), n("C2.other_out"),
+                                 n("C2.closing"))
+    if None not in (o, rc, cl) and rc > 0:
+        expected = o + rc - (sold or 0) - (res or 0) - (oth or 0)
+        out["mass_balance_variance_pct"] = str((expected - cl) / rc * 100)
+        if abs((expected - cl) / rc) > Decimal("0.05"):
+            out["warnings"].append("Mass balance is out by more than 5% of received material")
+    pt, pe, pc = n("C4.paid_total"), n("C4.paid_electronic"), n("C4.paid_cash")
+    if None not in (pt, pe, pc) and pe + pc != pt:
+        out["warnings"].append("Paid electronically plus paid in cash does not equal total paid")
+    return out
+
+
+@transaction.atomic
+def submit(inv):
+    rs = inv.response_set
+    if rs.status == "submitted":
+        return rs
+    answered = {a.question_id: a for a in rs.answers.all()}
+    missing = [qn["id"] for qn in questions_for(inv)
+               if not qn.get("optional") and not qn.get("special") and qn["id"] not in answered]
+    if missing:
+        raise ValidationError({"missing": missing[:20], "detail": f"{len(missing)} required questions are not answered yet."})
+    vals = {k: a.value for k, a in answered.items()}
+    ben, eng = inv.beneficiary, inv.engagement
+    parts = content.ROUTES[inv.route]
+    if "A" in parts:  # personal profile: protected, visible to the programme team only
+        prof = {k.split(".", 1)[1]: v for k, v in vals.items() if k.startswith(("A1.", "A2.", "A3.", "A5.", "A9.", "A10."))
+                and k not in ("A1.name", "A1.phone", "A1.area")}
+        prof["income_baseline"] = _income(vals)
+        ben.profile = {**(ben.profile or {}), **{k: v for k, v in prof.items() if v is not None}}
+        ben.full_name = vals.get("A1.name") or ben.full_name
+        ben.phone = vals.get("A1.phone") or ben.phone
+        ben.save()
+    if "B" in parts and asvc.editable(eng):
+        for r in Response.objects.filter(engagement=eng, indicator__code__in=[
+                qn["indicator"] for qn in questions_for(inv) if qn.get("indicator")]):
+            code = r.indicator.code
+            a = answered.get(f"B2.{code}")
+            if a is not None:  # self-report only: the score stays null until the officer verifies
+                r.participant_answer = {"answer": a.value, "mode": rs.mode, "at": timezone.now().isoformat()}
+                r.save(update_fields=["participant_answer"])
+        eng.profile = {**(eng.profile or {}), "questionnaire": {k: v for k, v in vals.items() if k.startswith(("B1.", "D"))}}
+        eng.save(update_fields=["profile"])
+        # Grade C ceiling: interview evidence, provisional only until verified (5.3).
+        ev = Evidence.objects.create(tenant=eng.tenant, client=eng.client, engagement=eng, kind="interview",
+                                     title="Participant questionnaire (self-reported)", grade="C", access="restricted",
+                                     source=f"{ben.reference} via {rs.mode}")
+        ev.responses.set(Response.objects.filter(engagement=eng, participant_answer__isnull=False))
+    if "C" in parts and vals.get("C.month") and asvc.editable(eng):
+        _store_part_c(eng, vals)
+    rs.status, rs.submitted_at = "submitted", timezone.now()
+    rs.save()
+    AuditLog.record(None, "questionnaire_submitted", rs, {"reference": ben.reference, "mode": rs.mode})
+    return rs
+
+
+def _income(vals):
+    try:
+        return float(vals["A5.month"]) if vals.get("A5.month") not in (None, "") else None
+    except (KeyError, ValueError):
+        return None
+
+
+def _store_part_c(eng, vals):
+    period = vals["C.month"][:7] + "-01"
+    for key, label in content.C_MATERIALS:
+        r = vals.get(f"C1.{key}.received")
+        s = vals.get(f"C1.{key}.sold")
+        if r in (None, "") and s in (None, ""):
+            continue
+        MaterialFlow.objects.update_or_create(
+            engagement=eng, period=period, material=key,
+            defaults={"tonnes_in": Decimal(str(r or 0)) / 1000, "tonnes_out": Decimal(str(s or 0)) / 1000,
+                      "sales_zar": Decimal(str(vals[f"C1.{key}.sales"])) if vals.get(f"C1.{key}.sales") else None,
+                      "source_document": "Participant questionnaire"})
+    c5 = {k: vals.get(k) for k in vals if k.startswith("C5.")}
+    if c5.get("C5.injuries_lost") not in (None, "") and c5.get("C5.hours") not in (None, "", "0"):
+        KPIObservation.objects.update_or_create(
+            engagement=eng, kpi="ltifr", period=period,
+            defaults={"unit": "rate", "direction": "lower", "source": "Participant questionnaire (self-reported)",
+                      "actual": Decimal(str(c5["C5.injuries_lost"])) * 200000 / Decimal(str(c5["C5.hours"]))})
