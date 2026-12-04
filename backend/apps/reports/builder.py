@@ -5,8 +5,6 @@ Storyline (RP-04): finding -> evidence -> implication -> action -> expected outc
 
 from decimal import ROUND_HALF_UP, Decimal
 
-from apps.questionnaire.content import B2
-
 from . import charts
 
 PLAIN = {  # owner-facing wording: no jargon, no index arithmetic
@@ -39,8 +37,9 @@ def disp(v):
         return v
 
 
-def dname(code, data=None):
-    return B2.get(code, (code,))[0]
+def dname(code, data):
+    """Plain-language domain name from the approved snapshot (set in Settings), never from code."""
+    return (data.get("domain_names") or {}).get(code, code)
 
 
 class Doc:
@@ -99,8 +98,8 @@ def conclusion(data):
     if not w:
         return "There is not yet enough scored evidence for a conclusion."
     gaps = data["calc"].get("open_critical_gaps", [])
-    lead = (f"“{dname(w[0][0])}” and “{dname(w[1][0])}” are holding the enterprise back" if len(w) > 1
-            else f"“{dname(w[0][0])}” is holding the enterprise back")
+    lead = (f"“{dname(w[0][0], data)}” and “{dname(w[1][0], data)}” are holding the enterprise back" if len(w) > 1
+            else f"“{dname(w[0][0], data)}” is holding the enterprise back")
     return lead + (f"; {len(gaps)} critical gap{'s' if len(gaps) != 1 else ''} must be contained first." if gaps else ".")
 
 
@@ -113,7 +112,7 @@ def plain_action(data, i):
     """Owner-facing wording: domain names instead of indicator codes."""
     ind = next((x for x in data["indicators"] if x["code"] == i["indicator"]), None)
     if i["kind"] == "investigate" and ind:
-        return f"We will check the records and proof for “{ind['title']}” ({dname(ind['domain'])}) before suggesting changes."
+        return f"We will check the records and proof for “{ind['title']}” ({dname(ind['domain'], data)}) before suggesting changes."
     return i["containment"] or i["action"]
 
 
@@ -129,14 +128,14 @@ def limitations(doc, data, short=False):
         doc.note("Size class is provisional until turnover and employee numbers are confirmed.")
 
 
-def heat_rows(heat):
+def heat_rows(heat, data):
     out = []
     for d in sorted(heat):
         cells = []
         for dim in DIM_NAMES:
             c = heat[d].get(dim)
             cells.append((None, False, False) if c is None else (c["score"], bool(c["critical"]), bool(c["na"])))
-        out.append((f"{d} {dname(d)}", cells))
+        out.append((f"{d} {dname(d, data)}", cells))
     return out
 
 
@@ -149,7 +148,7 @@ def owner_brief(data, draft):
     if cls and not c.get("suppressed"):
         doc.p(f"Overall, your business is {PLAIN[c.get('headline') or cls]}.")
     doc.h2("What is working")
-    doc.bullets([f"{dname(code)}: this is one of your stronger areas." for code, _, _ in strongest(data)] or
+    doc.bullets([f"{dname(code, data)}: this is one of your stronger areas." for code, _, _ in strongest(data)] or
                 ["We will list strengths once more of the assessment is complete."])
     doc.h2("The three most important things to fix")
     top = ordered_interventions(data)[:3]
@@ -222,13 +221,13 @@ def full_report(data, draft):
     doc.h1("Enterprise health")
     rows = domain_rows(data)
     w = weakest(data, 2)
-    doc.exhibit(f"{dname(w[0][0])} scores lowest" if w else "Domain scores", "Domain bars show score and how much of the domain was assessed.")
-    doc.figure(charts.domain_bars([(f"{code} {dname(code)}", s, cov) for code, s, cov in rows]))
+    doc.exhibit(f"{dname(w[0][0], data)} scores lowest" if w else "Domain scores", "Domain bars show score and how much of the domain was assessed.")
+    doc.figure(charts.domain_bars([(f"{code} {dname(code, data)}", s, cov) for code, s, cov in rows]))
     heat = {}
     for i in data["indicators"]:
         heat.setdefault(i["domain"], {})[i["dimension"]] = i
     doc.exhibit("Scores by domain and dimension show where practice is weakest", "▲ marks critical indicators; the printed value does not rely on colour.")
-    doc.figure(charts.heatmap(heat_rows(heat), list(DIM_NAMES)))
+    doc.figure(charts.heatmap(heat_rows(heat, data), list(DIM_NAMES)))
     doc.exhibit("The gap to approved targets is concentrated in a few domains", "Gap = target minus score, never below zero.")
     doc.figure(charts.gap_chart(c.get("gap_by_domain", {})))
     doc.h1("Material and cash flow")
@@ -243,8 +242,9 @@ def full_report(data, draft):
         doc.p("No material-flow records were captured for this assessment; recovery and residue rates are not shown.")
     doc.h1("Performance and root causes")
     for k, ser in data.get("kpis", {}).items():
-        doc.exhibit(f"{k.replace('_', ' ').title()} over time", "Missing periods are shown as missing, not estimated.")
-        doc.figure(charts.kpi_trend(k.replace("_", " "), ser, ""))
+        label = (data.get("kpi_names") or {}).get(k) or k.replace("_", " ").title()
+        doc.exhibit(f"{label} over time", "Missing periods are shown as missing, not estimated.")
+        doc.figure(charts.kpi_trend(label, ser, ""))
     for fnd in data.get("findings", []):
         doc.h2(fnd["title"])
         doc.p(f"Symptom: {fnd['symptom']}")

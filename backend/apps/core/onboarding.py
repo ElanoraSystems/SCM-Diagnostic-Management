@@ -26,6 +26,14 @@ def org_dict(o):
     return {"id": o.pk, "name": o.name, "kind": o.kind}
 
 
+def org_usage(o):
+    """How much depends on an organisation; its type can only change while nothing does."""
+    from apps.assessments.models import Engagement
+
+    return {"people": o.users.count(),
+            "engagements": Engagement.objects.filter(Q(client=o) | Q(funders=o)).distinct().count()}
+
+
 def user_dict(u):
     return {"id": u.pk, "username": u.username, "email": u.email, "role": u.role, "is_active": u.is_active,
             "organisation": org_dict(u.organisation) if u.organisation else None,
@@ -50,7 +58,7 @@ class Organisations(APIView):
     def get(self, request):
         require_role(request.user, *ADMIN_ROLES)
         qs = Organisation.objects.filter(parent=request.user.organisation).order_by("kind", "name")
-        return Response([org_dict(o) for o in qs])
+        return Response([org_dict(o) | org_usage(o) for o in qs])
 
     def post(self, request):
         require_role(request.user, *ADMIN_ROLES)
@@ -62,6 +70,30 @@ class Organisations(APIView):
         o = Organisation.objects.create(name=name, kind=kind, parent=request.user.organisation)
         AuditLog.record(request.user, "create_organisation", o, {"kind": kind})
         return Response(org_dict(o), status=201)
+
+
+class OrganisationOne(APIView):
+    """Rename a client or funder, or correct its type (only while no people or engagements depend on it)."""
+
+    def patch(self, request, oid):
+        require_role(request.user, *ADMIN_ROLES)
+        o = get_object_or_404(Organisation, pk=oid, parent=request.user.organisation)
+        name, kind = (request.data.get("name", o.name) or "").strip(), request.data.get("kind", o.kind)
+        if not name:
+            raise ValidationError({"name": "A name is required."})
+        if kind not in ("client", "funder"):
+            raise ValidationError({"kind": "The type must be client or funder."})
+        if Organisation.objects.filter(parent=o.parent, kind=kind, name__iexact=name).exclude(pk=o.pk).exists():
+            raise ValidationError({"name": "That organisation already exists."})
+        if kind != o.kind:
+            use = org_usage(o)
+            if use["people"] or use["engagements"]:
+                raise ValidationError({"kind": f"{o.name} already has {use['people']} people and {use['engagements']} engagements, "
+                                               "so its type can no longer change."})
+        o.name, o.kind = name, kind
+        o.save()
+        AuditLog.record(request.user, "update_organisation", o, {"name": name, "kind": kind})
+        return Response(org_dict(o) | org_usage(o))
 
 
 class Users(APIView):

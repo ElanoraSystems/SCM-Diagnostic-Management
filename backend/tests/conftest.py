@@ -28,6 +28,7 @@ def world(db):
     return SimpleNamespace(
         scm=scm, client=client, other=other, funder=funder,
         assessor=mk("ann", "assessor"), reviewer=mk("rev", "reviewer"), lead=mk("lee", "engagement_lead"),
+        madmin=mk("mad", "methodology_admin"),
         viewer=mk("cv", "client_viewer", client), contributor=mk("cc", "client_contributor", client),
         other_viewer=mk("ov", "client_viewer", other), funder_user=mk("fu", "funder_viewer", funder))
 

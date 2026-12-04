@@ -3,9 +3,19 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# DJANGO_ENV=production (set in the Docker image) turns on every production safeguard below.
+PROD = os.environ.get("DJANGO_ENV") == "production"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-insecure-change-me")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+DEBUG = False if PROD else os.environ.get("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+if PROD:
+    from django.core.exceptions import ImproperlyConfigured
+
+    if SECRET_KEY == "dev-insecure-change-me" or len(SECRET_KEY) < 32:
+        raise ImproperlyConfigured("Set DJANGO_SECRET_KEY to a random value of at least 32 characters")
+    if not os.environ.get("DJANGO_ALLOWED_HOSTS"):
+        raise ImproperlyConfigured("Set DJANGO_ALLOWED_HOSTS to the public host name(s)")
+    ALLOWED_HOSTS += ["localhost", "127.0.0.1"]  # the container's own health check calls it on localhost
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -33,6 +43,9 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+if PROD:  # serves the admin's collected static files; not needed (and noisy) in development
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
@@ -82,8 +95,10 @@ _STORAGE_CLASSES = {
 }
 STORAGES = {
     "default": {"BACKEND": _STORAGE_CLASSES[STORAGE_BACKEND]},
-    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage" if PROD
+                    else "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
+STATIC_ROOT = BASE_DIR / "staticfiles"
 MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
 
 REST_FRAMEWORK = {
@@ -110,6 +125,15 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "1") == "1"
+if PROD:  # TLS is terminated by the reverse proxy, which forwards the original scheme
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    USE_X_FORWARDED_HOST = True
+LOGGING = {  # structured-enough console logging; the container platform collects stdout
+    "version": 1, "disable_existing_loggers": False,
+    "formatters": {"std": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "std"}},
+    "root": {"handlers": ["console"], "level": os.environ.get("LOG_LEVEL", "INFO")},
+}
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
 SECURE_CONTENT_TYPE_NOSNIFF = True

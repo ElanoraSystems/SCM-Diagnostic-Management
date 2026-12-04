@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 
 import { api, useLoad } from "../api";
-import { Alert, Badge, Field, Table, useAction } from "../ui";
+import { Alert, Badge, Field, Table, ask, confirmBox, useAction } from "../ui";
 
 const ROLES: Record<string, [string, string][]> = {
   consultancy: [["assessor", "Assessor"], ["reviewer", "Reviewer"], ["engagement_lead", "Engagement lead"], ["methodology_admin", "Methodology administrator"]],
@@ -9,15 +9,12 @@ const ROLES: Record<string, [string, string][]> = {
   funder: [["funder_viewer", "Funder viewer"]],
 };
 
-export default function Admin() {
+/** Clients, funders, people and funder access: sections of the Settings page. */
+export function OrganisationsAndPeople() {
   const orgs = useLoad<any[]>("organisations/");
   const users = useLoad<any[]>("users/");
   return (
     <>
-      <section className="card">
-        <h1>Administration</h1>
-        <p className="muted">Set up client companies and funders, invite people, and control who sees what. New users receive an email link and choose their own password.</p>
-      </section>
       <Orgs orgs={orgs} />
       <People orgs={orgs.data ?? []} users={users} />
       <FunderAccess funders={(orgs.data ?? []).filter((o) => o.kind === "funder")} />
@@ -32,16 +29,39 @@ function Orgs({ orgs }: { orgs: ReturnType<typeof useLoad<any[]>> }) {
     const fm = e.currentTarget;
     await act.run(() => api("organisations/", { body: Object.fromEntries(new FormData(fm).entries()) }).then(() => { fm.reset(); orgs.reload(); }), "Created");
   }
+  const rename = async (o: any) => {
+    const name = await ask(`Rename ${o.name}`, { placeholder: o.name, confirm: "Rename" });
+    if (name) act.run(() => api(`organisations/${o.id}/`, { method: "PATCH", body: { name } }).then(orgs.reload), "Renamed");
+  };
+  const retype = async (o: any) => {
+    const to = o.kind === "client" ? "funder" : "client company";
+    const body = { kind: o.kind === "client" ? "funder" : "client" };
+    if (await confirmBox(`Change ${o.name} to a ${to}?`, o.kind === "client" ? "It will stop appearing in the client list when you create an engagement." : "It will appear in the client list when you create an engagement.", "Change type")) {
+      act.run(() => api(`organisations/${o.id}/`, { method: "PATCH", body }).then(orgs.reload), `${o.name} is now a ${to}`);
+    }
+  };
   return (
     <section className="card">
       <h2>Client companies and funders</h2>
+      <p className="muted">A <strong>client company</strong> is an enterprise being assessed: it appears in the list when you create an engagement. A <strong>funder</strong> provides funding and only sees the engagements you link to it. Pick the type carefully; you can correct it later while nothing depends on it.</p>
       <form className="grid4" onSubmit={add}>
         <Field label="Name"><input name="name" required /></Field>
-        <Field label="Type"><select name="kind"><option value="client">Client company</option><option value="funder">Funder</option></select></Field>
-        <div><button disabled={act.busy}>Add organisation</button> <span className="muted">{act.note}</span></div>
+        <Field label="Type"><select name="kind" defaultValue="client"><option value="client">Client company</option><option value="funder">Funder</option></select></Field>
+        <div><button disabled={act.busy}>Add organisation</button></div>
       </form>
       <Alert>{act.error || orgs.error}</Alert>
-      <Table head={["Name", "Type"]} rows={(orgs.data ?? []).map((o) => [o.name, <Badge tone={o.kind === "funder" ? "blue" : "grey"}>{o.kind}</Badge>])} />
+      <Table
+        head={["Name", "Type", "People", "Engagements", ""]}
+        rows={(orgs.data ?? []).map((o) => [
+          <strong>{o.name}</strong>,
+          <Badge tone={o.kind === "funder" ? "blue" : "green"}>{o.kind === "funder" ? "Funder" : "Client company"}</Badge>,
+          o.people, o.engagements,
+          <span className="cell-actions">
+            <button className="link" onClick={() => rename(o)}>Rename</button>
+            {o.people === 0 && o.engagements === 0 && <button className="link" onClick={() => retype(o)}>Make {o.kind === "client" ? "funder" : "client"}</button>}
+          </span>,
+        ])}
+      />
     </section>
   );
 }

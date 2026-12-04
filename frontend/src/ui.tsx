@@ -1,11 +1,74 @@
-import { ReactNode, useState } from "react";
+import { Component, ReactNode, useEffect, useRef, useState } from "react";
 
 import { errText } from "./api";
+import { Icon, IconName } from "./icons";
 
 export const Me = { role: "", kind: "", username: "" };
 export const isStaff = () => ["assessor", "reviewer", "engagement_lead", "methodology_admin"].includes(Me.role);
 export const can = (...roles: string[]) => roles.includes(Me.role);
 
+/* ------------------------------------------------------------------ toasts and dialogs */
+type ToastMsg = { id: number; msg: string; tone: string };
+type DialogReq = { id: number; kind: "ask" | "confirm"; title: string; message?: string; placeholder?: string; confirm: string; danger?: boolean; multiline?: boolean; required?: boolean; resolve: (v: any) => void };
+const toastListeners = new Set<(t: ToastMsg) => void>();
+let dialogListener: ((d: DialogReq) => void) | null = null;
+let seq = 0;
+
+export function toast(msg: string, tone: "success" | "error" | "info" = "success") {
+  toastListeners.forEach((f) => f({ id: ++seq, msg, tone }));
+}
+/** Replaces window.prompt: resolves with the text, or null when cancelled. */
+export function ask(title: string, o: { message?: string; placeholder?: string; confirm?: string; multiline?: boolean; required?: boolean } = {}): Promise<string | null> {
+  return new Promise((resolve) => dialogListener?.({ id: ++seq, kind: "ask", title, confirm: "Continue", required: true, ...o, resolve }) ?? resolve(null));
+}
+export function confirmBox(title: string, message: string, confirm = "Confirm", danger = false): Promise<boolean> {
+  return new Promise((resolve) => dialogListener?.({ id: ++seq, kind: "confirm", title, message, confirm, danger, resolve }) ?? resolve(false));
+}
+
+export function Overlays() {
+  const [toasts, setToasts] = useState<ToastMsg[]>([]);
+  const [dlg, setDlg] = useState<DialogReq | null>(null);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const on = (t: ToastMsg) => {
+      setToasts((x) => [...x, t]);
+      setTimeout(() => setToasts((x) => x.filter((y) => y.id !== t.id)), 4200);
+    };
+    toastListeners.add(on);
+    dialogListener = (d) => { setText(""); setDlg(d); };
+    return () => { toastListeners.delete(on); dialogListener = null; };
+  }, []);
+  const close = (v: any) => { dlg?.resolve(v); setDlg(null); };
+  return (
+    <>
+      <div className="toasts" role="status" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.tone}`}>
+            <Icon name={t.tone === "error" ? "alert" : t.tone === "info" ? "info" : "check"} size={18} />
+            <span>{t.msg}</span>
+          </div>
+        ))}
+      </div>
+      {dlg && (
+        <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close(dlg.kind === "ask" ? null : false)} onKeyDown={(e) => e.key === "Escape" && close(dlg.kind === "ask" ? null : false)}>
+          <form className="modal" role="dialog" aria-modal="true" aria-labelledby="dlg-title" onSubmit={(e) => { e.preventDefault(); if (dlg.kind === "confirm") close(true); else if (!dlg.required || text.trim()) close(text.trim()); }}>
+            <h3 id="dlg-title">{dlg.title}</h3>
+            {dlg.message && <p className="muted">{dlg.message}</p>}
+            {dlg.kind === "ask" && (dlg.multiline
+              ? <textarea autoFocus rows={3} value={text} placeholder={dlg.placeholder} onChange={(e) => setText(e.target.value)} />
+              : <input autoFocus value={text} placeholder={dlg.placeholder} onChange={(e) => setText(e.target.value)} />)}
+            <div className="modal-actions">
+              <button type="button" className="secondary" onClick={() => close(dlg.kind === "ask" ? null : false)}>Cancel</button>
+              <button type="submit" className={dlg.danger ? "danger" : ""} autoFocus={dlg.kind === "confirm"} disabled={dlg.kind === "ask" && !!dlg.required && !text.trim()}>{dlg.confirm}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ building blocks */
 export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; active: string; onChange: (k: string) => void }) {
   return (
     <div className="tabs" role="tablist">
@@ -25,7 +88,7 @@ export const Badge = ({ children, tone = "grey" }: { children: ReactNode; tone?:
 export const Alert = ({ children, tone = "error" }: { children?: ReactNode; tone?: string }) =>
   children ? (
     <p className={`alert ${tone}`} role="alert">
-      {children}
+      <Icon name={tone === "info" ? "info" : "alert"} size={16} /> <span>{children}</span>
     </p>
   ) : null;
 
@@ -39,23 +102,21 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+export function Table({ head, rows, onRow }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void }) {
   return (
     <div className="scroll">
       <table>
         <thead>
-          <tr>{head.map((h) => <th key={h}>{h}</th>)}</tr>
+          <tr>{head.map((h, i) => <th key={h + i}>{h}</th>)}</tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={head.length} className="muted">
-                Nothing here yet.
-              </td>
+              <td colSpan={head.length} className="empty-cell">Nothing here yet.</td>
             </tr>
           )}
           {rows.map((r, i) => (
-            <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+            <tr key={i} className={onRow ? "clickable" : ""} onClick={onRow ? () => onRow(i) : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -63,18 +124,125 @@ export function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   );
 }
 
-/** Runs an async action and shows its error or a success note next to the button. */
+/** Slide-in panel for editing one item without losing your place in the list. */
+export function Drawer({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [onClose]);
+  return (
+    <div className="drawer-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside className={`drawer ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="drawer-head"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" size={20} /></button></header>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+export function PageHeader({ title, sub, actions, crumbs }: { title: string; sub?: ReactNode; actions?: ReactNode; crumbs?: [string, string?][] }) {
+  return (
+    <div className="page-header">
+      <div>
+        {crumbs && (
+          <nav className="crumbs" aria-label="Breadcrumb">
+            {crumbs.map(([label, href], i) => (
+              <span key={label}>{href ? <a href={href}>{label}</a> : <span aria-current="page">{label}</span>}{i < crumbs.length - 1 && <Icon name="chevronRight" size={14} />}</span>
+            ))}
+          </nav>
+        )}
+        <h1>{title}</h1>
+        {sub && <p className="muted">{sub}</p>}
+      </div>
+      {actions && <div className="page-actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function EmptyState({ icon = "inbox", title, text, action }: { icon?: IconName; title: string; text?: string; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <span className="empty-icon"><Icon name={icon} size={26} /></span>
+      <h3>{title}</h3>
+      {text && <p className="muted">{text}</p>}
+      {action}
+    </div>
+  );
+}
+
+export const Skeleton = ({ lines = 3 }: { lines?: number }) => (
+  <div className="skeleton" aria-busy="true" aria-label="Loading">
+    {Array.from({ length: lines }, (_, i) => <div key={i} className="skel" style={{ width: `${92 - i * 14}%` }} />)}
+  </div>
+);
+
+export const Avatar = ({ name }: { name: string }) => (
+  <span className="avatar" aria-hidden="true">{name.slice(0, 2).toUpperCase()}</span>
+);
+
+const STEPS: [string, string][] = [["draft", "Draft"], ["submitted", "Submitted"], ["technical_review", "Review"], ["approved", "Approved"], ["published", "Published"]];
+const STEP_AT: Record<string, number> = { draft: 0, submitted: 1, technical_review: 2, returned: 2, approved: 3, published: 4, superseded: 4 };
+
+/** Where an engagement is in the review workflow. */
+export function Stepper({ status }: { status: string }) {
+  const at = STEP_AT[status] ?? 0;
+  return (
+    <ol className="stepper" aria-label="Workflow progress">
+      {STEPS.map(([k, label], i) => (
+        <li key={k} className={i < at ? "done" : i === at ? (status === "returned" ? "current warn" : "current") : ""} aria-current={i === at ? "step" : undefined}>
+          <span className="dot">{i < at ? <Icon name="check" size={12} /> : i + 1}</span>
+          <span className="lbl">{i === at && status === "returned" ? "Returned" : label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Animates a number from 0 to its value. Honours prefers-reduced-motion. */
+export function useCountUp(target: number | null, decimals = 0, ms = 900): string {
+  const [v, setV] = useState(0);
+  const raf = useRef(0);
+  useEffect(() => {
+    if (target === null || Number.isNaN(target)) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setV(target); return; }
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / ms);
+      setV(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf.current);
+  }, [target, ms]);
+  return target === null ? "—" : v.toFixed(decimals);
+}
+
+export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: unknown) { console.error(e); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="fatal">
+        <EmptyState icon="alert" title="Something went wrong" text="The page hit an unexpected problem. Your saved work is safe." action={<button onClick={() => window.location.reload()}>Reload the page</button>} />
+      </div>
+    );
+  }
+}
+
+/** Runs an async action; success shows a toast, errors stay next to the button. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [note, setNote] = useState("");
+  const [note] = useState("");
   async function run<T>(fn: () => Promise<T>, ok = ""): Promise<T | undefined> {
     setBusy(true);
     setError("");
-    setNote("");
     try {
       const r = await fn();
-      setNote(ok);
+      if (ok) toast(ok);
       return r;
     } catch (e: any) {
       setError(errText(e.body ?? e.message));

@@ -18,6 +18,7 @@ from apps.core.models import AuditLog
 from apps.core.security import require_role
 from apps.delivery import services as dsvc
 from apps.delivery.models import KPIObservation, MaterialFlow
+from apps.methodology.models import Lookup, Question
 
 from . import content
 from .models import Answer, Invitation, ResponseSet
@@ -99,10 +100,20 @@ def invitation_from_session(token):
     return inv
 
 
+def question_bank(inv):
+    """The questionnaire is data: the questions of the engagement's methodology version, as edited in Settings."""
+    return [q.as_dict() for q in Question.objects.filter(version=inv.engagement.methodology, active=True)]
+
+
+def languages():
+    codes = list(Lookup.objects.filter(list_key="language", active=True).values_list("code", flat=True))
+    return codes or content.LANGUAGES
+
+
 def questions_for(inv):
     parts = content.ROUTES[inv.route]
     out = []
-    for qn in content.QUESTIONS:
+    for qn in question_bank(inv):
         if qn["part"] not in parts:
             continue
         if inv.scope == "rapid" and qn["part"] == "B" and qn.get("indicator") and not qn.get("rapid"):
@@ -116,8 +127,10 @@ def view(inv, lang=None):
     answers = {a.question_id: {"value": a.value, "estimate": a.estimate, "unknown": a.unknown} for a in rs.answers.all()}
     qs = questions_for(inv)
     lang = lang or inv.language
-    return {"version": content.VERSION, "language": lang if lang in content.LANGUAGES else "en",
-            "languages": content.LANGUAGES, "route": inv.route, "status": rs.status, "consent": rs.consent,
+    langs = languages()
+    return {"version": inv.engagement.methodology.code, "language": lang if lang in langs else "en",
+            "languages": [{"code": c, "label": next((r.label for r in Lookup.objects.filter(list_key="language", code=c)), c)} for c in langs],
+            "route": inv.route, "status": rs.status, "consent": rs.consent,
             "help_requested": rs.help_requested, "mode": rs.mode, "answers": answers,
             "participant_reference": inv.beneficiary.reference,
             "questions": [{k: v for k, v in qn.items() if k != "personal"} | {"personal": bool(qn.get("personal"))}
@@ -192,7 +205,7 @@ def part_c_checks(vals):
         return Decimal(str(v)) if v not in (None, "") else None
 
     out = {"warnings": []}
-    mats = [m for m, _ in content.C_MATERIALS]
+    mats = sorted({k.split(".")[1] for k in vals if k.startswith("C1.") and k.count(".") == 2})
     for f in ("received", "sold", "sales"):
         vs = [n(f"C1.{m}.{f}") for m in mats]
         out[f"C1_total_{f}"] = str(sum(v for v in vs if v is not None)) if any(v is not None for v in vs) else None
@@ -271,7 +284,7 @@ def _income(vals):
 
 def _store_part_c(eng, vals):
     period = vals["C.month"][:7] + "-01"
-    for key, label in content.C_MATERIALS:
+    for key in sorted({k.split(".")[1] for k in vals if k.startswith("C1.") and k.count(".") == 2}):
         r = vals.get(f"C1.{key}.received")
         s = vals.get(f"C1.{key}.sold")
         if r in (None, "") and s in (None, ""):

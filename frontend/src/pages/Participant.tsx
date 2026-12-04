@@ -40,7 +40,7 @@ export default function Participant({ token }: { token: string }) {
     }
   }
   return (
-    <main className="page narrow-page">
+    <main className="public-main">
       <h1>Let’s talk about your work</h1>
       {!ready ? (
         <section className="card">
@@ -194,7 +194,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
       </div>
       <div className="row between">
         <select aria-label="Language" value={lang || view.language} onChange={(e) => { setLang(e.target.value); load(e.target.value); }}>
-          {view.languages.map((l: string) => <option key={l} value={l}>{({ en: "English", zu: "isiZulu", xh: "isiXhosa", st: "Sesotho", tn: "Setswana", nso: "Sepedi", af: "Afrikaans" } as any)[l]}</option>)}
+          {view.languages.map((l: { code: string; label: string }) => <option key={l.code} value={l.code}>{l.label}</option>)}
         </select>
         {!assisted && <button className="link" onClick={() => guard(() => io.help().then(() => setError("")))}>I need help</button>}
       </div>

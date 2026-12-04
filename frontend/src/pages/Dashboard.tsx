@@ -1,74 +1,112 @@
 import { round1, useLoad } from "../api";
-import { Alert, Badge, Table, isStaff } from "../ui";
+import { Icon } from "../icons";
+import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
 
-const bandTone = (name?: string) =>
-  ({ Critical: "red", Vulnerable: "amber", Developing: "yellow", Established: "green", Advanced: "green", Transformational: "green" } as Record<string, string>)[name ?? ""] ?? "grey";
+const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
 const bandOf = (s: number) => (s >= 90 ? "Transformational" : s >= 80 ? "Advanced" : s >= 60 ? "Established" : s >= 40 ? "Developing" : s >= 20 ? "Vulnerable" : "Critical");
+const bandFill = (b: string) => ({ Critical: "red", Vulnerable: "amber", Developing: "yellow" } as Record<string, string>)[b] ?? "green";
 const DIMS = ["SA", "G", "C", "E", "I", "V"];
+const num = (v: any) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+function Kpi({ label, value, decimals = 1, suffix = "" }: { label: string; value: number | null; decimals?: number; suffix?: string }) {
+  const n = useCountUp(value, decimals);
+  return <div><small>{label}</small><strong>{n}{value === null ? "" : suffix}</strong></div>;
+}
 
 export default function Dashboard({ eng }: { eng: any }) {
   const d = useLoad<any>(`engagements/${eng.id}/dashboard/`);
-  if (d.error) return <Alert>{d.error}</Alert>;
-  if (!d.data) return <p className="muted">Loading…</p>;
+  if (d.error) return <section className="card"><Alert>{d.error}</Alert></section>;
+  if (!d.data) return <section className="card"><Skeleton lines={5} /></section>;
   const c = d.data.calc;
+
   if (!d.data.heatmap) {
     return (
       <section className="card">
         <h2>Funding view</h2>
         <p className="big">{c.headline_display ?? "Classification suppressed"}</p>
-        <p>FRI: {round1(c.fri)} · {c.fri_status}</p>
-        <Table head={["Gate", "Status"]} rows={(d.data.gates ?? []).map((g: any) => [`${g.code} ${g.name}`, g.status])} />
+        <p>FRI {round1(c.fri)} · {c.fri_status}</p>
+        <Table head={["Gate", "Status"]} rows={(d.data.gates ?? []).map((g: any) => [`${g.code} ${g.name}`, <Badge tone={g.status === "pass" ? "green" : g.status === "fail" ? "red" : "amber"}>{g.status}</Badge>])} />
       </section>
     );
   }
+  if (c.status !== "ok" && c.tier !== 1) {
+    return <section className="card"><EmptyState icon="chart" title="Nothing to show yet" text="Score some indicators in the Assessment tab and the dashboard fills in." /></section>;
+  }
+
   const domains: [string, any][] = Object.entries(c.domains ?? {});
+  const headline = c.headline ?? c.arithmetic_class;
+  const colour = BAND_COLOUR[headline] ?? "#305890";
+  const cells = Object.entries(d.data.heatmap);
   return (
     <>
       <section className="card">
         {c.tier === 1 ? (
-          <>
-            <p className="big">Indicative screen score: {round1(c.indicative_score)} <Badge tone="amber">indicative</Badge></p>
-            <p className="muted">A Rapid Screen never produces an EHI or a classification.</p>
-          </>
+          <div className="verdict" style={{ ["--c" as any]: "#a98419" }}>
+            <Icon name="info" size={26} />
+            <div><p className="big">Indicative screen score: {round1(c.indicative_score)}</p><span className="muted">A Rapid Screen never produces an EHI or a classification.</span></div>
+          </div>
         ) : (
           <>
-            <p className="big">{c.headline_display ?? "Headline classification suppressed"}</p>
-            {c.suppressed && <Alert tone="info">Coverage is below 80% or a critical indicator is unassessed, so no classification is shown. Domain results are shown with their coverage.</Alert>}
-            <div className="kpis">
-              <div><small>EHI</small><strong>{round1(c.ehi)}</strong></div>
-              <div><small>Coverage</small><strong>{c.coverage ? round1(Number(c.coverage) * 100) : "—"}%</strong></div>
-              <div><small>FRI</small><strong>{round1(c.fri)}</strong></div>
-              <div><small>Readiness</small><strong>{c.fri_status}</strong></div>
-              <div><small>Rating</small><strong>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>
-              <div><small>Total gap</small><strong>{c.total_gap}</strong></div>
+            <div className="verdict" style={{ ["--c" as any]: c.suppressed ? "#5b687c" : colour }}>
+              <Icon name={c.capped || (c.open_critical_gaps ?? []).length ? "alert" : "shield"} size={28} />
+              <div>
+                <p className="big">{c.headline_display ?? "Headline classification suppressed"}</p>
+                {c.suppressed && <span className="muted">Coverage is below 80% or a critical indicator is unassessed, so no classification is shown. Domain results are shown with their coverage.</span>}
+              </div>
             </div>
-            {c.open_critical_gaps?.length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}</Alert>}
+            <div className="kpis">
+              <Kpi label="Enterprise Health Index" value={num(c.ehi)} />
+              <Kpi label="Coverage" value={c.coverage ? Number(c.coverage) * 100 : null} suffix="%" />
+              <Kpi label="Funding Readiness" value={num(c.fri)} />
+              <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>
+              <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>
+              <Kpi label="Total maturity gap" value={num(c.total_gap)} decimals={0} />
+            </div>
+            {(c.open_critical_gaps ?? []).length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}. These cap the classification and need containment first.</Alert>}
           </>
         )}
       </section>
-      <section className="card">
-        <h2>Domain scores</h2>
-        {domains.map(([code, v]) => (
-          <div key={code} className="bar">
-            <span className="barlabel">{code}</span>
-            <div className="track"><div className={`fill ${bandTone(v.score === null ? undefined : bandOf(Number(v.score)))}`} style={{ width: `${Number(v.score ?? 0)}%` }} /></div>
-            <span>{v.score === null ? "Not assessed" : `${round1(v.score)} · coverage ${round1(Number(v.coverage) * 100)}%`}</span>
+
+      <div className="grid2">
+        <section className="card">
+          <h2>Domain scores</h2>
+          {domains.map(([code, v]) => {
+            const s = num(v.score);
+            return (
+              <div key={code} className="bar">
+                <span className="barlabel">{code}</span>
+                <div className="track" role="img" aria-label={`${code} ${s === null ? "not assessed" : round1(v.score)}`}><div className={`fill ${s === null ? "" : bandFill(bandOf(s))}`} style={{ width: `${s ?? 0}%` }} /></div>
+                <span>{s === null ? "Not assessed" : <><strong>{round1(v.score)}</strong> <span className="muted">· coverage {round1(Number(v.coverage) * 100)}%</span></>}</span>
+              </div>
+            );
+          })}
+        </section>
+        <section className="card">
+          <h2>Maturity gaps vs targets</h2>
+          {Object.entries(c.gap_by_domain ?? {}).length === 0 && <p className="muted">No targets set, or no gaps.</p>}
+          {Object.entries(c.gap_by_domain ?? {}).map(([k, v]: any) => (
+            <div key={k} className="bar"><span className="barlabel">{k}</span><div className="track"><div className="fill blue" style={{ width: `${Math.min(100, v * 8)}%` }} /></div><strong>{v}</strong></div>
+          ))}
+          <h4>Intervention priorities</h4>
+          <div className="row">
+            {Object.entries(d.data.priorities ?? {}).map(([k, v]: any) => <Badge key={k} tone={k === "P1" && v ? "red" : "grey"}>{k}: {v}</Badge>)}
           </div>
-        ))}
-      </section>
+        </section>
+      </div>
+
       <section className="card">
         <h2>Heatmap</h2>
-        <p className="muted">Maturity 0–5. ▲ marks critical indicators. Values are printed, not colour alone.</p>
+        <p className="muted">Maturity 0–5 by domain and dimension. ▲ marks critical indicators; values are printed, never colour alone.</p>
         <div className="scroll">
           <table className="heat">
             <thead><tr><th />{DIMS.map((x) => <th key={x}>{x}</th>)}</tr></thead>
             <tbody>
-              {Object.entries(d.data.heatmap).map(([dom, cells]: any) => (
+              {cells.map(([dom, row]: any, r) => (
                 <tr key={dom}>
                   <th>{dom}</th>
-                  {DIMS.map((dim) => {
-                    const x = cells[dim];
-                    return <td key={dim} className={x?.score == null ? "h-null" : `h-${x.score}`} title={x ? `${x.code}${x.gap ? ` · gap ${x.gap}` : ""}` : ""}>{x?.na ? "N/A" : x?.score ?? "—"}{x?.critical ? "▲" : ""}</td>;
+                  {DIMS.map((dim, i) => {
+                    const x = row[dim];
+                    return <td key={dim} style={{ ["--i" as any]: r * 6 + i }} className={x?.score == null ? "h-null" : `h-${x.score}`} title={x ? `${x.code}${x.gap ? ` · gap ${x.gap}` : ""}` : ""}>{x?.na ? "N/A" : x?.score ?? "—"}{x?.critical ? "▲" : ""}</td>;
                   })}
                 </tr>
               ))}
@@ -76,23 +114,11 @@ export default function Dashboard({ eng }: { eng: any }) {
           </table>
         </div>
       </section>
-      <div className="grid2">
-        <section className="card">
-          <h2>Maturity gaps</h2>
-          {Object.entries(c.gap_by_domain ?? {}).length === 0 && <p className="muted">No targets set, or no gaps.</p>}
-          {Object.entries(c.gap_by_domain ?? {}).map(([k, v]: any) => (
-            <div key={k} className="bar"><span className="barlabel">{k}</span><div className="track"><div className="fill blue" style={{ width: `${Math.min(100, v * 8)}%` }} /></div><span>{v}</span></div>
-          ))}
-        </section>
-        <section className="card">
-          <h2>Priority distribution</h2>
-          {Object.entries(d.data.priorities ?? {}).map(([k, v]: any) => <p key={k}><Badge tone={k === "P1" ? "red" : "grey"}>{k}</Badge> {v}</p>)}
-        </section>
-      </div>
+
       {isStaff() && (
         <section className="card">
-          <h2>Progress by domain</h2>
-          <Table head={["Domain", "Scored", "N/A", "Scored without evidence"]} rows={Object.entries(d.data.progress).map(([k, p]: any) => [`${k} ${p.name}`, `${p.scored}/${p.total}`, p.na, p.missing_evidence])} />
+          <h2>Assessment progress</h2>
+          <Table head={["Domain", "Scored", "N/A", "Scored without evidence"]} rows={Object.entries(d.data.progress).map(([k, p]: any) => [`${k} ${p.name}`, `${p.scored} / ${p.total}`, p.na, p.missing_evidence > 0 ? <Badge tone="amber">{p.missing_evidence}</Badge> : "0"])} />
           <details><summary>Calculation trace</summary><pre>{(c.trace ?? []).join("\n")}</pre></details>
         </section>
       )}

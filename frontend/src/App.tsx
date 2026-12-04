@@ -1,37 +1,41 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { api, useLoad } from "./api";
-import Admin from "./pages/Admin";
+import { Icon, IconName } from "./icons";
 import Dashboard from "./pages/Dashboard";
 import Delivery from "./pages/Delivery";
 import Engagements from "./pages/Engagements";
 import Invitations from "./pages/Invitations";
+import Login from "./pages/Login";
 import Participant from "./pages/Participant";
 import Portfolio from "./pages/Portfolio";
 import Reports from "./pages/Reports";
 import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
+import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Badge, Me, Tabs, isStaff, statusTone } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, isStaff, statusTone, toast } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
 function useHash() {
   const [h, setH] = useState(window.location.hash.slice(1) || "/");
   useEffect(() => {
-    const f = () => setH(window.location.hash.slice(1) || "/");
+    const f = () => { setH(window.location.hash.slice(1) || "/"); window.scrollTo({ top: 0 }); };
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
   return h;
 }
 
+const titleCase = (s: string) => s.replace(/_/g, " ");
+
 export default function App() {
   const route = useHash();
   const [me, setMe] = useState<User | null>(null);
   const [checked, setChecked] = useState(false);
   const [backend, setBackend] = useState<"checking" | "ok" | "down">("checking");
-  const [error, setError] = useState("");
+  const [menu, setMenu] = useState(false);
   const publicRoute = route.match(/^\/p\/([\w-]+)/);
   const setPw = route.match(/^\/set-password\/([\w-]+)\/([\w-]+)/);
 
@@ -43,15 +47,21 @@ export default function App() {
     api("health/").then(() => setBackend("ok")).catch(() => setBackend("down"));
     api("auth/csrf/").then(() => api<User | null>("auth/me/")).then(adopt).catch(() => adopt(null)).finally(() => setChecked(true));
   }, []);
+  useEffect(() => setMenu(false), [route]);
+  useEffect(() => {
+    // The server says the session is gone: return to sign-in with an explanation instead of a broken page.
+    const expired = () => { adopt(null); toast("Your session expired. Please sign in again.", "info"); };
+    window.addEventListener("session-expired", expired);
+    return () => window.removeEventListener("session-expired", expired);
+  }, []);
 
-  async function login(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
+  async function login(username: string, password: string): Promise<string | null> {
     try {
-      adopt(await api<User>("auth/login/", { body: { username: f.get("username"), password: f.get("password") } }));
-      setError("");
+      adopt(await api<User>("auth/login/", { body: { username, password } }));
+      toast(`Welcome back, ${username}`);
+      return null;
     } catch (err: any) {
-      setError(err.status === 429 ? "Too many attempts. Try again later." : "Invalid username or password");
+      return err.status === 429 ? "Too many attempts. Please wait a while and try again." : err.status ? "That username and password do not match." : "Cannot reach the server. Check your connection.";
     }
   }
   const logout = async () => {
@@ -60,63 +70,66 @@ export default function App() {
     window.location.hash = "/";
   };
 
-  const header = (
-    <header className="app-header">
-      <img src="/scm-logo.png" alt="SCM Management Consulting" className="logo" />
-      <span className="app-title">Enterprise Diagnostic System</span>
-      {me && !publicRoute && (
-        <nav className="nav">
-          <a href="#/">Engagements</a>
-          {isStaff() && <a href="#/portfolio">Portfolio</a>}
-          {["engagement_lead", "methodology_admin"].includes(me.role) && <a href="#/admin">Admin</a>}
-        </nav>
-      )}
-      {me && !publicRoute && (
-        <span className="user">
-          {me.username} · {me.role.replace("_", " ") || "no role"}{" "}
-          <button className="link" onClick={logout}>Sign out</button>
-        </span>
-      )}
-    </header>
-  );
-
-  if (publicRoute) return <>{header}<Participant token={publicRoute[1]} /></>;
-  if (setPw) return <>{header}<SetPassword uid={setPw[1]} token={setPw[2]} /></>;
-  if (!checked) return <>{header}<main className="page"><p className="muted">Loading…</p></main></>;
-  if (!me) {
+  /* public pages: no account needed */
+  if (publicRoute || setPw) {
     return (
-      <>
-        {header}
-        <main className="page">
-          <section className="card narrow">
-            <h1>Sign in</h1>
-            <form onSubmit={login}>
-              <label>Username<input name="username" autoComplete="username" required /></label>
-              <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-              <Alert>{error}</Alert>
-              <button type="submit">Sign in</button>
-            </form>
-          </section>
-          <p className="status">Backend: {backend}</p>
-        </main>
-      </>
+      <div className="public">
+        <header className="public-bar"><img src="/scm-logo.png" alt="SCM Management Consulting" /></header>
+        {publicRoute ? <Participant token={publicRoute[1]} /> : <SetPassword uid={setPw![1]} token={setPw![2]} />}
+      </div>
     );
   }
+  if (!checked) return <div className="fatal"><Skeleton lines={3} /></div>;
+  if (!me) return <Login onLogin={login} backend={backend} />;
+
+  const leadish = ["engagement_lead", "methodology_admin"].includes(me.role);
   const m = route.match(/^\/e\/(\d+)(?:\/(\w+))?/);
+  const nav: [string, string, IconName, boolean][] = [
+    ["/", "Engagements", "clipboard", true],
+    ["/portfolio", "Portfolio", "chart", isStaff()],
+    ["/settings", "Settings", "sliders", leadish],
+  ];
+  const st = route.match(/^\/settings(?:\/(\w+))?/);
+  const known = !!m || !!st || ["/", "/portfolio"].includes(route);
   return (
-    <>
-      {header}
-      <main className="page">
-        {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route.startsWith("/portfolio") ? <Portfolio /> : route.startsWith("/admin") ? <Admin /> : <Engagements />}
-      </main>
-    </>
+    <div className="shell">
+      <a href="#content" className="skip">Skip to content</a>
+      <aside className={`sidebar ${menu ? "open" : ""}`} aria-label="Main navigation">
+        <div className="brand"><img src="/scm-logo.png" alt="SCM" /><span><small>Diagnostic System</small></span></div>
+        <span className="nav-label">Workspace</span>
+        {nav.filter(([, , , show]) => show).map(([href, label, icon]) => {
+          const on = href === "/" ? route === "/" || !!m : route.startsWith(href);
+          return <a key={href} href={`#${href}`} className={`nav-item ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}><Icon name={icon} size={19} />{label}</a>;
+        })}
+        <div className="sidebar-foot">
+          <Avatar name={me.username} />
+          <span className="who"><strong>{me.username}</strong><small>{titleCase(me.role) || "no role"}</small></span>
+          <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
+        </div>
+      </aside>
+      <div className={`scrim ${menu ? "open" : ""}`} onClick={() => setMenu(false)} />
+      <div className="main">
+        <header className="topbar">
+          <button className="icon-btn" onClick={() => setMenu(true)} aria-label="Open menu"><Icon name="menu" size={22} /></button>
+          <img src="/scm-logo.png" alt="SCM" />
+        </header>
+        <main id="content" className="content">
+          <div className="page-enter" key={route.split("/").slice(0, 4).join("/")}>
+            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route.startsWith("/portfolio") ? <Portfolio /> : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
+              <section className="card"><EmptyState icon="search" title="Page not found" text="That address does not exist." action={<a href="#/"><button>Back to engagements</button></a>} /></section>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
   );
 }
 
 function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const eng = useLoad<any>(`engagements/${id}/`);
-  if (eng.error) return <Alert>{eng.error}</Alert>;
-  if (!eng.data) return <p className="muted">Loading…</p>;
+  useEffect(() => { document.title = eng.data ? `${eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data]);
+  if (eng.error) return <section className="card"><Alert>{eng.error}</Alert><a href="#/">Back to engagements</a></section>;
+  if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
   const tabs: [string, string][] = isStaff()
     ? [["workspace", "Assessment"], ["dashboard", "Dashboard"], ["delivery", "Findings and plans"], ["questionnaire", "Participants"], ["review", "Review"], ["reports", "Reports"]]
@@ -127,24 +140,30 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   return (
     <>
       <section className="card">
-        <div className="row">
+        <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span aria-current="page">{e.reference}</span></nav>
+        <div className="eng-head">
           <div>
             <h1>{e.name}</h1>
-            <span className="muted">
-              {e.reference} · {e.client.name} · Tier {e.tier} · {e.size_class || "size not set"}
-              {e.size_provisional && e.size_class ? " (provisional)" : ""} · revision {e.revision}
-            </span>
+            <div className="meta">
+              <Badge tone={statusTone(e.status)}>{titleCase(e.status)}</Badge>
+              <Badge><Icon name="building" size={12} /> {e.client.name}</Badge>
+              <Badge>Tier {e.tier}</Badge>
+              <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
+              <Badge>revision {e.revision}</Badge>
+            </div>
           </div>
-          <Badge tone={statusTone(e.status)}>{e.status.replace("_", " ")}</Badge>
+          <Stepper status={e.status} />
         </div>
         <Tabs tabs={tabs} active={active} onChange={(k) => (window.location.hash = `/e/${id}/${k}`)} />
       </section>
-      {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
-      {active === "dashboard" && <Dashboard eng={e} />}
-      {active === "delivery" && <Delivery eng={e} />}
-      {active === "questionnaire" && <Invitations eng={e} />}
-      {active === "review" && <Review eng={e} reloadEng={eng.reload} />}
-      {active === "reports" && <Reports eng={e} />}
+      <div className="page-enter" key={active}>
+        {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
+        {active === "dashboard" && <Dashboard eng={e} />}
+        {active === "delivery" && <Delivery eng={e} />}
+        {active === "questionnaire" && <Invitations eng={e} />}
+        {active === "review" && <Review eng={e} reloadEng={eng.reload} />}
+        {active === "reports" && <Reports eng={e} />}
+      </div>
     </>
   );
 }

@@ -5,6 +5,7 @@ import sys
 
 def main():
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    os.environ.setdefault("DJANGO_DEBUG", "1")  # local convenience; production images set DJANGO_ENV=production instead
     from django.core.management import execute_from_command_line
 
     execute_from_command_line(sys.argv)

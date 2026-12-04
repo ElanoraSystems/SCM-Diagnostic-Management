@@ -33,6 +33,56 @@ def test_organisations_are_scoped_unique_and_typed(world):
     assert "Their Client" not in [o["name"] for o in c.get("/api/organisations/").json()]
 
 
+def test_a_wrong_type_can_be_corrected_until_something_depends_on_it(world):
+    c = api(world.lead)
+    mistake = c.post("/api/organisations/", {"name": "Waste2Work", "kind": "funder"}, format="json").json()
+    assert c.get("/api/clients/").json() == [{"id": world.client.pk, "name": "Acme Recyclers"}, {"id": world.other.pk, "name": "Other Client"}]
+    fixed = c.patch(f"/api/organisations/{mistake['id']}/", {"kind": "client"}, format="json")
+    assert fixed.status_code == 200 and fixed.json()["kind"] == "client"
+    assert "Waste2Work" in [x["name"] for x in c.get("/api/clients/").json()]
+    renamed = c.patch(f"/api/organisations/{mistake['id']}/", {"name": "Waste to Work"}, format="json")
+    assert renamed.json()["name"] == "Waste to Work"
+    # an organisation with people or engagements keeps its type
+    assert c.patch(f"/api/organisations/{world.client.pk}/", {"kind": "funder"}, format="json").status_code == 400
+    assert c.patch(f"/api/organisations/{world.funder.pk}/", {"kind": "client"}, format="json").status_code == 400
+    assert c.patch(f"/api/organisations/{mistake['id']}/", {"name": "Acme Recyclers"}, format="json").status_code == 400  # duplicate
+    assert api(world.assessor).patch(f"/api/organisations/{mistake['id']}/", {"name": "x"}, format="json").status_code == 403
+    listed = {o["name"]: o for o in c.get("/api/organisations/").json()}
+    assert listed["Acme Recyclers"]["people"] == 2
+
+
+def test_bootstrap_loads_the_methodology_and_creates_the_first_administrator_once(db, monkeypatch, capsys):
+    from django.core.management import call_command
+
+    from apps.methodology.models import Indicator, MethodologyVersion
+
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "Sturdy-Start-Pass-91")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "owner@x.test")
+    call_command("bootstrap")
+    admin = User.objects.get(username="owner")
+    assert admin.role == "methodology_admin" and admin.organisation.kind == "consultancy" and admin.check_password("Sturdy-Start-Pass-91")
+    assert MethodologyVersion.objects.filter(is_default=True).count() == 1 and Indicator.objects.count() == 72
+    # running it again on the next deploy changes nothing, even if the variable now holds another password
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "Another-Pass-77-Zed")
+    call_command("bootstrap")
+    assert User.objects.filter(username="owner").count() == 1 and User.objects.get(username="owner").check_password("Sturdy-Start-Pass-91")
+    assert Indicator.objects.count() == 72  # the methodology is not loaded twice
+
+
+def test_bootstrap_skips_quietly_without_variables_and_refuses_a_weak_password(db, monkeypatch, capsys):
+    from django.core.management import call_command
+
+    monkeypatch.delenv("BOOTSTRAP_ADMIN_USERNAME", raising=False)
+    monkeypatch.delenv("BOOTSTRAP_ADMIN_PASSWORD", raising=False)
+    call_command("bootstrap")
+    assert User.objects.count() == 0
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_USERNAME", "owner")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "12345678")
+    call_command("bootstrap")  # warns, but must not stop the service starting
+    assert User.objects.count() == 0 and "not accepted" in capsys.readouterr().err
+
+
 def test_user_creation_checks_role_against_organisation(world):
     c = api(world.lead)
     body = {"username": "newbie", "email": "n@x.test", "role": "client_viewer", "organisation": world.client.pk}

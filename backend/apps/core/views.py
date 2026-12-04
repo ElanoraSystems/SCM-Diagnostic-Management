@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate, login, logout
+from django.db import connection
 from django.middleware.csrf import get_token
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -25,6 +26,12 @@ class Health(APIView):
     authentication_classes = []
 
     def get(self, request):
+        """Liveness plus a database check, so load balancers and containers only route to a working instance."""
+        try:
+            with connection.cursor() as cur:
+                cur.execute("SELECT 1")
+        except Exception:
+            return Response({"status": "database unavailable"}, status=503)
         return Response({"status": "ok"})
 
 

@@ -84,4 +84,7 @@ def load_methodology(path=SEED, replace=False):
             )
     for e in data["legal_register"]:
         LegalRegisterEntry.objects.create(version=v, **e)
+    from .seeding import ensure_all
+
+    ensure_all(v)  # questionnaire, lookups, KPI dictionary and the default-version flag
     return v

@@ -20,7 +20,16 @@ from .models import (
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
 )
-from .rules import KPI_DICTIONARY, ensure_templates
+from apps.methodology.models import KPIDefinition, Lookup
+from apps.methodology.seeding import ensure_all
+
+from .rules import ensure_templates
+
+
+def kpi_defs():
+    """The KPI dictionary as data (Settings > Reference data): code -> (name, unit, direction, indicators)."""
+    ensure_all()
+    return {k.code: (k.name, k.unit, k.direction, k.indicators) for k in KPIDefinition.objects.filter(active=True)}
 
 MIN_COHORT = 5  # minimum cohort size before beneficiary data is shown, to prevent identification (ED-12)
 STAFF_EDIT = ("assessor", "engagement_lead")
@@ -310,6 +319,9 @@ def kpi_series(eng, kpi):
 # ---------------------------------------------------------------- beneficiaries, VCAM plans, baseline
 def create_beneficiary(user, eng, data):
     require_role(user, "assessor", "engagement_lead")
+    roles = set(Lookup.objects.filter(list_key="beneficiary_role", active=True).values_list("code", flat=True))
+    if roles and data.get("role", "worker") not in roles:
+        raise ValidationError({"role": "That role is not in the configured list."})
     b = Beneficiary(tenant=eng.tenant, client=eng.client, engagement=eng, enterprise_ref=eng.enterprise_ref,
                     reference=next_ref("P"))
     for k in ("role", "full_name", "phone", "email", "id_number", "consent", "profile", "enrolled_on"):
@@ -463,7 +475,7 @@ def snapshot_extras(eng):
             "benefit": i.benefit, "cost": i.cost_range, "depends_on": [d.pk for d in i.depends_on.all()]}
            for i in eng.interventions.filter(status="approved").prefetch_related("depends_on")]
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng),
-            "kpis": {k: kpi_series(eng, k) for k in KPI_DICTIONARY if eng.kpis.filter(kpi=k).exists()},
+            "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
 
@@ -501,6 +513,7 @@ def _num(v, field, errs, i, required=False):
 
 def validate_import(kind, payload):
     errs = []
+    known_kpis = kpi_defs()
     if payload.get("schema_version") != "1":
         return [{"row": None, "field": "schema_version", "error": "unknown schema version"}]
     for i, row in enumerate(payload.get("rows", [])):
@@ -515,7 +528,7 @@ def validate_import(kind, payload):
             for f in ("tonnes_out", "residue", "other_out", "rejected", "stock_open", "stock_close"):
                 _num(row.get(f), f, errs, i)
         elif kind == "kpi":
-            if row.get("kpi") not in KPI_DICTIONARY:
+            if row.get("kpi") not in known_kpis:
                 errs.append({"row": i, "field": "kpi", "error": "unknown KPI"})
             _num(row.get("actual"), "actual", errs, i, True)
         elif kind == "evidence":
@@ -568,7 +581,7 @@ def commit_import(user, batch, resolution=""):
             MaterialFlow.objects.create(engagement=eng, period=row["period"], material=row["material"],
                                         source_document=row.get("source_document", batch.source), **f)
         elif batch.kind == "kpi":
-            _, unit, direction, _ = KPI_DICTIONARY[row["kpi"]]
+            _, unit, direction, _ = kpi_defs()[row["kpi"]]
             KPIObservation.objects.create(engagement=eng, kpi=row["kpi"], period=row["period"], unit=unit,
                                           direction=direction, actual=D(row["actual"]), baseline=D(row.get("baseline")),
                                           target=D(row.get("target")), source=row.get("source") or batch.source)

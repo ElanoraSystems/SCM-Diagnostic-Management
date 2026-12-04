@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 
-import { api, round1, useLoad } from "../api";
-import { Alert, Badge, Field, STAGES, Table, Tabs, can, isStaff, useAction } from "../ui";
+import { api, round1, useLoad, useLookups } from "../api";
+import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, useAction } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
@@ -101,9 +101,10 @@ function FindingCard({ eng, f, editable, reload }: any) {
           {isStaff() && can("reviewer", "engagement_lead", "assessor") && (
             <span>
               {["accepted", "queried", "rejected"].map((r) => (
-                <button key={r} className="link" onClick={() => {
-                  const reason = r === "accepted" ? "" : window.prompt(`Reason for marking this ${r}`) ?? "";
-                  act.run(() => api(`${base}/responses/${m.id}/review/`, { body: { review: r, reason } }).then(reload));
+                <button key={r} className="link" onClick={async () => {
+                  const reason = r === "accepted" ? "" : await ask(`Why is this response ${r}?`, { message: "The client will see this reason.", multiline: true });
+                  if (reason === null) return;
+                  act.run(() => api(`${base}/responses/${m.id}/review/`, { body: { review: r, reason } }).then(reload), `Response ${r}`);
                 }}>{r} </button>
               ))}
             </span>
@@ -183,9 +184,10 @@ function InterventionRow({ eng, i, editable, reload }: any) {
       ...(stage !== i.vcam_stage ? { vcam_stage: stage, vcam_reason: reason } : {}),
       ...Object.fromEntries(IPS.map(([k]) => [`ips_${k}`, v[`ips_${k}`] === "" ? null : v[`ips_${k}`]])),
     } }).then(reload), "Saved");
-  const decide = (status: string) => {
-    const r = status === "rejected" ? window.prompt("Reason for rejecting this recommendation") ?? "" : "";
-    return act.run(() => api(`${url}decide/`, { body: { status, reason: r } }).then(reload));
+  const decide = async (status: string) => {
+    const r = status === "rejected" ? await ask("Why reject this recommendation?", { message: "Your reason is kept with the audit record.", multiline: true, confirm: "Reject" }) : "";
+    if (r === null) return;
+    return act.run(() => api(`${url}decide/`, { body: { status, reason: r } }).then(reload), status === "approved" ? "Recommendation approved" : "Recommendation rejected");
   };
   const ro = !editable || i.status !== "proposed";
   return (
@@ -238,6 +240,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
 
 /* ------------------------------------------------------------------ material flow and KPIs */
 function Data({ eng, editable }: { eng: any; editable: boolean }) {
+  const lk = useLookups();
   const flow = useLoad<any>(`engagements/${eng.id}/flow/`);
   const kpis = useLoad<any>(`engagements/${eng.id}/kpis/`);
   const act = useAction();
@@ -254,7 +257,10 @@ function Data({ eng, editable }: { eng: any; editable: boolean }) {
         {editable && can("assessor", "engagement_lead") && (
           <form className="grid4" onSubmit={post(`engagements/${eng.id}/flow/`, flow.reload)}>
             <Field label="Month (first day)"><input name="period" type="date" required /></Field>
-            <Field label="Material"><input name="material" required /></Field>
+            <Field label="Material">
+              <input name="material" list="materials" required placeholder="Choose or type" />
+              <datalist id="materials">{lk.list("material").map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}</datalist>
+            </Field>
             {["stock_open", "tonnes_in", "tonnes_out", "residue", "other_out", "rejected", "stock_close"].map((k) => <Field key={k} label={k.replace("_", " ")}><input name={k} type="number" step="0.001" min="0" required={k === "tonnes_in"} /></Field>)}
             <div><button disabled={act.busy}>Add</button></div>
           </form>
@@ -338,6 +344,7 @@ function Plans({ eng }: { eng: any }) {
 /* ------------------------------------------------------------------ beneficiaries */
 function People({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/beneficiaries/`);
+  const lk = useLookups();
   const act = useAction();
   const add = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -345,8 +352,9 @@ function People({ eng }: { eng: any }) {
     const d: any = Object.fromEntries(new FormData(fm).entries());
     await act.run(() => api(`engagements/${eng.id}/beneficiaries/`, { body: { role: d.role, full_name: d.full_name, phone: d.phone, email: d.email, profile: { gender: d.gender || undefined, age_band: d.age_band || undefined } } }).then(() => { fm.reset(); list.reload(); }));
   };
-  const competency = (b: any) => {
-    const raw = window.prompt("Element scores 0–5, e.g. sorting=3, safety=2, scales=1") ?? "";
+  const competency = async (b: any) => {
+    const raw = await ask("Competency scores", { message: "Element scores from 0 to 5, separated by commas.", placeholder: "sorting=3, safety=2, scales=1", confirm: "Record" });
+    if (raw === null) return;
     const scores = Object.fromEntries(raw.split(",").map((p) => p.split("=").map((x) => x.trim())).filter((p) => p[0] && p[1] !== undefined).map(([k, v]) => [k, Number(v)]));
     return act.run(() => api(`engagements/${eng.id}/beneficiaries/${b.id}/competency/`, { body: { scores, framework: "general", method: "observation" } }), "Competency recorded");
   };
@@ -356,7 +364,7 @@ function People({ eng }: { eng: any }) {
       <p className="muted">Personal profiles are visible to the programme team only. Cohort figures appear in reports only above the minimum cohort size.</p>
       <form className="grid4" onSubmit={add}>
         <Field label="Name"><input name="full_name" /></Field>
-        <Field label="Role"><select name="role"><option value="worker">Worker</option><option value="owner">Owner / manager</option><option value="prospective_owner">Prospective owner</option><option value="member">Co-op member</option><option value="waste_picker">Waste picker</option></select></Field>
+        <Field label="Role"><select name="role" defaultValue="worker">{lk.list("beneficiary_role").map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></Field>
         <Field label="Phone"><input name="phone" /></Field>
         <Field label="Email"><input name="email" type="email" /></Field>
         <Field label="Gender (optional)"><select name="gender"><option value="">—</option><option value="female">Female</option><option value="male">Male</option><option value="other">Another description</option><option value="pns">Prefer not to say</option></select></Field>

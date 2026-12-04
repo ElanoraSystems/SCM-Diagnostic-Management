@@ -1,0 +1,93 @@
+# Render Blueprint for the SCM Enterprise Diagnostic System.
+# Render dashboard > New > Blueprint > pick this repository. Render creates the three resources below and asks
+# for the values marked `sync: false` (secrets and your own host names). Full steps are in README.md.
+#
+#   scm-web  (public)   nginx serving the React app, proxying /api, /admin and /static to the API
+#   scm-api  (private)  Django + gunicorn; runs migrations and first-start setup on every deploy
+#   scm-db   (private)  PostgreSQL; evidence files are stored here too (STORAGE_BACKEND=database)
+#
+# Plans and region are starting points: change them to suit load and budget. Frankfurt is the closest Render
+# region to South Africa. Private services and databases have no free tier.
+
+databases:
+  - name: scm-db
+    databaseName: scm_diagnostic
+    user: scm
+    region: frankfurt
+    plan: basic-256mb
+    ipAllowList: []        # reachable from your Render services only, never from the internet
+
+services:
+  - type: pserv
+    name: scm-api
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    autoDeploy: true
+    envVars:
+      - key: DJANGO_ENV            # switches on every production safeguard in config/settings.py
+        value: production
+      - key: DJANGO_SECRET_KEY     # generated once by Render, never committed
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS  # public host name(s), comma separated, e.g. scm-web.onrender.com,diagnostics.example.com
+        sync: false
+      - key: PUBLIC_URL            # the address people use, e.g. https://scm-web.onrender.com (links in emails, CSRF)
+        sync: false
+      - key: PORT
+        value: "8000"
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: STORAGE_BACKEND
+        value: database
+      # database connection, filled in by Render from scm-db
+      - key: DB_HOST
+        fromDatabase: { name: scm-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: scm-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: scm-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: scm-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: scm-db, property: password }
+      # first administrator, created once on first start (remove BOOTSTRAP_ADMIN_PASSWORD afterwards)
+      - key: BOOTSTRAP_ORG_NAME
+        value: SCM Management Consulting
+      - key: BOOTSTRAP_ADMIN_USERNAME
+        sync: false
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      # email for invitations, one-time codes and set-password links
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+
+  - type: web
+    name: scm-web
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PORT                  # nginx listens on 8080
+        value: "8080"
+      - key: BACKEND_HOST          # the API's private-network name; nginx resolves it when a request arrives
+        fromService: { type: pserv, name: scm-api, property: host }
+      - key: BACKEND_PORT
+        value: "8000"

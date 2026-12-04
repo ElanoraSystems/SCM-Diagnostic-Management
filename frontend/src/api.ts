@@ -36,6 +36,8 @@ export async function api<T = any>(path: string, o: Opts = {}): Promise<T> {
   const r = await fetch(`/api/${path}`, { method: o.method ?? (body ? "POST" : "GET"), credentials: "same-origin", headers, body });
   if (r.status === 204) return undefined as T;
   const data = await r.json().catch(() => null);
+  const signedOut = r.status === 401 || (r.status === 403 && String(data?.detail ?? "").toLowerCase().includes("credentials"));
+  if (signedOut && !o.participant && !path.startsWith("auth/")) window.dispatchEvent(new Event("session-expired"));
   if (!r.ok) throw new ApiError(r.status, data);
   return data as T;
 }
@@ -47,6 +49,24 @@ export async function download(path: string, filename: string) {
   const a = Object.assign(document.createElement("a"), { href: url, download: filename });
   a.click();
   URL.revokeObjectURL(url);
+}
+
+/** Dropdown data (evidence types, materials, languages, sectors, segments, KPIs) comes from Settings, never from code. */
+let lookupCache: Promise<any> | null = null;
+export const invalidateLookups = () => { lookupCache = null; };
+export function useLookups() {
+  const [data, setData] = useState<any>(null);
+  useEffect(() => {
+    lookupCache = lookupCache ?? api("lookups/");
+    lookupCache.then(setData).catch(() => { lookupCache = null; });
+  }, []);
+  return {
+    data,
+    list: (key: string): { code: string; label: string }[] => data?.lists?.[key] ?? [],
+    sectors: (data?.sectors ?? []) as string[],
+    segments: (data?.segments ?? []) as { code: string; name: string }[],
+    kpis: (data?.kpis ?? {}) as Record<string, { name: string; unit: string; direction: string }>,
+  };
 }
 
 /** Half-up rounding of a decimal string to one place, so figures match the reports exactly. */

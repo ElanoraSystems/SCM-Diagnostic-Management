@@ -1,76 +1,167 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 
-import { api, useLoad } from "../api";
-import { Alert, Badge, Field, Table, can, statusTone, useAction } from "../ui";
+import { api, useLoad, useLookups } from "../api";
+import { Icon, IconName } from "../icons";
+import { Alert, Badge, EmptyState, Field, PageHeader, Skeleton, Table, ask, can, statusTone, useAction, useCountUp } from "../ui";
+
+const GROUPS: [string, string[]][] = [
+  ["all", []],
+  ["in progress", ["draft", "submitted", "technical_review", "returned"]],
+  ["approved", ["approved"]],
+  ["published", ["published"]],
+];
+
+function Stat({ label, value, icon, accent }: { label: string; value: number; icon: IconName; accent: string }) {
+  const n = useCountUp(value);
+  return (
+    <div className="stat" style={{ ["--accent" as any]: accent }}>
+      <span className="stat-icon"><Icon name={icon} size={20} /></span>
+      <small>{label}</small>
+      <strong>{n}</strong>
+    </div>
+  );
+}
 
 export default function Engagements() {
   const list = useLoad<any[]>("engagements/");
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState("");
-  const rows = (list.data ?? []).filter((e) => !status || e.status === status);
+  const [group, setGroup] = useState("all");
+  const [q, setQ] = useState("");
+  const all = list.data ?? [];
+  const count = (names: string[]) => all.filter((e) => names.includes(e.status)).length;
+  const rows = useMemo(() => {
+    const names = GROUPS.find(([k]) => k === group)![1];
+    const needle = q.trim().toLowerCase();
+    return all.filter((e) => (!names.length || names.includes(e.status)) &&
+      (!needle || `${e.reference} ${e.name} ${e.client.name}`.toLowerCase().includes(needle)));
+  }, [all, group, q]);
+  const canCreate = can("engagement_lead", "assessor");
+  const client = can("client_viewer", "client_contributor", "funder_viewer");
+
   return (
-    <section className="card">
-      <div className="row">
-        <h1>Engagements</h1>
-        <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>
-          {["draft", "submitted", "technical_review", "returned", "approved", "published"].map((s) => (
-            <option key={s} value={s}>{s.replace("_", " ")}</option>
-          ))}
-        </select>
-        {can("engagement_lead", "assessor") && <button onClick={() => setOpen(!open)}>{open ? "Close" : "New engagement"}</button>}
-      </div>
-      <Alert>{list.error}</Alert>
-      {open && <NewEngagement onDone={() => { setOpen(false); list.reload(); }} />}
-      <Table
-        head={["Reference", "Name", "Client", "Tier", "Size", "Status", ""]}
-        rows={rows.map((e) => [
-          e.reference, e.name, e.client.name, `Tier ${e.tier}`,
-          e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "—",
-          <Badge tone={statusTone(e.status)}>{e.status.replace("_", " ")}</Badge>,
-          <a href={`#/e/${e.id}/${can("client_viewer", "client_contributor", "funder_viewer") ? "dashboard" : "workspace"}`}>Open</a>,
-        ])}
+    <>
+      <PageHeader
+        title="Engagements"
+        sub={client ? "Published assessments shared with you." : "Every assessment, from first screen to published report."}
+        actions={canCreate && <button onClick={() => setOpen(!open)}><Icon name={open ? "close" : "plus"} size={16} /> {open ? "Close" : "New engagement"}</button>}
       />
-    </section>
+      {open && <section className="card"><NewEngagement onDone={() => { setOpen(false); list.reload(); }} /></section>}
+      <div className="stats">
+        <Stat label="Total engagements" value={all.length} icon="clipboard" accent="#305890" />
+        <Stat label="In progress" value={count(GROUPS[1][1])} icon="trend" accent="#d9822b" />
+        <Stat label="Approved" value={count(["approved"])} icon="check" accent="#1b7a52" />
+        <Stat label="Published" value={count(["published"])} icon="shield" accent="#102038" />
+      </div>
+      <section className="card">
+        <div className="toolbar">
+          <label className="search" aria-label="Search engagements">
+            <Icon name="search" size={16} />
+            <input placeholder="Search by reference, name or client" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <div className="chips" style={{ margin: 0 }}>
+            {GROUPS.map(([k]) => (
+              <button key={k} className={k === group ? "chip on" : "chip"} onClick={() => setGroup(k)} style={{ textTransform: "capitalize" }}>{k}</button>
+            ))}
+          </div>
+        </div>
+        <Alert>{list.error}</Alert>
+        {list.loading && !list.data ? <Skeleton lines={5} /> : all.length === 0 ? (
+          <EmptyState icon="clipboard" title="No engagements yet" text={canCreate ? "Create your first engagement to start an assessment." : "Nothing has been shared with you yet."}
+            action={canCreate && <button onClick={() => setOpen(true)}><Icon name="plus" size={16} /> New engagement</button>} />
+        ) : rows.length === 0 ? (
+          <EmptyState icon="search" title="No matches" text="Try a different search or filter." />
+        ) : (
+          <Table
+            head={["Reference", "Engagement", "Client", "Tier", "Size", "Status"]}
+            onRow={(i) => (window.location.hash = `/e/${rows[i].id}/${client ? "dashboard" : "workspace"}`)}
+            rows={rows.map((e) => [
+              <strong>{e.reference}</strong>, e.name, e.client.name, `Tier ${e.tier}`,
+              e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "—",
+              <Badge tone={statusTone(e.status)}>{e.status.replace("_", " ")}</Badge>,
+            ])}
+          />
+        )}
+      </section>
+    </>
   );
 }
 
+/** Every choice on this form comes from Settings: clients, sectors and segments. The tier is fixed by the method. */
 function NewEngagement({ onDone }: { onDone: () => void }) {
   const clients = useLoad<any[]>("clients/");
+  const lk = useLookups();
   const act = useAction();
+  const [segments, setSegments] = useState<string[]>([]);
+  const [clientId, setClientId] = useState("");
+  const [sector, setSector] = useState("");
+  const canAddClient = can("engagement_lead", "methodology_admin");
+  useEffect(() => { if (!sector && lk.sectors.length) setSector(lk.sectors.find((s) => s.startsWith("Community")) ?? lk.sectors[0]); }, [lk.sectors, sector]);
+  useEffect(() => { if (!clientId && clients.data?.length) setClientId(String(clients.data[0].id)); }, [clients.data, clientId]);
+
+  async function addClient() {
+    const name = await ask("Add a client company", { message: "The company being assessed. You can add its users later under Settings.", placeholder: "Company name", confirm: "Add client" });
+    if (!name) return;
+    const created = await act.run(() => api<{ id: number }>("organisations/", { body: { name, kind: "client" } }), "Client added");
+    if (created) { await clients.reload(); setClientId(String(created.id)); }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const body: any = Object.fromEntries(f.entries());
-    body.segments = String(body.segments || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const body: any = Object.fromEntries([...f.entries()].filter(([, v]) => v !== ""));
+    body.segments = segments;
     body.tier = Number(body.tier);
-    body.client = Number(body.client);
-    if ((await act.run(() => api("engagements/", { body }))) !== undefined) onDone();
+    body.client = Number(clientId);
+    body.sector = sector;
+    if ((await act.run(() => api("engagements/", { body }), "Engagement created")) !== undefined) onDone();
   }
+  const noClients = clients.data && clients.data.length === 0;
   return (
-    <form className="grid2" onSubmit={submit}>
-      <Field label="Name"><input name="name" required /></Field>
-      <Field label="Client company">
-        <select name="client" required>
-          {(clients.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+    <form className="form-grid" onSubmit={submit}>
+      <h2 className="span2" style={{ margin: 0 }}>New engagement</h2>
+      <Field label="Name"><input name="name" required placeholder="e.g. Acme Recyclers: baseline diagnostic" /></Field>
+      <Field label="Client company" hint={noClients ? "No clients yet: add the first one" : undefined}>
+        <div className="input-with-action">
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+            {noClients && <option value="">No clients yet</option>}
+            {(clients.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {canAddClient && <button type="button" className="secondary" onClick={addClient}><Icon name="plus" size={16} /> Add</button>}
+        </div>
       </Field>
-      <Field label="Tier">
+      <Field label="Assessment tier" hint="Set by the diagnostic method">
         <select name="tier" defaultValue="2">
-          <option value="1">Tier 1 Rapid Screen</option>
-          <option value="2">Tier 2 Standard Diagnostic</option>
-          <option value="3">Tier 3 Deep-dive</option>
+          <option value="1">Tier 1: Rapid Screen</option>
+          <option value="2">Tier 2: Standard Diagnostic</option>
+          <option value="3">Tier 3: Deep-dive</option>
         </select>
       </Field>
-      <Field label="Segments" hint="e.g. S2, S4"><input name="segments" /></Field>
+      <Field label="Sector" hint="Decides the size-class limits">
+        <select value={sector} onChange={(e) => setSector(e.target.value)} required>
+          {lk.sectors.map((s) => <option key={s}>{s}</option>)}
+        </select>
+      </Field>
+      <div className="span2">
+        <Field label="Segments" hint="The kinds of waste enterprise this is. Choose any that apply.">
+          <div className="check-grid">
+            {lk.segments.map((s) => (
+              <label key={s.code} className="check-chip">
+                <input type="checkbox" checked={segments.includes(s.code)} onChange={(e) => setSegments(e.target.checked ? [...segments, s.code] : segments.filter((x) => x !== s.code))} />
+                <span><strong>{s.code}</strong> {s.name}</span>
+              </label>
+            ))}
+          </div>
+        </Field>
+      </div>
       <Field label="Employees (FTE)"><input name="fte" type="number" min="0" /></Field>
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
       <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>
+      <Field label="Scope"><input name="scope" /></Field>
       <Field label="Period start"><input name="period_start" type="date" /></Field>
       <Field label="Period end"><input name="period_end" type="date" /></Field>
-      <Field label="Scope"><input name="scope" /></Field>
-      <div><button disabled={act.busy}>Create engagement</button></div>
-      <Alert>{act.error}</Alert>
+      <div className="form-actions span2">
+        <button disabled={act.busy || !clientId}>Create engagement</button>
+        <Alert>{act.error}</Alert>
+      </div>
     </form>
   );
 }

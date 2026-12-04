@@ -19,7 +19,7 @@ export default function SetPassword({ uid, token }: { uid: string; token: string
     }
   }
   return (
-    <main className="page narrow-page">
+    <main className="public-main">
       <section className="card">
         {done ? (
           <>

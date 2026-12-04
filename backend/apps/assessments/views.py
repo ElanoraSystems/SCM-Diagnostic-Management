@@ -7,7 +7,8 @@ from rest_framework.views import APIView
 
 from apps.core.models import AuditLog
 from apps.core.security import is_staff, require_role, require_staff
-from apps.methodology.models import Gate, Indicator, MethodologyVersion
+from apps.methodology.models import Dimension, Domain, Gate, Indicator, Question, Segment, SizeThreshold
+from apps.methodology.seeding import default_version, ensure_all
 
 from . import services as s
 from .models import Engagement, Evidence, GateResult, ReviewComment
@@ -56,14 +57,26 @@ class Catalogue(APIView):
     """Current methodology for building the assessment screens."""
 
     def get(self, request):
-        v = MethodologyVersion.objects.order_by("-id").first()
-        inds = Indicator.objects.filter(version=v).select_related("domain", "dimension")
-        return R({"version": v.code, "status": v.status,
+        """The methodology an engagement is scored against (?engagement=<id>), or the default one for new work."""
+        ensure_all()
+        if request.query_params.get("engagement"):
+            v = load(request, request.query_params["engagement"]).methodology
+        else:
+            v = default_version()
+        inds = Indicator.objects.filter(version=v, active=True).select_related("domain", "dimension")
+        wording = {q.indicator_code: q.text for q in Question.objects.filter(version=v).exclude(indicator_code="")}
+        return R({"version": v.code, "status": v.status, "is_default": v.is_default,
+                  "domains": [{"code": d.code, "name": d.name, "participant_name": d.participant_name} for d in Domain.objects.filter(version=v)],
+                  "dimensions": [{"code": d.code, "name": d.name, "weight": str(d.weight)} for d in Dimension.objects.filter(version=v)],
                   "indicators": [{"code": i.code, "title": i.title, "question": i.question, "domain": i.domain.code,
-                                  "domain_name": i.domain.name, "dimension": i.dimension.code,
-                                  "critical": i.critical, "rapid_screen": i.rapid_screen, "anchors": i.anchors,
-                                  "evidence_checklist": i.evidence_checklist} for i in inds],
-                  "gates": [{"code": g.code, "name": g.name, "test": g.test} for g in Gate.objects.filter(version=v)]})
+                                  "domain_name": i.domain.name, "dimension": i.dimension.code, "weight": str(i.weight),
+                                  "critical": i.critical, "rapid_screen": i.rapid_screen, "fri_member": i.fri_member,
+                                  "anchors": i.anchors, "evidence_checklist": i.evidence_checklist,
+                                  "participant_question": wording.get(i.code, "")} for i in inds],
+                  "gates": [{"code": g.code, "name": g.name, "test": g.test, "typical_evidence": g.typical_evidence}
+                            for g in Gate.objects.filter(version=v, active=True)],
+                  "segments": [{"code": s.code, "name": s.name} for s in Segment.objects.filter(version=v)],
+                  "sectors": sorted(set(SizeThreshold.objects.filter(version=v).values_list("sector", flat=True)))})
 
 
 class Clients(APIView):
@@ -102,7 +115,10 @@ class EngagementDetail(APIView):
 class Responses(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
-        qs = eng.responses.select_related("indicator").prefetch_related("evidence").order_by("indicator__code")
+        if s.editable(eng):
+            s.sync_engagement(eng)  # picks up indicators added in Settings since the engagement started
+        qs = (eng.responses.filter(indicator__active=True).select_related("indicator")
+              .prefetch_related("evidence").order_by("indicator__code"))
         return R([resp_dict(r) for r in qs])
 
 
@@ -161,7 +177,9 @@ class EvidenceVerify(APIView):
 class Gates(APIView):
     def get(self, request, pk):
         eng = load(request, pk)
-        qs = eng.gates.select_related("gate").prefetch_related("evidence")
+        if s.editable(eng):
+            s.sync_engagement(eng)  # picks up gates added in Settings since the engagement started
+        qs = eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence").order_by("gate__code")
         return R([gate_dict(g) for g in qs])
 
 
@@ -184,7 +202,7 @@ class Dashboard(APIView):
         if request.user.organisation.kind == "funder":  # gate status, FRI and headline only (10.1)
             c = data["calc"]
             return R({"calc": {k: c.get(k) for k in ("headline_display", "fri", "fri_status", "tier")},
-                      "gates": [gate_dict(g) for g in eng.gates.select_related("gate")]})
+                      "gates": [gate_dict(g) for g in eng.gates.filter(gate__active=True).select_related("gate")]})
         return R(data)
 
 

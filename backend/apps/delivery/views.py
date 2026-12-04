@@ -16,7 +16,6 @@ from .models import (
     Beneficiary, DevelopmentPlan, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     MaterialFlow, PlanAction, RootCause,
 )
-from .rules import KPI_DICTIONARY
 
 
 def d(obj, fields):
@@ -152,18 +151,19 @@ class InterventionDecide(APIView):
 class KPIs(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
-        return R({"dictionary": {k: {"name": v[0], "unit": v[1], "direction": v[2], "indicators": v[3]}
-                                 for k, v in KPI_DICTIONARY.items()},
-                  "series": {k: s.kpi_series(eng, k) for k in KPI_DICTIONARY if eng.kpis.filter(kpi=k).exists()}})
+        defs = s.kpi_defs()
+        return R({"dictionary": {k: {"name": v[0], "unit": v[1], "direction": v[2], "indicators": v[3]} for k, v in defs.items()},
+                  "series": {k: s.kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))}})
 
     def post(self, request, pk):
         eng = load(request, pk, staff=True)
         require_role(request.user, "assessor", "engagement_lead")
         asvc.ensure_editable(eng)
         kpi = request.data.get("kpi")
-        if kpi not in KPI_DICTIONARY:
+        defs = s.kpi_defs()
+        if kpi not in defs:
             raise ValidationError({"kpi": "Unknown KPI."})
-        _, unit, direction, _ = KPI_DICTIONARY[kpi]
+        _, unit, direction, _ = defs[kpi]
         o, _ = KPIObservation.objects.update_or_create(
             engagement=eng, kpi=kpi, period=request.data["period"],
             defaults={"unit": unit, "direction": direction, "actual": s.D(request.data.get("actual")),

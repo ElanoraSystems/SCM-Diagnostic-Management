@@ -1,11 +1,12 @@
 import { FormEvent, useState } from "react";
 
-import { api, useLoad } from "../api";
+import { api, useLoad, useLookups } from "../api";
 import { Alert, Badge, Field, Table, useAction } from "../ui";
 import { QuestionnaireForm, type QuestionnaireIO } from "./Participant";
 
 export default function Invitations({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/invitations/`);
+  const lk = useLookups();
   const act = useAction();
   const [assist, setAssist] = useState<number | null>(null);
   async function send(e: FormEvent<HTMLFormElement>) {
@@ -38,8 +39,8 @@ export default function Invitations({ eng }: { eng: any }) {
               <option value="individual_business">Individual with own business (A–F)</option>
             </select>
           </Field>
-          <Field label="Role"><select name="role"><option value="worker">Worker</option><option value="owner">Owner / manager</option><option value="prospective_owner">Prospective owner</option><option value="member">Co-op member</option><option value="waste_picker">Waste picker</option></select></Field>
-          <Field label="Language"><select name="language"><option value="en">English</option><option value="zu">isiZulu</option><option value="xh">isiXhosa</option><option value="st">Sesotho</option><option value="tn">Setswana</option><option value="nso">Sepedi</option><option value="af">Afrikaans</option></select></Field>
+          <Field label="Role"><select name="role" defaultValue="worker">{lk.list("beneficiary_role").map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></Field>
+          <Field label="Language"><select name="language" defaultValue="en">{lk.list("language").map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
           <div><button disabled={act.busy}>Send invitation</button></div>
         </form>
         <span className="muted">{act.note}</span>

@@ -12,8 +12,10 @@ from apps.core.refs import next_ref
 from apps.core.security import check_upload, is_staff, require_role
 from apps.engine import calc
 from apps.methodology.models import (
-    ClassificationBand, Gate, Indicator, LegalRegisterEntry, MethodologyVersion, SizeThreshold,
+    ClassificationBand, Domain, Gate, Indicator, KPIDefinition, LegalRegisterEntry, Lookup, MethodologyVersion, Segment,
+    SizeThreshold,
 )
+from apps.methodology.seeding import default_version, ensure_all
 
 from .models import (
     Engagement, Evidence, GateResult, Response, ReviewComment, ReviewEvent, Snapshot, Status,
@@ -86,10 +88,21 @@ def create_engagement(user, data):
     client = Organisation.objects.filter(pk=data.get("client"), kind="client", parent=user.organisation).first()
     if client is None:
         raise ValidationError({"client": "Unknown client company."})
-    methodology = MethodologyVersion.objects.order_by("-id").first()
+    ensure_all()
+    methodology = default_version()
     if methodology is None:
         raise ValidationError("No methodology version is loaded.")
-    sector = data.get("sector") or "Community, Social and Personal Services"
+    sectors = sorted(set(SizeThreshold.objects.filter(version=methodology).values_list("sector", flat=True)))
+    sector = data.get("sector") or ("Community, Social and Personal Services" if "Community, Social and Personal Services" in sectors
+                                    else (sectors[0] if sectors else ""))
+    if sectors and sector.lower() not in [s.lower() for s in sectors]:
+        raise ValidationError({"sector": f"Choose one of the configured sectors: {', '.join(sectors)}."})
+    if int(data.get("tier", 2)) not in (1, 2, 3):
+        raise ValidationError({"tier": "Tier must be 1, 2 or 3."})
+    known = set(Segment.objects.filter(version=methodology).values_list("code", flat=True))
+    bad = [c for c in data.get("segments", []) if c not in known]
+    if bad:
+        raise ValidationError({"segments": f"Unknown segment(s): {', '.join(bad)}."})
     data = {**data, "fte": _int(data.get("fte")), "turnover_zar": _dec(data.get("turnover_zar")),
             "funding_requested_zar": _dec(data.get("funding_requested_zar"))}
     size, prov = derive_size(methodology, sector, data["fte"], data["turnover_zar"])
@@ -104,14 +117,25 @@ def create_engagement(user, data):
         scope=data.get("scope", ""), profile=data.get("profile", {}), methodology=methodology,
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
-    Response.objects.bulk_create(
-        Response(engagement=eng, indicator=i) for i in Indicator.objects.filter(version=methodology)
-    )
-    GateResult.objects.bulk_create(
-        GateResult(engagement=eng, gate=g) for g in Gate.objects.filter(version=methodology)
-    )
+    sync_engagement(eng)
     AuditLog.record(user, "create", eng, {"reference": eng.reference})
     return eng
+
+
+def sync_engagement(eng):
+    """Give an engagement a response for every active indicator and a result for every active gate of its
+    methodology version. Safe to repeat; used on creation and when Settings adds an indicator or gate."""
+    have = set(eng.responses.values_list("indicator_id", flat=True))
+    Response.objects.bulk_create(Response(engagement=eng, indicator=i) for i in
+                                 Indicator.objects.filter(version=eng.methodology, active=True).exclude(pk__in=have))
+    have_g = set(eng.gates.values_list("gate_id", flat=True))
+    GateResult.objects.bulk_create(GateResult(engagement=eng, gate=g) for g in
+                                   Gate.objects.filter(version=eng.methodology, active=True).exclude(pk__in=have_g))
+
+
+def sync_version_engagements(version):
+    for eng in Engagement.objects.filter(methodology=version, status__in=[Status.DRAFT, Status.RETURNED]):
+        sync_engagement(eng)
 
 
 def update_engagement(user, eng, data):
@@ -175,8 +199,18 @@ def approve_na(user, eng, code):
     return resp
 
 
+def _lookup_ok(list_key, value):
+    """A value must be one of the active entries of its editable list (when the list exists)."""
+    codes = set(Lookup.objects.filter(list_key=list_key, active=True).values_list("code", flat=True))
+    return not codes or value in codes
+
+
 def add_evidence(user, eng, meta, upload=None, responses=()):
     require_role(user, "assessor", "engagement_lead", "reviewer")
+    if not _lookup_ok("evidence_kind", meta.get("kind", "document")):
+        raise ValidationError({"kind": "That evidence type is not in the configured list."})
+    if not _lookup_ok("evidence_access", meta.get("access", "confidential")):
+        raise ValidationError({"access": "That access level is not in the configured list."})
     ev = Evidence(tenant=eng.tenant, client=eng.client, engagement=eng, uploaded_by=user,
                   kind=meta.get("kind", "document"), title=meta.get("title") or (upload.name if upload else "Evidence"),
                   source=meta.get("source", ""), evidence_date=meta.get("evidence_date"),
@@ -211,7 +245,7 @@ def set_gate(user, eng, code, data):
 
 # ---------------------------------------------------------------- calculation
 def engine_inputs(eng):
-    resps = eng.responses.select_related("indicator__domain", "indicator__dimension")
+    resps = eng.responses.filter(indicator__active=True).select_related("indicator__domain", "indicator__dimension")
     inds = []
     for r in resps:
         i = r.indicator
@@ -223,10 +257,16 @@ def engine_inputs(eng):
     return inds
 
 
-def compute(eng):
+def compute(eng, live=False):
+    """Approved and published engagements report the frozen snapshot, so later changes in Settings can never
+    alter a result that has been signed off; everything else is calculated from the current data."""
+    if not live and eng.status in (Status.APPROVED, Status.PUBLISHED):
+        snap = eng.snapshots.filter(revision=eng.revision, superseded=False).order_by("-id").first()
+        if snap is not None:
+            return snap.data["calc"]
     bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc.DEFAULT_BANDS
-    fri_codes = list(Indicator.objects.filter(version=eng.methodology, fri_member=True).values_list("code", flat=True))
-    gates = {g.gate.code: g.status for g in eng.gates.select_related("gate")}
+    fri_codes = list(Indicator.objects.filter(version=eng.methodology, fri_member=True, active=True).values_list("code", flat=True))
+    gates = {g.gate.code: g.status for g in eng.gates.filter(gate__active=True).select_related("gate")}
     inds = engine_inputs(eng)
     if eng.tier == 1:
         out = calc.rapid_screen(inds, bands)
@@ -242,7 +282,7 @@ def compute(eng):
 
 def progress(eng):
     rows = {}
-    for r in eng.responses.select_related("indicator__domain").prefetch_related("evidence"):
+    for r in eng.responses.filter(indicator__active=True).select_related("indicator__domain").prefetch_related("evidence"):
         d = rows.setdefault(r.indicator.domain.code, {"name": r.indicator.domain.name, "total": 0, "scored": 0,
                                                       "na": 0, "missing_evidence": 0})
         d["total"] += 1
@@ -255,7 +295,7 @@ def progress(eng):
 def dashboard(eng):
     res = compute(eng)
     heat = {}
-    for r in eng.responses.select_related("indicator__domain", "indicator__dimension"):
+    for r in eng.responses.filter(indicator__active=True).select_related("indicator__domain", "indicator__dimension"):
         heat.setdefault(r.indicator.domain.code, {})[r.indicator.dimension.code] = {
             "code": r.indicator.code, "score": r.score, "grade": r.grade, "critical": r.indicator.critical,
             "target": r.target, "na": r.na_effective,
@@ -276,11 +316,11 @@ def blockers(eng):
     res = compute(eng)
     if res.get("status") != "ok" or res.get("unassessed_critical"):
         out.append(("critical_unassessed", f"Critical indicators unassessed: {res.get('unassessed_critical', 'all')}"))
-    crit = eng.responses.filter(indicator__critical=True, not_applicable=False).prefetch_related("evidence")
+    crit = eng.responses.filter(indicator__critical=True, indicator__active=True, not_applicable=False).prefetch_related("evidence")
     for r in crit:
         if r.score is not None and (r.grade not in ("A", "B") or not r.evidence.exists()):
             out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
-    for g in eng.gates.select_related("gate").prefetch_related("evidence"):
+    for g in eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence"):
         if g.status == "pass" and not g.evidence.exists():
             out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))
     if eng.comments.filter(resolved=False).exists():
@@ -299,7 +339,7 @@ def blockers(eng):
 # ---------------------------------------------------------------- snapshot
 def build_snapshot_data(eng, final_blockers):
     inds = []
-    for r in eng.responses.select_related("indicator__domain", "indicator__dimension").prefetch_related("evidence"):
+    for r in eng.responses.filter(indicator__active=True).select_related("indicator__domain", "indicator__dimension").prefetch_related("evidence"):
         i = r.indicator
         inds.append({"code": i.code, "title": i.title, "domain": i.domain.code, "domain_name": i.domain.name,
                      "dimension": i.dimension.code, "critical": i.critical, "score": r.score, "grade": r.grade,
@@ -314,10 +354,12 @@ def build_snapshot_data(eng, final_blockers):
         "methodology": {"code": eng.methodology.code, "status": eng.methodology.status},
         "legal_register": list(LegalRegisterEntry.objects.filter(version=eng.methodology)
                                .values("instrument", "review_status")),
-        "calc": compute(eng), "indicators": inds,
+        "calc": compute(eng, live=True), "indicators": inds,
+        "domain_names": {d.code: d.participant_name or d.name for d in Domain.objects.filter(version=eng.methodology)},
+        "kpi_names": {k.code: k.name for k in KPIDefinition.objects.all()},
         "gates": [{"code": g.gate.code, "name": g.gate.name, "status": g.status, "condition": g.condition_text,
                    "due": str(g.due_date or ""), "evidence": [e.pk for e in g.evidence.all()]}
-                  for g in eng.gates.select_related("gate").prefetch_related("evidence")],
+                  for g in eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence")],
         "evidence": [{"id": e.pk, "title": e.title, "kind": e.kind, "grade": e.grade, "sha256": e.sha256,
                       "verified": e.verified, "date": str(e.evidence_date or ""), "source": e.source}
                      for e in eng.evidence.all()],
