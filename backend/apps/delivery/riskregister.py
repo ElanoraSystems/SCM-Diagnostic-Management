@@ -5,6 +5,7 @@ Reads only. It never writes a score, a classification or an intervention (templa
 exactly as the recommendation step does)."""
 
 from apps.assessments.models import Status
+from apps.assessments.services import evidence_is_stale
 from apps.engine import risk as rk
 from apps.methodology.models import Dimension, Domain
 
@@ -56,7 +57,7 @@ def register(eng):
         ivs.setdefault(iv.indicator_code, []).append(iv)
 
     resps = (eng.responses.filter(indicator__active=True)
-             .select_related("indicator__domain", "indicator__dimension"))
+             .select_related("indicator__domain", "indicator__dimension").prefetch_related("evidence"))
     rows = []
     for r in resps:
         i = r.indicator
@@ -64,7 +65,8 @@ def register(eng):
             continue
         rated = rk.rate(rk.RiskInput(code=i.code, domain=i.domain.code, dimension=i.dimension.code, weight=i.weight,
                                      critical=i.critical, fri=i.fri_member, score=r.score, grade=r.grade or None,
-                                     target=r.target, na=r.na_effective, red_flag=r.red_flag))
+                                     target=r.target, na=r.na_effective, red_flag=r.red_flag,
+                                     stale=evidence_is_stale(r)))
         dom = domains[i.domain.code]
         rated.update(title=i.title, domain_name=dom.participant_name or dom.name, dimension_name=dims[i.dimension.code].name,
                      rationale=r.rationale, red_flag_note=r.red_flag_note, timeframe=rk.TIMEFRAME.get(rated["level"], ""))
@@ -90,6 +92,9 @@ def register(eng):
                 s = _suggest(templates, i, rated["score"], lvl)
                 if s:
                     actions.append(s)
+            if rated["stale_evidence"]:
+                actions.append({"source": "system", "status": "required", "owner": "", "due": "", "priority": "", "kpi": "",
+                                "text": f"Refresh the evidence for {i.code}: everything on file is more than a year old."})
             if rated["confidence"] == "low" and lvl in ("Critical", "High", "Medium"):
                 actions.append({"source": "system", "status": "required", "owner": "", "due": "", "priority": "", "kpi": "",
                                 "text": f"Obtain Grade A or B evidence for {i.code}; the rating rests on weak evidence."})
@@ -104,6 +109,7 @@ def register(eng):
         b["name"] = dims[code].name
     top = rk.rank(rows, 10)
     matrix = {f"{l}-{i}": rk.level_of(l * i) for l in range(1, 6) for i in range(1, 6)}
+    summary["total"]["stale"] = sum(1 for r in rows if r["stale_evidence"])
     return {"matrix": matrix, "method": METHOD, "levels": rk.LEVELS, "timeframe": rk.TIMEFRAME, "meaning": rk.MEANING,
             "summary": summary, "rows": rows, "top": [r["code"] for r in top], "headline": headline(summary, rows),
             "dimension_names": {c: d.name for c, d in dims.items()}}
@@ -124,6 +130,9 @@ def headline(summary, rows):
     if hi:
         s += "; most exposed: " + ", ".join(b["name"] for _, b in hi[:3])
     s += "."
+    stale = summary["total"].get("stale", 0)
+    if stale:
+        s += f" {stale} rating{'s' if stale != 1 else ''} rest{'' if stale != 1 else 's'} on evidence over a year old."
     if t["Not assessed"]:
         s += f" {t['Not assessed']} indicator{'s' if t['Not assessed'] != 1 else ''} not yet assessed, so their risk is unknown."
     return s

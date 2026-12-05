@@ -94,6 +94,10 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     );
   }
 
+  if (view.closed) {
+    return <section className="card"><h2>This questionnaire is closed</h2><p>{view.notice}</p></section>;
+  }
+
   if (!view.consent?.given) {
     return <Consent assisted={assisted} view={view} busy={busy} error={error} onAgree={(c) => guard(() => io.consent(c).then(() => load(lang || undefined)))} />;
   }
@@ -144,6 +148,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     return (
       <section className="card">
         <h2>{done === 0 ? "What we will ask" : "Where you are"}</h2>
+        {view.notice && <Alert tone="info">{view.notice}</Alert>}
         <p className="muted">{questions.length} questions in {parts.reduce((n, x) => n + x.sections.length, 0)} short sections. Your answers are saved as you go, so you can stop and come back with the same link. You can start with any section.</p>
         <div className="track"><div className="fill blue" style={{ width: `${(done / Math.max(1, questions.length)) * 100}%` }} /></div>
         <p className="muted">{done} of {questions.length} answered</p>

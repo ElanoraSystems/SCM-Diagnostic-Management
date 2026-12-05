@@ -156,3 +156,75 @@ def test_full_report_and_annexure_both_carry_a_readable_trace(world, published):
         assert "How the result was calculated" in text, t
         assert "Headline capped at Vulnerable" in text and "indicators scored)" in text, t
         assert "D01:" not in text.replace("D01-", ""), t  # codes replaced by names
+
+
+# ------------------------------------------------------------------ advisory-product gaps
+def test_stale_evidence_is_flagged_in_the_register_and_blocks_a_critical_indicator(world, eng):
+    from datetime import date, timedelta
+
+    from apps.assessments.models import Evidence
+    from apps.assessments.services import blockers
+    from tests.conftest import attach_evidence
+
+    score_all(world.assessor, eng["id"])
+    attach_evidence(world.assessor, eng["id"], ["D03-G", "D01-SA"])
+    reg = api(world.assessor).get(u(eng, "risk/")).json()
+    assert not any(r["stale_evidence"] for r in reg["rows"])  # evidence uploaded today is current
+    Evidence.objects.filter(engagement_id=eng["id"]).update(evidence_date=date.today() - timedelta(days=400))
+    reg = api(world.assessor).get(u(eng, "risk/")).json()
+    stale = {r["code"] for r in reg["rows"] if r["stale_evidence"]}
+    assert stale == {"D03-G", "D01-SA"} and "over a year old" in reg["headline"]
+    row = next(r for r in reg["rows"] if r["code"] == "D03-G")
+    assert any("Refresh the evidence" in a["text"] for a in row["actions"])
+    from apps.assessments.models import Engagement
+
+    codes = [b["code"] for b in blockers(Engagement.objects.get(pk=eng["id"]))]
+    assert "critical_stale" in codes
+
+
+def test_questionnaire_tells_participants_when_business_questions_can_no_longer_be_stored(world, published):  # noqa: F811
+    from apps.assessments.models import Engagement
+    from apps.questionnaire import services as q
+
+    e = Engagement.objects.get(pk=published["id"])
+    inv, _ = q.invite(world.lead, e, {"channel": "email", "destination": "late@x.test", "route": "individual_business", "name": "Late"})
+    q.ResponseSet.objects.get_or_create(invitation=inv)
+    v = q.view(inv)
+    assert v["notice"] and not v["closed"]
+    assert {x["part"] for x in v["questions"]} <= {"A", "D", "E", "F"}  # no B or C questions are asked for nothing
+    q.give_consent(inv, {"agreed": True})
+    qs = q.questions_for(inv)
+    assert qs and all(x["part"] not in ("B", "C") for x in qs)
+
+
+def test_client_sees_the_risk_assessment_only_once_published(world, eng):
+    score_all(world.assessor, eng["id"])
+    a = api(world.assessor)
+    a.post(u(eng, "transition/"), {"to": "submitted"}, format="json")
+    api(world.reviewer).post(u(eng, "transition/"), {"to": "technical_review"}, format="json")
+    api(world.reviewer).post(u(eng, "transition/"), {"to": "approved"}, format="json")
+    assert api(world.viewer).get(u(eng, "risk/")).status_code == 403  # approved, not yet published
+    assert api(world.lead).post(u(eng, "transition/"), {"to": "published", "provisional": True}, format="json").status_code == 200
+    assert api(world.viewer).get(u(eng, "risk/")).status_code == 200
+    assert api(world.funder_user).get(u(eng, "risk/")).status_code in (403, 404)  # funders: deliberately no risk detail
+
+
+def test_final_risk_report_carries_only_approved_actions_and_advisory_wording(world, published):  # noqa: F811
+    from apps.reports import builder
+    from apps.assessments.models import Snapshot
+
+    data = Snapshot.objects.get(engagement_id=published["id"]).data
+
+    def text(draft):
+        d = builder.risk_report(data, draft)
+        parts = []
+        for b in d.blocks:
+            parts += [b.get("text", "")] + [" ".join(r) for r in b.get("rows", [])] + b.get("items", [])
+            parts += [" ".join(b.get("head", []))]
+        return "\n".join(parts)
+
+    draft, final = text(True), text(False)
+    assert "Draft recommendation, not yet approved" in draft and "Suggested owner" in draft and "Client to confirm" in draft
+    assert "Draft suggestion" not in final and "Draft recommendation" not in final  # unapproved advice never reaches a final report
+    assert "Recommendation to be confirmed with your consultant" in final  # rows with only unapproved advice say so
+    assert "To be assigned" not in final and "Recommended corrective action" in final

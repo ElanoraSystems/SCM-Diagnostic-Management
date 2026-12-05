@@ -124,7 +124,15 @@ def seed_questionnaires(users, log=print):
     from apps.questionnaire import services as q
     from apps.questionnaire.models import ResponseSet
 
-    q.send_message = lambda *a, **k: None  # no emails or texts from seed data
+    original = q.send_message
+    q.send_message = lambda *a, **k: None  # no emails or texts from seed data; restored below
+    try:
+        return _seed_questionnaires(q, ResponseSet, users, log)
+    finally:
+        q.send_message = original
+
+
+def _seed_questionnaires(q, ResponseSet, users, log):
     done = 0
     for name, people in PARTICIPANTS.items():
         eng = Engagement.objects.filter(name=name).first()

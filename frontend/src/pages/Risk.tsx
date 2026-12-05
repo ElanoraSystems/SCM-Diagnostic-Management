@@ -177,6 +177,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
                     {r.override && <p className="muted">{r.override}</p>}
                     {r.rationale && <p className="muted">Assessor: {r.rationale}</p>}
                     {r.confidence === "low" && <Badge tone="amber">Grade C evidence: confirm before relying on this rating</Badge>}
+                    {r.stale_evidence && <Badge tone="amber">Evidence is over a year old: ask for current records</Badge>}
                   </div>
                   <div>
                     <h4>The gap</h4>
@@ -191,15 +192,15 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
                     )}
                   </div>
                   <div>
-                    <h4>Corrective action <span className="muted">· {r.timeframe}</span></h4>
+                    <h4>Recommended corrective action <span className="muted">· {r.timeframe}</span></h4>
                     {r.actions.length === 0 && <p className="muted">{r.level === "Low" ? "None needed; keep it under review." : "No action recorded yet."}</p>}
                     <ul className="plain">
                       {r.actions.map((a: any, i: number) => (
                         <li key={i}>
                           {a.text}
                           <div className="muted">
-                            {a.source === "suggested" ? "Suggested from the knowledge base; needs approval" : a.source === "intervention" ? `${a.status}${a.priority ? ` · ${a.priority}` : ""}` : "Required"}
-                            {a.owner ? ` · owner ${a.owner}` : ""}{a.due ? ` · by ${a.due}` : ""}{a.kpi ? ` · success: ${a.kpi}` : ""}
+                            {a.source === "suggested" ? "Draft suggestion from the knowledge base; not yet approved" : a.source === "intervention" ? `${a.status === "approved" ? "Approved recommendation" : "Draft recommendation, not yet approved"}${a.priority ? ` · ${a.priority}` : ""}` : "Evidence needed"}
+                            {a.owner ? ` · suggested owner ${a.owner}` : ""}{a.due ? ` · suggested by ${a.due}` : ""}{a.kpi ? ` · success: ${a.kpi}` : ""}
                           </div>
                         </li>
                       ))}

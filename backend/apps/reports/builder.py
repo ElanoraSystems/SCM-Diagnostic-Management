@@ -255,7 +255,7 @@ def full_report(data, draft):
             doc.p(f"Management's view ({mr['stance']}): {mr['text']}" + (f" Committed action: {mr['action']} (owner {mr['owner']}, due {mr['due']})." if mr["action"] else ""))
     doc.h1("Recommendations")
     ivs = ordered_interventions(data)
-    doc.table(["Priority", "Action", "Rationale", "Owner", "Timing", "Stage", "Success criteria"],
+    doc.table(["Priority", "Recommended action", "Rationale", "Suggested owner", "Suggested timing", "Stage", "How you will know it worked"],
               [[i["priority"] or "P1", i["action"], i["rationale"], i["owner"], i["due"], i["stage"], i["kpi"]] for i in ivs])
     doc.exhibit("Priorities cluster in the highest-risk items", "P1 items are containment actions and run first.")
     from collections import Counter
@@ -282,10 +282,21 @@ LEVEL_ORDER = ["Critical", "High", "Medium", "Low"]
 
 
 def _action_text(a):
-    tag = {"intervention": "", "suggested": "Suggested (awaiting approval): ", "system": ""}.get(a["source"], "")
+    tag = {"intervention": "", "suggested": "Draft suggestion, not yet approved: ", "system": ""}.get(a["source"], "")
     if a["source"] == "intervention" and a["status"] == "proposed":
-        tag = "Proposed (awaiting approval): "
+        tag = "Draft recommendation, not yet approved: "
     return tag + a["text"]
+
+
+NO_ACTION = "Recommendation to be confirmed with your consultant"
+
+
+def _actions(row, draft):
+    """A final report carries only actions a consultant approved (plus evidence jobs); a draft also shows suggestions,
+    each labelled as such. Anything else would hand a client unreviewed advice."""
+    acts = row["actions"] if draft else [a for a in row["actions"] if a["source"] == "system" or
+                                         (a["source"] == "intervention" and a["status"] == "approved")]
+    return acts or [{"text": NO_ACTION, "owner": "", "due": "", "status": "", "source": "system", "kpi": ""}]
 
 
 def risk_report(data, draft):
@@ -309,7 +320,7 @@ def risk_report(data, draft):
     crit = [r for r in rows if r["level"] == "Critical"]
     if crit:
         doc.h2("Decisions needed now")
-        doc.bullets([f"{r['domain_name']} - {r['title']}: {(r['actions'] or [{'text': 'agree a containment action'}])[0]['text']}" for r in crit[:6]])
+        doc.bullets([f"{r['domain_name']} - {r['title']}: {_action_text(_actions(r, draft)[0])}" for r in crit[:6]])
 
     doc.h1("Where the risk sits")
     worst = sorted(summ["domains"].items(), key=lambda kv: (-(len(LEVEL_ORDER) - LEVEL_ORDER.index(kv[1]["level"])) if kv[1]["level"] in LEVEL_ORDER else 0,
@@ -337,8 +348,9 @@ def risk_report(data, draft):
                for n, r in enumerate(top, 1)] or [["", "No rated risks", "", "", ""]])
 
     doc.h1("Corrective action plan")
-    doc.p("Actions are grouped by how soon they must start. Approved actions carry an owner and date; suggestions come from the "
-          "knowledge base and need consultant approval before they are committed.")
+    doc.p("These are recommendations from SCM for your business to carry out. They are grouped by how soon they should start; "
+          "the owner and timeframe are suggestions for you to confirm." +
+          (" This is a draft: suggestions from our knowledge base are shown and labelled until a consultant approves them." if draft else ""))
     for lv in ["Critical", "High", "Medium"]:
         grp = [r for r in rows if r["level"] == lv]
         if not grp:
@@ -346,11 +358,11 @@ def risk_report(data, draft):
         doc.h2(f"{lv} risks: {rk['timeframe'][lv]}")
         trs = []
         for r in sorted(grp, key=lambda r: (-r["risk"], r["code"])):
-            acts = r["actions"] or [{"text": "No action recorded yet", "owner": "", "due": "", "status": "", "source": "system", "kpi": ""}]
-            for n, a in enumerate(acts):
+            for n, a in enumerate(_actions(r, draft)):
                 trs.append([f"{r['domain_name']}: {r['title']}" if n == 0 else "", r["today"] if n == 0 else "", _action_text(a),
-                            a["owner"] or "To be assigned", a["due"] or r["timeframe"], a["kpi"]])
-        doc.table(["Practice", "Problem today", "Corrective action", "Owner", "By when", "How we will know it worked"], trs)
+                            a["owner"] or "Client to confirm", a["due"] or r["timeframe"], a["kpi"]])
+        doc.table(["Practice", "Problem today", "Recommended corrective action", "Suggested owner", "Suggested timeframe",
+                   "How you will know it worked"], trs)
     low = [r for r in rows if r["level"] == "Low" and (r["gap"] or 0) > 0]
     if low:
         doc.h2("Low risks that still fall short of the required level")
@@ -358,7 +370,8 @@ def risk_report(data, draft):
 
     unk = [r for r in rows if r["level"] == "Not assessed"]
     weak = [r for r in rows if r["confidence"] == "low"]
-    if unk or weak:
+    old = [r for r in rows if r.get("stale_evidence")]
+    if unk or weak or old:
         doc.h1("Evidence gaps")
         if unk:
             doc.h2("Not yet assessed (risk unknown)")
@@ -366,6 +379,9 @@ def risk_report(data, draft):
         if weak:
             doc.h2("Rated on weak evidence (Grade C)")
             doc.bullets([f"{r['domain_name']}: {r['title']} ({r['level']})" for r in weak])
+        if old:
+            doc.h2("Rated on evidence more than a year old")
+            doc.bullets([f"{r['domain_name']}: {r['title']} ({r['level']}); please send current records" for r in old])
 
     doc.h1("How the risk rating works")
     doc.bullets([rk["method"][k] for k in ("likelihood", "impact", "risk", "area", "gap", "unknown")])

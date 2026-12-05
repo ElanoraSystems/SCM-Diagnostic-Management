@@ -110,8 +110,21 @@ def languages():
     return codes or content.LANGUAGES
 
 
+CLOSED_PARTS = {"B", "C"}  # their answers update the engagement, which is only possible while it is open for scoring
+CLOSED_NOTE = ("This assessment has already been handed to the review team, so the sections about the business and this "
+               "month's figures can no longer be added to it and are skipped. Your other answers are still saved.")
+CLOSED_ALL = ("This assessment has already been handed to the review team and can no longer take new answers. "
+              "Nothing you enter would be saved. Please ask your officer if you need to add something.")
+
+
+def is_closed(inv):
+    return not asvc.editable(inv.engagement)
+
+
 def questions_for(inv):
     parts = content.ROUTES[inv.route]
+    if is_closed(inv):
+        parts = [p for p in parts if p not in CLOSED_PARTS]
     out = []
     for qn in question_bank(inv):
         if qn["part"] not in parts:
@@ -128,7 +141,9 @@ def view(inv, lang=None):
     qs = questions_for(inv)
     lang = lang or inv.language
     langs = languages()
-    return {"version": inv.engagement.methodology.code, "language": lang if lang in langs else "en",
+    skipped = is_closed(inv) and rs.status != "submitted" and any(p in CLOSED_PARTS for p in content.ROUTES[inv.route])
+    return {"closed": skipped and not qs, "notice": (CLOSED_ALL if not qs else CLOSED_NOTE) if skipped else "",
+            "version": inv.engagement.methodology.code, "language": lang if lang in langs else "en",
             "languages": [{"code": c, "label": next((r.label for r in Lookup.objects.filter(list_key="language", code=c)), c)} for c in langs],
             "route": inv.route, "status": rs.status, "consent": rs.consent,
             "help_requested": rs.help_requested, "mode": rs.mode, "answers": answers,
@@ -179,6 +194,8 @@ def save_answers(inv, answers, by="self"):
     if not rs.consent.get("given"):
         raise PermissionDenied("Consent is needed before answering.")
     allowed = {qn["id"]: qn for qn in questions_for(inv)}
+    if not allowed and is_closed(inv):
+        raise ValidationError(CLOSED_ALL)
     for qid, a in answers.items():
         qn = allowed.get(qid)
         if qn is None:

@@ -108,13 +108,15 @@ class MgmtReview(APIView):
 
 
 class Risk(APIView):
-    """Risk register and heat map data. Staff see it live; client users only the approved snapshot's register;
-    funders do not see it (they get the funding view)."""
+    """Risk register and heat map data. Staff see it live; client users only the published snapshot's register.
+    Funders deliberately do not see it: they get the funding view and the funder brief, which carry the key risks."""
 
     def get(self, request, pk):
         from .riskregister import current
 
         eng, staff = load_for_findings(request, pk)
+        if not staff and eng.status != Status.PUBLISHED:  # same rule as the client's engagement list and reports
+            raise PermissionDenied("The risk assessment is available once the engagement is published.")
         return R(current(eng, live=staff and request.query_params.get("live") == "1"))
 
 
