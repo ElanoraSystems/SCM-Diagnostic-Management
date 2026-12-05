@@ -1,0 +1,418 @@
+[
+ {
+  "id": "SoD1",
+  "area": "sod",
+  "title": "reviewer==assessor cannot approve",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Self-approval is blocked: the reviewer must differ from the assessor.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A1-assessor",
+  "area": "rbac",
+  "title": "assessor cannot create domain",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A2-assessor",
+  "area": "rbac",
+  "title": "assessor users list expects (403, 404)",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A1-lead",
+  "area": "rbac",
+  "title": "lead cannot create domain",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A2-lead",
+  "area": "rbac",
+  "title": "lead users list expects (200,)",
+  "ok": true,
+  "detail": "200 '[{\"id\":4,\"username\":\"admin_m\",\"email\":\"\",\"role\":\"methodology_admin\",\"is_active\":true,\"organisation\":'",
+  "sev": ""
+ },
+ {
+  "id": "A1-client",
+  "area": "rbac",
+  "title": "client cannot create domain",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A2-client",
+  "area": "rbac",
+  "title": "client users list expects (403, 404)",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A1-funder",
+  "area": "rbac",
+  "title": "funder cannot create domain",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A2-funder",
+  "area": "rbac",
+  "title": "funder users list expects (403, 404)",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A1-reviewer",
+  "area": "rbac",
+  "title": "reviewer cannot create domain",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A2-reviewer",
+  "area": "rbac",
+  "title": "reviewer users list expects (403, 404)",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A3-client",
+  "area": "rbac",
+  "title": "client cannot read settings",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A4-client",
+  "area": "rbac",
+  "title": "client cannot list orgs",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A5-client",
+  "area": "rbac",
+  "title": "client portfolio",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A3-funder",
+  "area": "rbac",
+  "title": "funder cannot read settings",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A4-funder",
+  "area": "rbac",
+  "title": "funder cannot list orgs",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "A5-funder",
+  "area": "rbac",
+  "title": "funder portfolio",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "U01",
+  "area": "validation",
+  "title": "invalid email 'a@' rejected",
+  "ok": false,
+  "detail": "201 '{\"id\":15,\"username\":\"qa_u1\",\"email\":\"a@\",\"role\":\"assessor\",\"is_active\":true,\"organisation\":{\"id\":1,\"'",
+  "sev": ""
+ },
+ {
+  "id": "U02",
+  "area": "validation",
+  "title": "username with space rejected",
+  "ok": false,
+  "detail": "201 '{\"id\":16,\"username\":\"qa u 2\",\"email\":\"u2@x.co\",\"role\":\"assessor\",\"is_active\":true,\"organisation\":{\"i'",
+  "sev": ""
+ },
+ {
+  "id": "U03",
+  "area": "validation",
+  "title": "300-char username -> 400",
+  "ok": false,
+  "detail": "201 '{\"id\":17,\"username\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+  "sev": ""
+ },
+ {
+  "id": "U04",
+  "area": "validation",
+  "title": "bad role",
+  "ok": true,
+  "detail": "400 '{\"role\":\"A consultancy user must have one of: assessor, engagement_lead, methodology_admin, reviewer'",
+  "sev": ""
+ },
+ {
+  "id": "U05",
+  "area": "validation",
+  "title": "case-insensitive duplicate username",
+  "ok": true,
+  "detail": "400 '{\"username\":\"That username is taken.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "U06",
+  "area": "validation",
+  "title": "role/org kind mismatch",
+  "ok": false,
+  "detail": "201 '{\"id\":19,\"username\":\"qa_u6\",\"email\":\"u6@x.co\",\"role\":\"client_viewer\",\"is_active\":true,\"organisation\"'",
+  "sev": ""
+ },
+ {
+  "id": "U07",
+  "area": "rbac",
+  "title": "unknown user 404",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No User matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "U08",
+  "area": "validation",
+  "title": "bad role patch",
+  "ok": true,
+  "detail": "400 '{\"role\":\"That role does not fit this user\\'s organisation.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "U09",
+  "area": "validation",
+  "title": "self-deactivate blocked",
+  "ok": true,
+  "detail": "400 '{\"detail\":\"You cannot deactivate your own account.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "U10",
+  "area": "rbac",
+  "title": "lead demotes self (last lead lockout)?",
+  "ok": false,
+  "detail": "200 '{\"id\":1,\"username\":\"lee\",\"email\":\"\",\"role\":\"assessor\",\"is_active\":true,\"organisation\":{\"id\":1,\"name\"' (potential risk if 200)",
+  "sev": ""
+ },
+ {
+  "id": "ST1",
+  "area": "settings",
+  "title": "blank domain rejected",
+  "ok": true,
+  "detail": "400 '{\"code\":\"Use letters, numbers, dots, dashes and underscores only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "ST2",
+  "area": "settings",
+  "title": "non-numeric band lower -> 400",
+  "ok": true,
+  "detail": "400 '{\"lower\":\"Enter a number.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "ST3",
+  "area": "settings",
+  "title": "negative weight / bad fk -> 400",
+  "ok": true,
+  "detail": "400 '{\"domain\":\"Unknown domain: (empty).\"}'",
+  "sev": ""
+ },
+ {
+  "id": "ST4",
+  "area": "settings",
+  "title": "search weird q",
+  "ok": true,
+  "detail": "200 '{\"version\":1,\"editable\":true,\"items\":[]}'",
+  "sev": ""
+ },
+ {
+  "id": "ST5",
+  "area": "settings",
+  "title": "unknown version 404/405",
+  "ok": true,
+  "detail": "405 '{\"detail\":\"Method \\\\\"PUT\\\\\" not allowed.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "R-owner",
+  "area": "reports",
+  "title": "generate owner w/ special chars (0.5s)",
+  "ok": true,
+  "detail": "201 '{\"id\":8,\"type\":\"owner\",\"status\":\"draft\",\"template_version\":\"1.0\",\"snapshot\":5,\"created_at\":\"2026-12-'",
+  "sev": ""
+ },
+ {
+  "id": "R-owner-pdf",
+  "area": "reports",
+  "title": "download pdf valid file",
+  "ok": true,
+  "detail": "200 265586B",
+  "sev": ""
+ },
+ {
+  "id": "R-owner-docx",
+  "area": "reports",
+  "title": "download docx valid file",
+  "ok": true,
+  "detail": "200 203578B",
+  "sev": ""
+ },
+ {
+  "id": "R-funder",
+  "area": "reports",
+  "title": "generate funder w/ special chars (0.3s)",
+  "ok": true,
+  "detail": "201 '{\"id\":9,\"type\":\"funder\",\"status\":\"draft\",\"template_version\":\"1.0\",\"snapshot\":5,\"created_at\":\"2026-12'",
+  "sev": ""
+ },
+ {
+  "id": "R-funder-pdf",
+  "area": "reports",
+  "title": "download pdf valid file",
+  "ok": true,
+  "detail": "200 281901B",
+  "sev": ""
+ },
+ {
+  "id": "R-funder-docx",
+  "area": "reports",
+  "title": "download docx valid file",
+  "ok": true,
+  "detail": "200 218354B",
+  "sev": ""
+ },
+ {
+  "id": "R-full",
+  "area": "reports",
+  "title": "generate full w/ special chars (1.3s)",
+  "ok": true,
+  "detail": "201 '{\"id\":10,\"type\":\"full\",\"status\":\"draft\",\"template_version\":\"1.0\",\"snapshot\":5,\"created_at\":\"2026-12-'",
+  "sev": ""
+ },
+ {
+  "id": "R-full-pdf",
+  "area": "reports",
+  "title": "download pdf valid file",
+  "ok": true,
+  "detail": "200 583395B",
+  "sev": ""
+ },
+ {
+  "id": "R-full-docx",
+  "area": "reports",
+  "title": "download docx valid file",
+  "ok": true,
+  "detail": "200 511879B",
+  "sev": ""
+ },
+ {
+  "id": "R-risk",
+  "area": "reports",
+  "title": "generate risk w/ special chars (0.9s)",
+  "ok": true,
+  "detail": "201 '{\"id\":11,\"type\":\"risk\",\"status\":\"draft\",\"template_version\":\"1.0\",\"snapshot\":5,\"created_at\":\"2026-12-'",
+  "sev": ""
+ },
+ {
+  "id": "R-risk-pdf",
+  "area": "reports",
+  "title": "download pdf valid file",
+  "ok": true,
+  "detail": "200 486229B",
+  "sev": ""
+ },
+ {
+  "id": "R-risk-docx",
+  "area": "reports",
+  "title": "download docx valid file",
+  "ok": true,
+  "detail": "200 415592B",
+  "sev": ""
+ },
+ {
+  "id": "R-vcam",
+  "area": "reports",
+  "title": "generate vcam w/ special chars (0.2s)",
+  "ok": true,
+  "detail": "201 '{\"id\":12,\"type\":\"vcam\",\"status\":\"draft\",\"template_version\":\"1.0\",\"snapshot\":5,\"created_at\":\"2026-12-'",
+  "sev": ""
+ },
+ {
+  "id": "R-vcam-pdf",
+  "area": "reports",
+  "title": "download pdf valid file",
+  "ok": true,
+  "detail": "200 267472B",
+  "sev": ""
+ },
+ {
+  "id": "R-vcam-docx",
+  "area": "reports",
+  "title": "download docx valid file",
+  "ok": true,
+  "detail": "200 204054B",
+  "sev": ""
+ },
+ {
+  "id": "R-bad",
+  "area": "reports",
+  "title": "bad type 400",
+  "ok": true,
+  "detail": "400 '{\"type\":\"Choose one of [\\'owner\\', \\'funder\\', \\'full\\', \\'risk\\', \\'vcam\\', \\'annexure\\'].\"}'",
+  "sev": ""
+ },
+ {
+  "id": "R-none",
+  "area": "reports",
+  "title": "no type 400",
+  "ok": true,
+  "detail": "400 '{\"type\":\"Choose one of [\\'owner\\', \\'funder\\', \\'full\\', \\'risk\\', \\'vcam\\', \\'annexure\\'].\"}'",
+  "sev": ""
+ },
+ {
+  "id": "R-rbac",
+  "area": "rbac",
+  "title": "client cannot generate",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "R-404",
+  "area": "reports",
+  "title": "unknown report 404",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Report matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "R-fmt",
+  "area": "reports",
+  "title": "bad format 404/400",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Report matches the given query.\"}'",
+  "sev": ""
+ }
+]

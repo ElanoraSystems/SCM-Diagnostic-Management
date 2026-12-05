@@ -141,16 +141,34 @@ def test_edp_baseline_lock_and_reassessment_schedule(world, eng):
         base.delete()
 
 
-def test_cohort_statistics_are_withheld_below_the_minimum(world, eng):
+def _answered(eng, ben, submitted=True):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.assessments.models import Engagement
+    from apps.questionnaire.models import Invitation, ResponseSet
+
+    e = Engagement.objects.get(pk=eng["id"])
+    inv = Invitation.objects.create(engagement=e, beneficiary=ben, channel="email", destination="a@b.co",
+                                    token_hash=f"t{ben.pk}", code_hash="c", code_expires=timezone.now() + timedelta(days=7))
+    ResponseSet.objects.create(invitation=inv, status="submitted" if submitted else "in_progress")
+
+
+def test_cohort_counts_only_people_who_answered_and_withholds_below_the_minimum(world, eng):
     c = api(world.assessor)
+    mk = lambda n, prof: Beneficiary.objects.get(pk=c.post(url(eng, "beneficiaries/"), {"full_name": n, "profile": prof}, format="json").json()["id"])
     for i in range(3):
-        c.post(url(eng, "beneficiaries/"), {"full_name": f"P{i}", "profile": {"gender": "female"}}, format="json")
+        _answered(eng, mk(f"P{i}", {"gender": "female"}))
     p = api(world.lead).get("/api/portfolio/").json()
     assert p["beneficiaries"]["withheld"] is True and p["beneficiaries"]["total"] is None
     for i in range(3):
-        c.post(url(eng, "beneficiaries/"), {"full_name": f"Q{i}", "profile": {"gender": "female", "age_band": "18-24"}}, format="json")
+        _answered(eng, mk(f"Q{i}", {"gender": "female", "age_band": "18-24"}))
+    for i in range(10):  # invited or half-way: must not count
+        mk(f"silent{i}", {})
+        _answered(eng, mk(f"half{i}", {"gender": "male"}), submitted=False)
     p = api(world.lead).get("/api/portfolio/").json()["beneficiaries"]
-    assert p["withheld"] is False and p["gender"]["female"] == 6 and p["total"] == 6
+    assert p["withheld"] is False and p["total"] == 6 and p["gender"] == {"female": 6}
     assert Beneficiary.objects.first().reference.startswith("P-")
 
 

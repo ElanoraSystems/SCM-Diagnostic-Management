@@ -5,7 +5,10 @@ from rest_framework.response import Response as R
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from django.shortcuts import get_object_or_404
+
 from apps.assessments.views import load
+from apps.core.models import AuditLog
 from apps.core.security import require_role
 
 from . import services as s
@@ -135,7 +138,10 @@ class Revoke(APIView):
     def post(self, request, pk, iid):
         eng = load(request, pk, staff=True)
         require_role(request.user, "assessor", "engagement_lead")
-        eng.invitations.filter(pk=iid).update(revoked=True)
+        inv = get_object_or_404(eng.invitations, pk=iid)
+        inv.revoked = True
+        inv.save(update_fields=["revoked"])
+        AuditLog.record(request.user, "revoke", inv, {})
         return R(status=204)
 
 

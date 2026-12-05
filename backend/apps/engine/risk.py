@@ -99,7 +99,7 @@ def rate(i):
     confidence = "high" if i.grade in OK_GRADES else "low"
     # Where the risk lands once the corrective actions bring the practice up to the required maturity.
     # A red flag stays Critical until the assessor clears it, so it never improves on paper.
-    t_lik = LIKELIHOOD[max(i.score, req)] if not i.red_flag else lik
+    t_lik = LIKELIHOOD[min(max(LIKELIHOOD), max(i.score, req))] if not i.red_flag else lik
     t_risk = t_lik * imp
     return {**out, "target_likelihood": t_lik, "target_risk": t_risk,
             "target_level": level_of(t_risk) if not i.red_flag else "Critical",

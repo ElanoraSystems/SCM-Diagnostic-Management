@@ -1,0 +1,426 @@
+[
+ {
+  "id": "S01",
+  "area": "scoring",
+  "title": "PUT {'score': 6, 'grade': 'A'} expect 400",
+  "ok": true,
+  "detail": "400 application/json '{\"score\":\"Score must be 0-5.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S02",
+  "area": "scoring",
+  "title": "PUT {'score': -1, 'grade': 'A'} expect 400",
+  "ok": true,
+  "detail": "400 application/json '{\"score\":\"Score must be 0-5.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S03",
+  "area": "scoring",
+  "title": "PUT {'score': 'abc', 'grade': 'A'} expect 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "S04",
+  "area": "scoring",
+  "title": "PUT {'score': 2.5, 'grade': 'A'} expect 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":2,\"grade\":\"A\",\"rationale\":\"\",\"target\":null,\"not_applicable\":false,'",
+  "sev": ""
+ },
+ {
+  "id": "S05",
+  "area": "scoring",
+  "title": "PUT {'score': 3} expect 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":3,\"grade\":\"A\",\"rationale\":\"\",\"target\":null,\"not_applicable\":false,'",
+  "sev": ""
+ },
+ {
+  "id": "S06",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'Z'} expect 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":3,\"grade\":\"Z\",\"rationale\":\"\",\"target\":null,\"not_applicable\":false,'",
+  "sev": ""
+ },
+ {
+  "id": "S07",
+  "area": "scoring",
+  "title": "PUT {'score': None, 'grade': 'A'} expect 200",
+  "ok": true,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":null,\"grade\":\"A\",\"rationale\":\"\",\"target\":null,\"not_applicable\":fal'",
+  "sev": ""
+ },
+ {
+  "id": "S08",
+  "area": "scoring",
+  "title": "PUT {'score': True, 'grade': 'A'} expect 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":1,\"grade\":\"A\",\"rationale\":\"\",\"target\":null,\"not_applicable\":false,'",
+  "sev": ""
+ },
+ {
+  "id": "S09",
+  "area": "scoring",
+  "title": "PUT {'not_applicable': True} expect 400",
+  "ok": true,
+  "detail": "400 application/json '{\"na_rationale\":\"N/A needs a rationale.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S10",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'B', 'rationale': 'xxxxxxxxx expect 200",
+  "ok": true,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":3,\"grade\":\"B\",\"rationale\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+  "sev": ""
+ },
+ {
+  "id": "S11",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'B', 'revision': 999} expect 409",
+  "ok": false,
+  "detail": "400 application/json '{\"revision\":\"Someone else changed this response. Reload and review.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S12",
+  "area": "scoring",
+  "title": "PUT {'score': 1e+30, 'grade': 'A'} expect 400",
+  "ok": true,
+  "detail": "400 application/json '{\"score\":\"Score must be 0-5.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S13",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'B', 'red_flag': 'maybe'} expect 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "S14",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'B', 'target': 99} expect 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":3,\"grade\":\"B\",\"rationale\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+  "sev": ""
+ },
+ {
+  "id": "S15",
+  "area": "scoring",
+  "title": "PUT {'score': 3, 'grade': 'B', 'target': 'abc'} expect 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "S20",
+  "area": "scoring",
+  "title": "assessor scores ok",
+  "ok": true,
+  "detail": "200 application/json '{\"code\":\"D01-C\",\"score\":3,\"grade\":\"B\",\"rationale\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+  "sev": ""
+ },
+ {
+  "id": "S21",
+  "area": "rbac",
+  "title": "client cannot score",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S22",
+  "area": "rbac",
+  "title": "reviewer cannot score",
+  "ok": true,
+  "detail": "403 application/json '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S23",
+  "area": "scoring",
+  "title": "unknown indicator code -> 404 not 500",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "S24",
+  "area": "scoring",
+  "title": "unknown engagement 404",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "S25",
+  "area": "na",
+  "title": "approve-na when not N/A (should reject)",
+  "ok": true,
+  "detail": "400 application/json '[\"This indicator is not marked N/A.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "G01",
+  "area": "gates",
+  "title": "PUT {'status': 'conditional'} exp 400",
+  "ok": true,
+  "detail": "400 application/json '{\"condition_text\":\"A condition is required for a remediable gate.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "G02",
+  "area": "gates",
+  "title": "PUT {'status': 'bogus'} exp 400",
+  "ok": false,
+  "detail": "200 application/json '{\"code\":\"G1\",\"name\":\"Legal entity\",\"test\":\"Registered entity (company, cooperative or othe'",
+  "sev": ""
+ },
+ {
+  "id": "G03",
+  "area": "gates",
+  "title": "PUT {'status': 'pass'} exp 200",
+  "ok": true,
+  "detail": "200 application/json '{\"code\":\"G1\",\"name\":\"Legal entity\",\"test\":\"Registered entity (company, cooperative or othe'",
+  "sev": ""
+ },
+ {
+  "id": "G04",
+  "area": "gates",
+  "title": "PUT {'due_date': 'not-a-date'} exp 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "G05",
+  "area": "gates",
+  "title": "PUT {'status': 'conditional', 'condition_text': 'c', 'due_date': '2026-13-45'} exp 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "G06",
+  "area": "gates",
+  "title": "PUT {'evidence': ['a']} exp 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "G07",
+  "area": "gates",
+  "title": "PUT {'evidence': [999999]} exp 200",
+  "ok": true,
+  "detail": "200 application/json '{\"code\":\"G1\",\"name\":\"Legal entity\",\"test\":\"Registered entity (company, cooperative or othe'",
+  "sev": ""
+ },
+ {
+  "id": "G10",
+  "area": "gates",
+  "title": "unknown gate 404",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "T01",
+  "area": "workflow",
+  "title": "transition without 'to' -> 400 not 500",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "T02",
+  "area": "workflow",
+  "title": "transition to unknown status -> 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "T03",
+  "area": "workflow",
+  "title": "draft->published blocked",
+  "ok": true,
+  "detail": "400 application/json '[\"Cannot move from draft to published.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "T04",
+  "area": "rbac",
+  "title": "client cannot submit",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "T05",
+  "area": "rbac",
+  "title": "funder cannot submit",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "T06",
+  "area": "workflow",
+  "title": "assessor submits",
+  "ok": true,
+  "detail": "200 application/json '{\"id\":22,\"name\":\"QA3 workflow\",\"reference\":\"E-26-000020-3-R1\",\"enterprise_ref\":\"E-26-00002'",
+  "sev": ""
+ },
+ {
+  "id": "T07",
+  "area": "workflow",
+  "title": "cannot edit score after submit",
+  "ok": true,
+  "detail": "400 application/json '[\"Engagement is submitted; reopen it to make changes.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "T08",
+  "area": "rbac",
+  "title": "assessor cannot start review",
+  "ok": true,
+  "detail": "403 application/json '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "T09",
+  "area": "workflow",
+  "title": "reviewer starts review",
+  "ok": true,
+  "detail": "200 application/json '{\"id\":22,\"name\":\"QA3 workflow\",\"reference\":\"E-26-000020-3-R1\",\"enterprise_ref\":\"E-26-00002'",
+  "sev": ""
+ },
+ {
+  "id": "T10",
+  "area": "workflow",
+  "title": "reviewer approves (distinct from assessor)",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht' <!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">\n  <meta name=\"robots\" content=\"NONE,NOAR",
+  "sev": ""
+ },
+ {
+  "id": "T11",
+  "area": "workflow",
+  "title": "double approve rejected",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "T12",
+  "area": "immut",
+  "title": "approved engagement score edit blocked",
+  "ok": true,
+  "detail": "400 application/json '[\"Engagement is technical_review; reopen it to make changes.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "T13",
+  "area": "immut",
+  "title": "approved engagement PATCH of tier/name blocked",
+  "ok": true,
+  "detail": "400 application/json '[\"Engagement is technical_review; reopen it to make changes.\"]' [\"Engagement is technical_review; reopen it to make changes.\"]",
+  "sev": ""
+ },
+ {
+  "id": "T14",
+  "area": "validation",
+  "title": "tracking enabled 'yes' -> 400?",
+  "ok": true,
+  "detail": "400 application/json '{\"enabled\":\"Send true or false.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "T15",
+  "area": "sod",
+  "title": "lead who is assessor cannot self approve",
+  "ok": false,
+  "detail": "400 application/json '[\"Cannot move from submitted to approved.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "C01",
+  "area": "comments",
+  "title": "comment create",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "C02",
+  "area": "comments",
+  "title": "empty comment -> 400",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "C03",
+  "area": "comments",
+  "title": "200KB comment",
+  "ok": false,
+  "detail": "500 text/html; charset=u '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/ht'",
+  "sev": ""
+ },
+ {
+  "id": "C04",
+  "area": "comments",
+  "title": "client comment on engagement",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C05",
+  "area": "comments",
+  "title": "resolve unknown -> 404",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No ReviewComment matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C1e",
+  "area": "rbac",
+  "title": "client reads events",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C2e",
+  "area": "rbac",
+  "title": "funder reads events",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C1a",
+  "area": "rbac",
+  "title": "client reads audit",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C2a",
+  "area": "rbac",
+  "title": "funder reads audit",
+  "ok": true,
+  "detail": "404 application/json '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ }
+]

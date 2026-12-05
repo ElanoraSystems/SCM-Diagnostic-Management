@@ -22,10 +22,11 @@ export default function Portfolio() {
       </section>
       <section className="card">
         <h2>Beneficiary cohort</h2>
-        {b.withheld ? <p className="muted">Fewer than {b.minimum_cohort} beneficiaries are enrolled: figures are withheld.</p> : (
+        {b.withheld ? <p className="muted">Fewer than {b.minimum_cohort} people have answered so far: figures are withheld to protect identity.</p> : (
           <>
-            <p>{b.total} enrolled · youth {b.youth ?? "withheld"} · with disability {b.disability ?? "withheld"}</p>
-            <Table head={["Gender", "Count"]} rows={Object.entries(b.gender).map(([k, v]: any) => [k, v ?? "withheld"])} />
+            <p>{b.total} answered · youth {b.youth ?? `under ${b.minimum_cohort}, withheld`} · with disability {b.disability ?? `under ${b.minimum_cohort}, withheld`}</p>
+            <Table head={["Gender", "Count"]} rows={Object.entries(b.gender).map(([k, v]: any) => [k === "not stated" ? "Profile not yet provided" : k, v ?? `Under ${b.minimum_cohort} (withheld)`])} />
+            <p className="muted">Only people who have submitted their questionnaire are counted. A figure is hidden whenever fewer than {b.minimum_cohort} people sit behind it, so no individual can be picked out.</p>
           </>
         )}
       </section>

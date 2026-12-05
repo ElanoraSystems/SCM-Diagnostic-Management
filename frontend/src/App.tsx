@@ -117,7 +117,7 @@ export default function App() {
         </header>
         <main id="content" className="content">
           <div className="page-enter" key={route.split("/").slice(0, 4).join("/")}>
-            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route.startsWith("/portfolio") ? <Portfolio /> : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
+            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route.startsWith("/portfolio") ? (isStaff() ? <Portfolio /> : <section className="card"><EmptyState icon="lock" title="Portfolio is for the consulting team" text="Open one of your engagements from the list instead." action={<a href="#/"><button>Back to engagements</button></a>} /></section>) : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
               <section className="card"><EmptyState icon="search" title="Page not found" text="That address does not exist." action={<a href="#/"><button>Back to engagements</button></a>} /></section>
             )}
           </div>

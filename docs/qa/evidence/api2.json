@@ -1,0 +1,385 @@
+[
+ {
+  "id": "V01",
+  "area": "Validation",
+  "title": "create: empty body",
+  "ok": true,
+  "detail": "HTTP 400 '{\"client\":\"Unknown client company.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V02",
+  "area": "Validation",
+  "title": "create: blank name",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":9,\"name\":\"\",\"reference\":\"E-26-000009-6-R1\",\"enterprise_ref\":\"E-26-000009-6\",\"client\":{\"id\":3,\"' ",
+  "sev": ""
+ },
+ {
+  "id": "V03",
+  "area": "Validation",
+  "title": "create: tier 'x'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V04",
+  "area": "Validation",
+  "title": "create: tier null",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V05",
+  "area": "Validation",
+  "title": "create: tier 9",
+  "ok": true,
+  "detail": "HTTP 400 '{\"tier\":\"Tier must be 1, 2 or 3.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V06",
+  "area": "Validation",
+  "title": "create: fte -5",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V07",
+  "area": "Validation",
+  "title": "create: fte 'abc'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V08",
+  "area": "Validation",
+  "title": "create: turnover -100",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":10,\"name\":\"QA Engagement\",\"reference\":\"E-26-000010-4-R1\",\"enterprise_ref\":\"E-26-000010-4\",\"cli' ",
+  "sev": ""
+ },
+ {
+  "id": "V09",
+  "area": "Validation",
+  "title": "create: turnover 'NaN'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V10",
+  "area": "Validation",
+  "title": "create: turnover 'abc'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V11",
+  "area": "Validation",
+  "title": "create: funding_requested 'abc'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V12",
+  "area": "Validation",
+  "title": "create: period_end before period_start",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":11,\"name\":\"QA Engagement\",\"reference\":\"E-26-000011-2-R1\",\"enterprise_ref\":\"E-26-000011-2\",\"cli' ",
+  "sev": ""
+ },
+ {
+  "id": "V13",
+  "area": "Validation",
+  "title": "create: invalid calendar date 2026-13-45",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V14",
+  "area": "Validation",
+  "title": "create: date 0000-00-00",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V15",
+  "area": "Validation",
+  "title": "create: profile is a string, not an object",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":12,\"name\":\"QA Engagement\",\"reference\":\"E-26-000012-0-R1\",\"enterprise_ref\":\"E-26-000012-0\",\"cli' ",
+  "sev": ""
+ },
+ {
+  "id": "V16",
+  "area": "Validation",
+  "title": "create: segments given as string",
+  "ok": true,
+  "detail": "HTTP 400 '{\"segments\":\"Unknown segment(s): S, 2.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V17",
+  "area": "Validation",
+  "title": "create: name 10,000 chars",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":13,\"name\":\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN' ",
+  "sev": ""
+ },
+ {
+  "id": "V18",
+  "area": "Validation",
+  "title": "create: name 300 chars (field max 200)",
+  "ok": false,
+  "detail": "HTTP 201 '{\"id\":14,\"name\":\"NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN' ",
+  "sev": ""
+ },
+ {
+  "id": "V19",
+  "area": "Validation",
+  "title": "create: client missing",
+  "ok": true,
+  "detail": "HTTP 400 '{\"client\":\"Unknown client company.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V20",
+  "area": "Validation",
+  "title": "create: client 99999",
+  "ok": true,
+  "detail": "HTTP 400 '{\"client\":\"Unknown client company.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V21",
+  "area": "Validation",
+  "title": "create: client = consultancy org",
+  "ok": true,
+  "detail": "HTTP 400 '{\"client\":\"Unknown client company.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V22",
+  "area": "Validation",
+  "title": "create: sector not configured",
+  "ok": true,
+  "detail": "HTTP 400 '{\"sector\":\"Choose one of the configured sectors: Community, Social and Personal Services, Electricit' ",
+  "sev": ""
+ },
+ {
+  "id": "V23",
+  "area": "Validation",
+  "title": "create: segment not configured",
+  "ok": true,
+  "detail": "HTTP 400 '{\"segments\":\"Unknown segment(s): ZZ.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V24",
+  "area": "Validation",
+  "title": "create: reviewer refused",
+  "ok": true,
+  "detail": "HTTP 403 '{\"detail\":\"Your role cannot perform this action.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V25",
+  "area": "Validation",
+  "title": "create: client viewer refused",
+  "ok": true,
+  "detail": "HTTP 403 '{\"detail\":\"Your role cannot perform this action.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V26",
+  "area": "Validation",
+  "title": "create: funder refused",
+  "ok": true,
+  "detail": "HTTP 403 '{\"detail\":\"Your role cannot perform this action.\"}' ",
+  "sev": ""
+ },
+ {
+  "id": "V27",
+  "area": "Validation",
+  "title": "create: unicode + HTML in name accepted",
+  "ok": true,
+  "detail": "HTTP 201 '{\"id\":15,\"name\":\"\u00dcn\u00efc\u00f6d\u00e9 \u2603 \u65e5\u672c\u8a9e \ud83d\ude00 <script>alert(1)</script> & <b>x</b>\",\"reference\":\"E-26-000015-3-R1' ",
+  "sev": ""
+ },
+ {
+  "id": "V90",
+  "area": "Mass-assignment",
+  "title": "status/revision/tenant in create body ignored",
+  "ok": true,
+  "detail": {
+   "status": "draft",
+   "revision": 1
+  },
+  "sev": ""
+ },
+ {
+  "id": "V91",
+  "area": "Validation",
+  "title": "free-text enterprise_ref rejected or normalised (ref format is E-YY-NNNNNN-C)",
+  "ok": false,
+  "detail": "201 ref=X-R1",
+  "sev": ""
+ },
+ {
+  "id": "V92",
+  "area": "Data integrity",
+  "title": "two engagements cannot be created with the same hand-typed enterprise_ref and the same reference",
+  "ok": true,
+  "detail": "X-R1 / X-R2",
+  "sev": ""
+ },
+ {
+  "id": "V93",
+  "area": "Engagement",
+  "title": "normal create works",
+  "ok": true,
+  "detail": 201,
+  "sev": ""
+ },
+ {
+  "id": "V94",
+  "area": "Concurrency",
+  "title": "6 simultaneous creates give unique references",
+  "ok": false,
+  "detail": "codes=[500, 500, 500, 500, 201, 500] refs=['E-26-000018-7-R1']",
+  "sev": ""
+ },
+ {
+  "id": "V28",
+  "area": "Validation",
+  "title": "update: tier 'x'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V29",
+  "area": "Validation",
+  "title": "update: fte -1",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V30",
+  "area": "Validation",
+  "title": "update: fte 'abc'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V31",
+  "area": "Validation",
+  "title": "update: turnover 'abc'",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V32",
+  "area": "Validation",
+  "title": "update: bad date",
+  "ok": false,
+  "detail": "HTTP 500 '(HTML error page)' ",
+  "sev": ""
+ },
+ {
+  "id": "V33",
+  "area": "Validation",
+  "title": "update: name blank",
+  "ok": false,
+  "detail": "HTTP 200 '{\"id\":19,\"name\":\"\",\"reference\":\"E-26-000017-9-R1\",\"enterprise_ref\":\"E-26-000017-9\",\"client\":{\"id\":3,' ",
+  "sev": ""
+ },
+ {
+  "id": "V34",
+  "area": "Validation",
+  "title": "update: name 500 chars",
+  "ok": false,
+  "detail": "HTTP 200 '{\"id\":19,\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ",
+  "sev": ""
+ },
+ {
+  "id": "V35",
+  "area": "Validation",
+  "title": "update: segments ['ZZ']",
+  "ok": false,
+  "detail": "HTTP 200 '{\"id\":19,\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ",
+  "sev": ""
+ },
+ {
+  "id": "V36",
+  "area": "Validation",
+  "title": "update: sector unknown",
+  "ok": false,
+  "detail": "HTTP 200 '{\"id\":19,\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ",
+  "sev": ""
+ },
+ {
+  "id": "V37",
+  "area": "Validation",
+  "title": "update: assessor = user of other org",
+  "ok": false,
+  "detail": "HTTP 200 '{\"id\":19,\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' ",
+  "sev": ""
+ },
+ {
+  "id": "V95",
+  "area": "Mass-assignment",
+  "title": "PATCH cannot change status/revision/reference/tenant",
+  "ok": true,
+  "detail": {
+   "status": "draft",
+   "reference": "E-26-000017-9-R1",
+   "revision": 1
+  },
+  "sev": ""
+ },
+ {
+  "id": "V96",
+  "area": "RBAC",
+  "title": "PATCH engagement as assessor ann",
+  "ok": true,
+  "detail": 200,
+  "sev": ""
+ },
+ {
+  "id": "V96",
+  "area": "RBAC",
+  "title": "PATCH engagement as client viewer",
+  "ok": true,
+  "detail": 404,
+  "sev": ""
+ },
+ {
+  "id": "V96",
+  "area": "RBAC",
+  "title": "PATCH engagement as funder",
+  "ok": true,
+  "detail": 404,
+  "sev": ""
+ },
+ {
+  "id": "V96",
+  "area": "RBAC",
+  "title": "PATCH engagement as reviewer",
+  "ok": true,
+  "detail": 403,
+  "sev": ""
+ }
+]

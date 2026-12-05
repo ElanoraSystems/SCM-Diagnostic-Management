@@ -45,7 +45,7 @@ def _store(name, data):
 
 class Reports(APIView):
     def get(self, request, pk):
-        eng = load(request, pk)
+        eng = load(request, pk, funder_ok=True)
         qs = eng.reports.select_related("snapshot")
         if not is_staff(request.user):
             qs = qs.filter(status="approved")
@@ -109,7 +109,7 @@ class ReportEdit(APIView):
 
 class ReportDownload(APIView):
     def get(self, request, pk, rid, fmt):
-        eng = load(request, pk)
+        eng = load(request, pk, funder_ok=True)
         r = get_object_or_404(Report, pk=rid, engagement=eng)
         if not can_see(request.user, eng, r.type):
             raise PermissionDenied()

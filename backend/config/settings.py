@@ -104,6 +104,7 @@ MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "EXCEPTION_HANDLER": "apps.core.exceptions.handler",
     "DEFAULT_THROTTLE_RATES": {"login": "20/hour", "otp": "30/hour"},
 }
 

@@ -44,8 +44,15 @@ class Doc(TenantModel):
 
 @pytest.fixture
 def doc_table(db):
-    with connection.schema_editor() as editor:
-        editor.create_model(Doc)
+    if connection.vendor == "sqlite":
+        # SQLite's schema editor refuses to run inside the test transaction while foreign keys are enforced
+        with connection.cursor() as c:
+            c.execute("CREATE TABLE core_doc (id integer PRIMARY KEY AUTOINCREMENT, tenant_id bigint NOT NULL "
+                      "REFERENCES core_organisation (id), client_id bigint NULL REFERENCES core_organisation (id), "
+                      "title varchar(20) NOT NULL)")
+    else:
+        with connection.schema_editor() as editor:
+            editor.create_model(Doc)
     # no drop: Postgres DDL is transactional, so the test rollback removes the table
 
 

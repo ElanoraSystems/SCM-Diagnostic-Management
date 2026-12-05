@@ -1,6 +1,7 @@
 """Onboarding: client and funder organisations, users, funder links to engagements, and the set-password link.
 New users never get a password from us: they receive a one-time link and choose their own."""
 
+from apps.core import validate as v
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
@@ -105,14 +106,16 @@ class Users(APIView):
     def post(self, request):
         require_role(request.user, *ADMIN_ROLES)
         d = request.data
-        username, email, role = (d.get("username") or "").strip(), (d.get("email") or "").strip(), d.get("role")
+        username, email, role = v.text(d.get("username"), "username", 150), v.text(d.get("email"), "email", 254), d.get("role")
         org = tenant_orgs(request.user).filter(pk=d.get("organisation") or request.user.organisation.pk).first()
         if org is None:
             raise ValidationError({"organisation": "Unknown organisation."})
-        if role not in ROLES_FOR[org.kind]:
+        if not isinstance(role, str) or role not in ROLES_FOR[org.kind]:
             raise ValidationError({"role": f"A {org.kind} user must have one of: {', '.join(sorted(ROLES_FOR[org.kind]))}."})
-        if not username or "@" not in email:
+        if not username or not v.EMAIL.fullmatch(email):
             raise ValidationError({"detail": "A username and a valid email are required."})
+        if not v.USERNAME.fullmatch(username):
+            raise ValidationError({"username": "Use letters, numbers and . @ + - _ only (no spaces)."})
         if User.objects.filter(username__iexact=username).exists():
             raise ValidationError({"username": "That username is taken."})
         u = User(username=username, email=email, role=role, organisation=org)
@@ -135,7 +138,9 @@ class UserOne(APIView):
                 raise ValidationError({"detail": "You cannot deactivate your own account."})
             u.is_active = bool(request.data["is_active"])
         if "role" in request.data:
-            if request.data["role"] not in ROLES_FOR[u.organisation.kind]:
+            if u.pk == request.user.pk and request.data["role"] != u.role:
+                raise ValidationError({"role": "You cannot change your own role. Ask another administrator."})
+            if not isinstance(request.data["role"], str) or request.data["role"] not in ROLES_FOR[u.organisation.kind]:
                 raise ValidationError({"role": "That role does not fit this user's organisation."})
             u.role = request.data["role"]
         u.save()
@@ -188,7 +193,7 @@ class SetPassword(APIView):
             validate_password(request.data.get("password", ""), user)
         except DjangoValidationError as e:
             raise ValidationError({"password": list(e.messages)})
-        user.set_password(request.data["password"])
+        user.set_password(request.data.get("password", ""))
         user.save()
         AuditLog.record(user, "set_password", user)
         return Response(status=204)

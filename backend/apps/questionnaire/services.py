@@ -1,5 +1,6 @@
 """Invitation, one-time code login, autosave, computed Part C checks and submission (M18)."""
 
+import re
 import hashlib
 import secrets
 from datetime import timedelta
@@ -14,6 +15,7 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, Va
 
 from apps.assessments import services as asvc
 from apps.assessments.models import Evidence, Response
+from apps.core import validate as v
 from apps.core.models import AuditLog
 from apps.core.security import require_role
 from apps.delivery import services as dsvc
@@ -51,21 +53,29 @@ def send_message(channel, destination, text):
 @transaction.atomic
 def invite(user, eng, data):
     require_role(user, "assessor", "engagement_lead")
-    channel, dest = data.get("channel", "email"), data.get("destination", "").strip()
+    channel = v.choice(data.get("channel", "email"), "channel", [c for c, _ in Invitation.Channel.choices])
+    dest = v.text(data.get("destination"), "destination", 120)
     if not dest:
         raise ValidationError({"destination": "An email address or cellphone number is required."})
-    if channel == "email" and "@" not in dest:
-        raise ValidationError({"destination": "Enter a valid email address."})
+    if channel == "email":
+        if not v.EMAIL.fullmatch(dest):
+            raise ValidationError({"destination": "Enter a valid email address."})
+    elif not re.fullmatch(r"\+?[0-9][0-9 ()-]{6,20}", dest):
+        raise ValidationError({"destination": "Enter a valid cellphone number, for example +27 82 123 4567."})
+    language = data.get("language", "en")
+    if language not in languages():
+        raise ValidationError({"language": "That language is not available."})
+    name = v.text(data.get("name", ""), "name", 120)
     route = data.get("route", "individual")
     if route not in content.ROUTES:
         raise ValidationError({"route": "Unknown route."})
-    ben = dsvc.create_beneficiary(user, eng, {"role": data.get("role", "worker"), "full_name": data.get("name", ""),
+    ben = dsvc.create_beneficiary(user, eng, {"role": data.get("role", "worker"), "full_name": name,
                                               "phone": dest if channel != "email" else "",
                                               "email": dest if channel == "email" else ""})
     token, code = secrets.token_urlsafe(24), f"{secrets.randbelow(10**6):06d}"
     inv = Invitation.objects.create(
         engagement=eng, beneficiary=ben, channel=channel, destination=dest, route=route,
-        scope="rapid" if eng.tier == 1 else "standard", language=data.get("language", "en"),
+        scope="rapid" if eng.tier == 1 else "standard", language=language,
         token_hash=_h(token), code_hash=_h(code), code_expires=timezone.now() + CODE_TTL, created_by=user)
     link = f"{settings.PUBLIC_URL}/#/p/{token}"
     send_message(channel, dest, f"Your questionnaire is ready: {link}\nYour one-time code is {code}. It expires in 7 days.")
@@ -224,12 +234,18 @@ def _clean(qn, value):
     if value in (None, ""):
         return None
     if t in ("number", "money", "kg"):
+        if isinstance(value, (bool, list, dict)):
+            raise ValidationError({qn["id"]: "Enter a number."})
         try:
-            d = Decimal(str(value))
+            d = Decimal(str(value).strip())
         except InvalidOperation:
+            raise ValidationError({qn["id"]: "Enter a number."})
+        if not d.is_finite():
             raise ValidationError({qn["id"]: "Enter a number."})
         if d < 0:
             raise ValidationError({qn["id"]: "Must not be negative."})
+        if d > Decimal("999999999999999"):
+            raise ValidationError({qn["id"]: "That number is too large."})
         return str(d)
     if t in ("choice", "scale"):
         if value not in [o[0] for o in qn["options"]]:
@@ -242,6 +258,8 @@ def _clean(qn, value):
 
 def save_answers(inv, answers, by="self"):
     """Autosave. Unknown question ids are rejected; special-information answers need consent."""
+    if not isinstance(answers, dict) or any(not isinstance(a, dict) for a in answers.values()):
+        raise ValidationError({"answers": "Send answers as an object of question id to {value}."})
     rs = inv.response_set
     if rs.status == "submitted":
         raise ValidationError("This questionnaire has been submitted.")

@@ -1,0 +1,338 @@
+[
+ {
+  "id": "I01",
+  "area": "invitations",
+  "title": "{'destination': '', 'channel': 'email'} exp 400",
+  "ok": true,
+  "detail": "400 '{\"destination\":\"An email address or cellphone number is required.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I02",
+  "area": "invitations",
+  "title": "{'destination': 'nope', 'channel': 'email'} exp 400",
+  "ok": true,
+  "detail": "400 '{\"destination\":\"Enter a valid email address.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I03",
+  "area": "invitations",
+  "title": "{'destination': 'a@b.co', 'route': 'zzz'} exp 400",
+  "ok": true,
+  "detail": "400 '{\"route\":\"Unknown route.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I04",
+  "area": "invitations",
+  "title": "{'destination': 'a@b.co', 'language': 'xx'} exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":22,\"reference\":\"P-26-000022-9\",\"dev_token\":\"Pe1tHNM5EWkNG3vIsCezXnGfZ9XtZmey\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I05",
+  "area": "invitations",
+  "title": "{'destination': 'a@b.co', 'name': 'nnnnnnnnnnnnnnnnnnnnnnnnn exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":23,\"reference\":\"P-26-000023-7\",\"dev_token\":\"-6n8LW7Yc5ehe9S1fS7oHmTE9JrXmP-x\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I06",
+  "area": "invitations",
+  "title": "{'destination': 'a@b.co', 'role': 'alien'} exp 400",
+  "ok": true,
+  "detail": "400 '{\"role\":\"That role is not in the configured list.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I07",
+  "area": "invitations",
+  "title": "{'destination': 'abc', 'channel': 'sms'} exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":24,\"reference\":\"P-26-000024-5\",\"dev_token\":\"5JQ4sir-PwuhoAMiKdtbVwkDmGVx4m51\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I08",
+  "area": "invitations",
+  "title": "{'destination': 'a@b.co', 'channel': 'pigeon'} exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":25,\"reference\":\"P-26-000025-2\",\"dev_token\":\"mX6e8QFPfQ1Z6ykVjGqwgtCckocImMu1\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I09",
+  "area": "invitations",
+  "title": "{'destination': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":26,\"reference\":\"P-26-000026-0\",\"dev_token\":\"8alGecdMipXWXjWRb9xwLo3DRaV08UlX\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I10",
+  "area": "rbac",
+  "title": "client cannot invite",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "I11",
+  "area": "invitations",
+  "title": "valid invite",
+  "ok": true,
+  "detail": "201 '{\"id\":27,\"reference\":\"P-26-000027-8\",\"dev_token\":\"bfRKGvE2vrr8D-RAQ7IdJjRWy6uzDYqw\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P01",
+  "area": "portal",
+  "title": "wrong code rejected",
+  "ok": true,
+  "detail": "401 '{\"detail\":\"That code is not correct.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P02",
+  "area": "portal",
+  "title": "bad token rejected",
+  "ok": true,
+  "detail": "401 '{\"detail\":\"This link is invalid or has expired. Ask your officer for a new one.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P03",
+  "area": "portal",
+  "title": "empty body not 500",
+  "ok": true,
+  "detail": "401 '{\"detail\":\"This link is invalid or has expired. Ask your officer for a new one.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P04",
+  "area": "portal",
+  "title": "valid start",
+  "ok": true,
+  "detail": "200 '{\"session\":\"25:1xZpYw:e6lA9cK_YIeUmHzKfLX4Z0c5gZ5mUIbg7wcqE1OC-Rc\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P05",
+  "area": "portal",
+  "title": "questionnaire loads",
+  "ok": true,
+  "detail": "200 '{\"closed\":false,\"notice\":\"\",\"version\":\"2.0.0\",\"language\":\"en\",\"languages\":[{\"code\":\"en\",\"label\":\"English\"},{\"c'",
+  "sev": ""
+ },
+ {
+  "id": "P06",
+  "area": "portal",
+  "title": "answer before consent blocked",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "P07",
+  "area": "portal",
+  "title": "consent",
+  "ok": false,
+  "detail": "400 '[\"Consent is needed before you can continue.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "PA01",
+  "area": "portal",
+  "title": "numeric answer 'NaN' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA02",
+  "area": "portal",
+  "title": "numeric answer 'Infinity' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA03",
+  "area": "portal",
+  "title": "numeric answer '-5' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA04",
+  "area": "portal",
+  "title": "numeric answer '1e999' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA05",
+  "area": "portal",
+  "title": "numeric answer '99999999999999999999' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA06",
+  "area": "portal",
+  "title": "numeric answer 'abc' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA07",
+  "area": "portal",
+  "title": "numeric answer '12.5' exp 200",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA08",
+  "area": "portal",
+  "title": "numeric answer '10000000000000000000' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA09",
+  "area": "portal",
+  "title": "numeric answer '[1, 2]' exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA10",
+  "area": "portal",
+  "title": "numeric answer \"{'a': 1}\" exp 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA11",
+  "area": "portal",
+  "title": "answer entry not an object -> 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA12",
+  "area": "portal",
+  "title": "answers not an object -> 400",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA13",
+  "area": "portal",
+  "title": "unknown question rejected",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA14",
+  "area": "portal",
+  "title": "text 100k chars + html",
+  "ok": false,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA15",
+  "area": "portal",
+  "title": "check with NaN/non-numeric -> 400 not 500",
+  "ok": true,
+  "detail": "200 '{\"warnings\":[],\"C1_total_received\":null,\"C1_total_sold\":null,\"C1_total_sales\":null,\"money_in\":null,\"money_out\"'",
+  "sev": ""
+ },
+ {
+  "id": "PA16",
+  "area": "portal",
+  "title": "check body wrong type not 500",
+  "ok": true,
+  "detail": "200 '{\"warnings\":[],\"C1_total_received\":null,\"C1_total_sold\":null,\"C1_total_sales\":null,\"money_in\":null,\"money_out\"'",
+  "sev": ""
+ },
+ {
+  "id": "PA17",
+  "area": "portal",
+  "title": "forged session token rejected",
+  "ok": true,
+  "detail": "401 '{\"detail\":\"Session expired. Open your link again.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA18",
+  "area": "portal",
+  "title": "edit after submit blocked",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Consent is needed before answering.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA19",
+  "area": "portal",
+  "title": "double submit not 500",
+  "ok": true,
+  "detail": "400 '{\"missing\":[\"A1.name\",\"A1.age_band\",\"A1.language\",\"A2.school\",\"A2.rwn.read\",\"A2.rwn.write\",\"A2.rwn.sums\",\"A2.d'",
+  "sev": ""
+ },
+ {
+  "id": "PA20",
+  "area": "rbac",
+  "title": "other client cannot list invitations",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA21",
+  "area": "portal",
+  "title": "revoke unknown -> 404",
+  "ok": false,
+  "detail": "204 ''",
+  "sev": ""
+ },
+ {
+  "id": "PA22",
+  "area": "portal",
+  "title": "session of revoked invitation stops working",
+  "ok": false,
+  "detail": "200 '{\"closed\":false,\"notice\":\"\",\"version\":\"2.0.0\",\"language\":\"en\",\"languages\":[{\"code\":\"en\",\"label\":\"English\"},{\"c'",
+  "sev": ""
+ },
+ {
+  "id": "PA23",
+  "area": "portal",
+  "title": "revoked invitation cannot start",
+  "ok": false,
+  "detail": "200 '{\"session\":\"25:1xZpYy:oh5FydT5iyTo6SdDw1Z2FO1y9SIPvMyRfqdNdFmIYdk\"}'",
+  "sev": ""
+ },
+ {
+  "id": "PA24",
+  "area": "portal",
+  "title": "brute force code locked/throttled within 8 tries",
+  "ok": true,
+  "detail": "[401, 401, 401, 401, 401, 401, 401, 401]",
+  "sev": ""
+ }
+]

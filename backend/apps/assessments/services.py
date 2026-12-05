@@ -1,12 +1,15 @@
 """Business rules for engagements: set-up, scoring, calculation, review workflow, quality gates,
 snapshot. Views stay thin; everything that must hold is enforced here."""
 
+import re
 from decimal import Decimal
 
 from django.db import transaction
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from apps.core import validate as v
 from apps.core.models import AuditLog
 from apps.core.refs import next_ref
 from apps.core.security import check_upload, is_staff, require_role
@@ -60,14 +63,6 @@ def ensure_editable(eng):
 
 
 # ---------------------------------------------------------------- set-up
-def _int(v):
-    return None if v in (None, "") else int(v)
-
-
-def _dec(v):
-    return None if v in (None, "") else Decimal(str(v))
-
-
 def derive_size(methodology, sector, fte, turnover):
     """Smallest class whose FTE and turnover limits both hold; provisional when data is missing."""
     rows = list(SizeThreshold.objects.filter(version=methodology, sector__iexact=sector))
@@ -81,41 +76,89 @@ def derive_size(methodology, sector, fte, turnover):
 
 
 @transaction.atomic
+def _clean_engagement(methodology, data, partial):
+    """Validate and normalise engagement input; used by both create and update so they cannot drift apart."""
+    out = {}
+    if "name" in data or not partial:
+        out["name"] = v.text(data.get("name"), "name", 200, required=True)
+    if "tier" in data or not partial:
+        out["tier"] = v.choice(v.integer(data.get("tier", 2), "tier", blank_ok=False), "tier", (1, 2, 3))
+    if "sector" in data or not partial:
+        sectors = sorted(set(SizeThreshold.objects.filter(version=methodology).values_list("sector", flat=True)))
+        sector = data.get("sector") or ("Community, Social and Personal Services"
+                                         if "Community, Social and Personal Services" in sectors
+                                         else (sectors[0] if sectors else ""))
+        if not isinstance(sector, str):
+            v.fail("sector", "Enter text.")
+        if sectors:
+            match = {x.lower(): x for x in sectors}.get(sector.lower())
+            if match is None:
+                v.fail("sector", f"Choose one of the configured sectors: {', '.join(sectors)}.")
+            sector = match
+        out["sector"] = sector
+    if "segments" in data or not partial:
+        segs = data.get("segments", [])
+        if not isinstance(segs, list) or any(not isinstance(c, str) for c in segs):
+            v.fail("segments", "Send a list of segment codes.")
+        known = set(Segment.objects.filter(version=methodology).values_list("code", flat=True))
+        bad = [c for c in segs if c not in known]
+        if bad:
+            v.fail("segments", f"Unknown segment(s): {', '.join(bad)}.")
+        out["segments"] = segs
+    if "fte" in data or not partial:
+        out["fte"] = v.integer(data.get("fte"), "fte", 0, 1_000_000)
+    for f in ("turnover_zar", "funding_requested_zar"):
+        if f in data or not partial:
+            out[f] = v.decimal(data.get(f), f)
+    for f in ("period_start", "period_end"):
+        if f in data or not partial:
+            out[f] = v.day(data.get(f), f)
+    if "scope" in data or not partial:
+        out["scope"] = v.text(data.get("scope", ""), "scope", 5000)
+    if "profile" in data or not partial:
+        prof = data.get("profile", {})
+        if prof is None:
+            prof = {}
+        if not isinstance(prof, dict):
+            v.fail("profile", "The profile must be an object.")
+        out["profile"] = prof
+    return out
+
+
+def _check_period(start, end):
+    if start and end and end < start:
+        v.fail("period_end", "The period must end on or after the day it starts.")
+
+
+@transaction.atomic
 def create_engagement(user, data):
     require_role(user, "engagement_lead", "assessor")
     from apps.core.models import Organisation
 
-    client = Organisation.objects.filter(pk=data.get("client"), kind="client", parent=user.organisation).first()
+    client = Organisation.objects.filter(pk=v.integer(data.get("client"), "client"), kind="client",
+                                         parent=user.organisation).first()
     if client is None:
         raise ValidationError({"client": "Unknown client company."})
     ensure_all()
     methodology = default_version()
     if methodology is None:
         raise ValidationError("No methodology version is loaded.")
-    sectors = sorted(set(SizeThreshold.objects.filter(version=methodology).values_list("sector", flat=True)))
-    sector = data.get("sector") or ("Community, Social and Personal Services" if "Community, Social and Personal Services" in sectors
-                                    else (sectors[0] if sectors else ""))
-    if sectors and sector.lower() not in [s.lower() for s in sectors]:
-        raise ValidationError({"sector": f"Choose one of the configured sectors: {', '.join(sectors)}."})
-    if int(data.get("tier", 2)) not in (1, 2, 3):
-        raise ValidationError({"tier": "Tier must be 1, 2 or 3."})
-    known = set(Segment.objects.filter(version=methodology).values_list("code", flat=True))
-    bad = [c for c in data.get("segments", []) if c not in known]
-    if bad:
-        raise ValidationError({"segments": f"Unknown segment(s): {', '.join(bad)}."})
-    data = {**data, "fte": _int(data.get("fte")), "turnover_zar": _dec(data.get("turnover_zar")),
-            "funding_requested_zar": _dec(data.get("funding_requested_zar"))}
-    size, prov = derive_size(methodology, sector, data["fte"], data["turnover_zar"])
-    ent_ref = data.get("enterprise_ref") or next_ref("E")
+    c = _clean_engagement(methodology, data, partial=False)
+    _check_period(c["period_start"], c["period_end"])
+    ent_ref = v.text(data.get("enterprise_ref"), "enterprise_ref", 30)
+    if ent_ref and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ent_ref):
+        v.fail("enterprise_ref", "Use letters, numbers, dots, dashes or underscores.")
+    size, prov = derive_size(methodology, c["sector"], c["fte"], c["turnover_zar"])
+    ent_ref = ent_ref or next_ref("E")
     round_no = Engagement.objects.filter(tenant=user.organisation, enterprise_ref=ent_ref).count() + 1
     eng = Engagement.objects.create(
-        tenant=user.organisation, client=client, name=data["name"], enterprise_ref=ent_ref,
-        reference=f"{ent_ref}-R{round_no}", tier=data.get("tier", 2), segments=data.get("segments", []),
-        sector=sector, size_class=size, size_provisional=prov, fte=data.get("fte"),
-        turnover_zar=data.get("turnover_zar"), funding_requested_zar=data.get("funding_requested_zar"),
-        period_start=data.get("period_start"), period_end=data.get("period_end"),
-        scope=data.get("scope", ""), profile=data.get("profile", {}), methodology=methodology,
-        tracking_enabled=bool(data.get("tracking_enabled", False)),
+        tenant=user.organisation, client=client, name=c["name"], enterprise_ref=ent_ref,
+        reference=f"{ent_ref}-R{round_no}", tier=c["tier"], segments=c["segments"],
+        sector=c["sector"], size_class=size, size_provisional=prov, fte=c["fte"],
+        turnover_zar=c["turnover_zar"], funding_requested_zar=c["funding_requested_zar"],
+        period_start=c["period_start"], period_end=c["period_end"],
+        scope=c["scope"], profile=c["profile"], methodology=methodology,
+        tracking_enabled=data.get("tracking_enabled") is True,
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
     sync_engagement(eng)
@@ -142,19 +185,22 @@ def sync_version_engagements(version):
 def update_engagement(user, eng, data):
     require_role(user, "engagement_lead", "assessor")
     ensure_editable(eng)
-    for f in ("name", "tier", "segments", "sector", "fte", "turnover_zar", "funding_requested_zar",
-              "period_start", "period_end", "scope", "profile", "owner_consents_annexures"):
-        if f in data:
-            v = data[f]
-            setattr(eng, f, _int(v) if f == "fte" else _dec(v) if f in ("turnover_zar", "funding_requested_zar") else v)
-    for f, role in (("assessor", None), ("reviewer", None), ("lead", None)):
+    c = _clean_engagement(eng.methodology, data, partial=True)
+    _check_period(c.get("period_start", eng.period_start), c.get("period_end", eng.period_end))
+    if "owner_consents_annexures" in data:
+        if not isinstance(data["owner_consents_annexures"], bool):
+            v.fail("owner_consents_annexures", "Send true or false.")
+        c["owner_consents_annexures"] = data["owner_consents_annexures"]
+    for f, val in c.items():
+        setattr(eng, f, val)
+    for f in ("assessor", "reviewer", "lead"):
         if f in data:
             from apps.core.models import User
 
-            setattr(eng, f, User.objects.filter(pk=data[f], organisation=user.organisation).first())
+            setattr(eng, f, User.objects.filter(pk=v.integer(data[f], f), organisation=user.organisation).first())
     eng.size_class, eng.size_provisional = derive_size(eng.methodology, eng.sector, eng.fte, eng.turnover_zar)
     eng.save()
-    AuditLog.record(user, "update", eng, {k: str(v) for k, v in data.items()})
+    AuditLog.record(user, "update", eng, {k: str(x) for k, x in data.items()})
     return eng
 
 
@@ -173,20 +219,29 @@ def set_tracking(user, eng, enabled):
 def save_response(user, eng, code, data):
     require_role(user, "assessor", "engagement_lead")
     ensure_editable(eng)
-    resp = Response.objects.select_for_update().get(engagement=eng, indicator__code=code)
+    resp = get_object_or_404(Response.objects.select_for_update(), engagement=eng, indicator__code=code)
     if "revision" in data and data["revision"] != resp.revision:
         raise ValidationError({"revision": "Someone else changed this response. Reload and review."})
-    score = data.get("score", resp.score)
+    score = v.integer(data["score"], "score", 0, 5) if "score" in data else resp.score
     grade = data.get("grade", resp.grade)
-    if score is not None and not 0 <= int(score) <= 5:
-        raise ValidationError({"score": "Score must be 0-5."})
+    if grade not in ("", None, "A", "B", "C", "D"):
+        v.fail("grade", "The evidence grade must be A, B, C or D.")
+    if "target" in data:
+        resp.target = v.integer(data["target"], "target", 0, 5)
     if grade == "D":
         score = None  # insufficient usable evidence: no score (5.3)
     if score is not None and not grade:
         raise ValidationError({"grade": "An evidence grade is required with a score."})
+    if "not_applicable" in data and not isinstance(data["not_applicable"], bool):
+        v.fail("not_applicable", "Send true or false.")
+    if "red_flag" in data and not isinstance(data["red_flag"], bool):
+        v.fail("red_flag", "Send true or false.")
     if data.get("not_applicable") and not data.get("na_rationale", resp.na_rationale):
         raise ValidationError({"na_rationale": "N/A needs a rationale."})
-    for f in ("rationale", "target", "not_applicable", "na_rationale", "red_flag", "red_flag_note"):
+    for f, limit in (("rationale", 20000), ("na_rationale", 5000), ("red_flag_note", 5000)):
+        if f in data:
+            setattr(resp, f, v.text(data[f], f, limit))
+    for f in ("not_applicable", "red_flag"):
         if f in data:
             setattr(resp, f, data[f])
     if "not_applicable" in data:
@@ -200,7 +255,7 @@ def save_response(user, eng, code, data):
 
 def approve_na(user, eng, code):
     require_role(user, "engagement_lead")
-    resp = Response.objects.get(engagement=eng, indicator__code=code)
+    resp = get_object_or_404(Response, engagement=eng, indicator__code=code)
     if not resp.not_applicable:
         raise ValidationError("This indicator is not marked N/A.")
     resp.na_approved_by = user
@@ -216,12 +271,35 @@ def _lookup_ok(list_key, value):
     return not codes or value in codes
 
 
+def _clean_evidence_meta(meta):
+    m = dict(meta)
+    for f, n in (("title", 200), ("source", 200), ("location_ref", 200)):
+        if f in m:
+            m[f] = v.text(m[f], f, n)
+    m["grade"] = v.choice(m.get("grade") or "C", "grade", ("A", "B", "C", "D"))
+    m["evidence_date"] = v.day(m.get("evidence_date"), "evidence_date")
+    m["gps_lat"] = v.number(m.get("gps_lat"), "gps_lat", -90, 90)
+    m["gps_lon"] = v.number(m.get("gps_lon"), "gps_lon", -180, 180)
+    cap = m.get("captured_at")
+    if cap in (None, ""):
+        m["captured_at"] = None
+    else:
+        from django.utils.dateparse import parse_datetime
+
+        parsed = parse_datetime(str(cap))
+        if parsed is None:
+            v.fail("captured_at", "Enter a valid date and time.")
+        m["captured_at"] = parsed
+    return m
+
+
 def add_evidence(user, eng, meta, upload=None, responses=()):
     require_role(user, "assessor", "engagement_lead", "reviewer")
     if not _lookup_ok("evidence_kind", meta.get("kind", "document")):
         raise ValidationError({"kind": "That evidence type is not in the configured list."})
     if not _lookup_ok("evidence_access", meta.get("access", "confidential")):
         raise ValidationError({"access": "That access level is not in the configured list."})
+    meta = _clean_evidence_meta(meta)
     ev = Evidence(tenant=eng.tenant, client=eng.client, engagement=eng, uploaded_by=user,
                   kind=meta.get("kind", "document"), title=meta.get("title") or (upload.name if upload else "Evidence"),
                   source=meta.get("source", ""), evidence_date=meta.get("evidence_date"),
@@ -240,15 +318,23 @@ def add_evidence(user, eng, meta, upload=None, responses=()):
 def set_gate(user, eng, code, data):
     require_role(user, "assessor", "engagement_lead")
     ensure_editable(eng)
-    g = GateResult.objects.get(engagement=eng, gate__code=code)
+    g = get_object_or_404(GateResult, engagement=eng, gate__code=code)
     status = data.get("status", g.status)
+    v.choice(status, "status", [c for c, _ in GateResult.State.choices])
     if status == "conditional" and not (data.get("condition_text") or g.condition_text):
         raise ValidationError({"condition_text": "A condition is required for a remediable gate."})
-    for f in ("status", "condition_text", "due_date", "closure_note"):
+    if "due_date" in data:
+        g.due_date = v.day(data["due_date"], "due_date")
+    for f, limit in (("condition_text", 5000), ("closure_note", 5000)):
         if f in data:
-            setattr(g, f, data[f])
+            setattr(g, f, v.text(data[f], f, limit))
+    g.status = status
     if "evidence" in data:
-        g.evidence.set(Evidence.objects.filter(engagement=eng, pk__in=data["evidence"]))
+        ids = data["evidence"]
+        if not isinstance(ids, list):
+            v.fail("evidence", "Send a list of evidence ids.")
+        ids = [v.integer(i, "evidence", 1, blank_ok=False) for i in ids]
+        g.evidence.set(Evidence.objects.filter(engagement=eng, pk__in=ids))
     g.save()
     AuditLog.record(user, "gate", g, {"code": code, "status": g.status})
     return g
@@ -415,6 +501,7 @@ FLOW = {
 @transaction.atomic
 def transition(user, eng, to, comment="", provisional=False):
     eng = Engagement.objects.select_for_update().get(pk=eng.pk)
+    v.choice(to, "to", [c for c, _ in Status.choices])
     if to == "draft":
         return reopen(user, eng, comment)
     key = (Status(eng.status), Status(to))
@@ -470,6 +557,8 @@ def reopen(user, eng, comment=""):
 
 def add_comment(user, eng, text, code=""):
     require_role(user, "reviewer", "engagement_lead", "assessor")
+    text = v.text(text, "text", 5000, required=True)
+    code = v.text(code, "indicator_code", 20)
     return ReviewComment.objects.create(engagement=eng, author=user, text=text, indicator_code=code)
 
 

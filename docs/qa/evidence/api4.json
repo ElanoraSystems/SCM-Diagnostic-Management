@@ -1,0 +1,290 @@
+[
+ {
+  "id": "W01",
+  "area": "workflow",
+  "title": "submit",
+  "ok": true,
+  "detail": "",
+  "sev": ""
+ },
+ {
+  "id": "W02",
+  "area": "workflow",
+  "title": "start review",
+  "ok": true,
+  "detail": "",
+  "sev": ""
+ },
+ {
+  "id": "W03",
+  "area": "workflow",
+  "title": "approve with clean data",
+  "ok": true,
+  "detail": "200 '{\"id\":26,\"name\":\"QA4 clean flow\",\"reference\":\"E-26-000024-5-R1\",\"enterprise_ref\":\"E-26-000024-5\",\"cl'",
+  "sev": ""
+ },
+ {
+  "id": "W04",
+  "area": "workflow",
+  "title": "double approve -> 400",
+  "ok": true,
+  "detail": "400 '[\"Cannot move from approved to approved.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "W05",
+  "area": "rbac",
+  "title": "assessor cannot publish",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "W06",
+  "area": "workflow",
+  "title": "lead publishes (provisional if blockers)",
+  "ok": true,
+  "detail": "400 '{\"blockers\":[{\"code\":\"critical_unassessed\",\"message\":\"Critical indicators unassessed: [\\'D02-G\\', \\'D03'",
+  "sev": ""
+ },
+ {
+  "id": "W07",
+  "area": "workflow",
+  "title": "lead publishes provisional",
+  "ok": true,
+  "detail": "200 '{\"id\":26,\"name\":\"QA4 clean flow\",\"reference\":\"E-26-000024-5-R1\",\"enterprise_ref\":\"E-26-000024-5\",\"cl'",
+  "sev": ""
+ },
+ {
+  "id": "W08",
+  "area": "immut",
+  "title": "published PATCH blocked",
+  "ok": true,
+  "detail": "400 '[\"Engagement is published; reopen it to make changes.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "C01",
+  "area": "comments",
+  "title": "{'text': '<script>alert(1)</script>'} exp 201",
+  "ok": true,
+  "detail": "201 '{\"id\":1}'",
+  "sev": ""
+ },
+ {
+  "id": "C02",
+  "area": "comments",
+  "title": "{'text': ''} exp 400",
+  "ok": false,
+  "detail": "201 '{\"id\":2}'",
+  "sev": ""
+ },
+ {
+  "id": "C03",
+  "area": "comments",
+  "title": "{} exp 400",
+  "ok": false,
+  "detail": "500 '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/html; charse'",
+  "sev": ""
+ },
+ {
+  "id": "C04",
+  "area": "comments",
+  "title": "{'text': 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx exp 201",
+  "ok": true,
+  "detail": "201 '{\"id\":3}'",
+  "sev": ""
+ },
+ {
+  "id": "C05",
+  "area": "comments",
+  "title": "{'text': 'ok', 'indicator_code': 'NOPE'} exp 201",
+  "ok": true,
+  "detail": "201 '{\"id\":4}'",
+  "sev": ""
+ },
+ {
+  "id": "C06",
+  "area": "rbac",
+  "title": "client cannot comment",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C07",
+  "area": "rbac",
+  "title": "funder cannot read review comments",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "C08",
+  "area": "rbac",
+  "title": "client cannot read review comments",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Staff only.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E01",
+  "area": "evidence",
+  "title": "valid pdf",
+  "ok": true,
+  "detail": "201 '{\"id\":11,\"kind\":\"document\",\"title\":\"t\",\"source\":\"\",\"evidence_date\":null,\"location_ref\":\"\",\"grade\":\"C'",
+  "sev": ""
+ },
+ {
+  "id": "E02",
+  "area": "evidence",
+  "title": "exe rejected",
+  "ok": true,
+  "detail": "400 '[\"File type .exe is not allowed.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "E03",
+  "area": "evidence",
+  "title": "empty file rejected",
+  "ok": true,
+  "detail": "400 '[\"File content does not match its extension.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "E04",
+  "area": "evidence",
+  "title": "path traversal filename safe",
+  "ok": true,
+  "detail": "201 '{\"id\":12,\"kind\":\"document\",\"title\":\"trav\",\"source\":\"\",\"evidence_date\":null,\"location_ref\":\"\",\"grade\"'",
+  "sev": ""
+ },
+ {
+  "id": "E05",
+  "area": "evidence",
+  "title": "60MB file rejected",
+  "ok": true,
+  "detail": "400 '[\"File is too large.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "E06",
+  "area": "evidence",
+  "title": "content/extension mismatch rejected",
+  "ok": true,
+  "detail": "400 '[\"File content does not match its extension.\"]'",
+  "sev": ""
+ },
+ {
+  "id": "E07",
+  "area": "evidence",
+  "title": "bad kind rejected",
+  "ok": true,
+  "detail": "400 '{\"kind\":\"That evidence type is not in the configured list.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E08",
+  "area": "evidence",
+  "title": "bad date -> 400 not 500",
+  "ok": false,
+  "detail": "500 '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/html; charse'",
+  "sev": ""
+ },
+ {
+  "id": "E09",
+  "area": "evidence",
+  "title": "bad gps -> 400 not 500",
+  "ok": false,
+  "detail": "500 '<!DOCTYPE html>\\n<html lang=\"en\">\\n<head>\\n  <meta http-equiv=\"content-type\" content=\"text/html; charse'",
+  "sev": ""
+ },
+ {
+  "id": "E10",
+  "area": "evidence",
+  "title": "out-of-range gps rejected",
+  "ok": false,
+  "detail": "201 '{\"id\":13,\"kind\":\"document\",\"title\":\"x\",\"source\":\"\",\"evidence_date\":null,\"location_ref\":\"\",\"grade\":\"C'",
+  "sev": ""
+ },
+ {
+  "id": "E11",
+  "area": "evidence",
+  "title": "500-char title",
+  "ok": true,
+  "detail": "201 '{\"id\":14,\"kind\":\"document\",\"title\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'",
+  "sev": ""
+ },
+ {
+  "id": "E12",
+  "area": "evidence",
+  "title": "invalid grade rejected",
+  "ok": false,
+  "detail": "201 '{\"id\":15,\"kind\":\"document\",\"title\":\"x\",\"source\":\"\",\"evidence_date\":null,\"location_ref\":\"\",\"grade\":\"Z'",
+  "sev": ""
+ },
+ {
+  "id": "E13",
+  "area": "rbac",
+  "title": "client cannot upload",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E14",
+  "area": "evidence",
+  "title": "download ok",
+  "ok": true,
+  "detail": "200 '%PDF-1.4 test'",
+  "sev": ""
+ },
+ {
+  "id": "E15",
+  "area": "rbac",
+  "title": "other client cannot download",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E16",
+  "area": "rbac",
+  "title": "funder cannot download",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Engagement matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E17",
+  "area": "rbac",
+  "title": "assessor cannot verify",
+  "ok": true,
+  "detail": "403 '{\"detail\":\"Your role cannot perform this action.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E18",
+  "area": "evidence",
+  "title": "reviewer verify",
+  "ok": true,
+  "detail": "200 '{\"id\":11,\"kind\":\"document\",\"title\":\"t\",\"source\":\"\",\"evidence_date\":null,\"location_ref\":\"\",\"grade\":\"C'",
+  "sev": ""
+ },
+ {
+  "id": "E19",
+  "area": "idor",
+  "title": "evidence id from another engagement via wrong engagement path -> 404",
+  "ok": true,
+  "detail": "404 '{\"detail\":\"No Evidence matches the given query.\"}'",
+  "sev": ""
+ },
+ {
+  "id": "E20",
+  "area": "sqli",
+  "title": "filter injection safe",
+  "ok": true,
+  "detail": "200 '[]'",
+  "sev": ""
+ }
+]

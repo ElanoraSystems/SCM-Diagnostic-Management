@@ -1,0 +1,47 @@
+PASS [V01] Validation: create: empty body
+PASS [V02] Validation: create: blank name
+PASS [V03] Validation: create: tier 'x'
+PASS [V04] Validation: create: tier null
+PASS [V05] Validation: create: tier 9
+PASS [V06] Validation: create: fte -5
+PASS [V07] Validation: create: fte 'abc'
+PASS [V08] Validation: create: turnover -100
+PASS [V09] Validation: create: turnover 'NaN'
+PASS [V10] Validation: create: turnover 'abc'
+PASS [V11] Validation: create: funding_requested 'abc'
+PASS [V12] Validation: create: period_end before period_start
+PASS [V13] Validation: create: invalid calendar date 2026-13-45
+PASS [V14] Validation: create: date 0000-00-00
+PASS [V15] Validation: create: profile is a string, not an object
+PASS [V16] Validation: create: segments given as string
+PASS [V17] Validation: create: name 10,000 chars
+PASS [V18] Validation: create: name 300 chars (field max 200)
+PASS [V19] Validation: create: client missing
+PASS [V20] Validation: create: client 99999
+PASS [V21] Validation: create: client = consultancy org
+PASS [V22] Validation: create: sector not configured
+PASS [V23] Validation: create: segment not configured
+PASS [V24] Validation: create: reviewer refused
+PASS [V25] Validation: create: client viewer refused
+PASS [V26] Validation: create: funder refused
+PASS [V27] Validation: create: unicode + HTML in name accepted
+PASS [V90] Mass-assignment: status/revision/tenant in create body ignored
+FAIL [V91] Validation: free-text enterprise_ref rejected or normalised (ref format is E-YY-NNNNNN-C)  -> 201 ref=X-R3
+PASS [V92] Data integrity: two engagements cannot be created with the same hand-typed enterprise_ref and the same reference
+PASS [V93] Engagement: normal create works
+FAIL [V94] Concurrency: 6 simultaneous creates give unique references  -> codes=[500, 500, 500, 500, 500, 201] refs=['E-26-000038-5-R1', 'E-26-000018-7-R1']
+PASS [V28] Validation: update: tier 'x'
+PASS [V29] Validation: update: fte -1
+PASS [V30] Validation: update: fte 'abc'
+PASS [V31] Validation: update: turnover 'abc'
+PASS [V32] Validation: update: bad date
+PASS [V33] Validation: update: name blank
+PASS [V34] Validation: update: name 500 chars
+PASS [V35] Validation: update: segments ['ZZ']
+PASS [V36] Validation: update: sector unknown
+FAIL [V37] Validation: update: assessor = user of other org  -> HTTP 200 '{"id":41,"name":"QA Engagement","reference":"E-26-000037-7-R1","enterprise_ref":"E-26-000037-7","cli' 
+PASS [V95] Mass-assignment: PATCH cannot change status/revision/reference/tenant
+PASS [V96] RBAC: PATCH engagement as assessor ann
+PASS [V96] RBAC: PATCH engagement as client viewer
+PASS [V96] RBAC: PATCH engagement as funder
+PASS [V96] RBAC: PATCH engagement as reviewer
