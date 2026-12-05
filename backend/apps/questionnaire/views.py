@@ -89,9 +89,9 @@ class Invitations(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
         return R([{"id": i.pk, "reference": i.beneficiary.reference, "channel": i.channel, "destination": i.destination,
-                   "route": i.route, "status": getattr(getattr(i, "response_set", None), "status", "invited"),
-                   "help_requested": bool(getattr(getattr(i, "response_set", None), "help_requested", False)),
-                   "created_at": i.created_at} for i in eng.invitations.select_related("beneficiary")])
+                   "route": i.route, "help_requested": bool(getattr(getattr(i, "response_set", None), "help_requested", False)),
+                   "created_at": i.created_at, **s.progress_row(i)}
+                  for i in eng.invitations.select_related("beneficiary", "response_set").order_by("-created_at")])
 
     def post(self, request, pk):
         inv, token = s.invite(request.user, load(request, pk, staff=True), request.data)
@@ -137,3 +137,13 @@ class Revoke(APIView):
         require_role(request.user, "assessor", "engagement_lead")
         eng.invitations.filter(pk=iid).update(revoked=True)
         return R(status=204)
+
+
+class Resend(APIView):
+    def post(self, request, pk, iid):
+        eng = load(request, pk, staff=True)
+        inv = eng.invitations.filter(pk=iid).first()
+        if inv is None:
+            raise NotFound()
+        token = s.resend(request.user, inv)
+        return R({"id": inv.pk, "dev_token": token})

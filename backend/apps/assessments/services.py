@@ -115,6 +115,7 @@ def create_engagement(user, data):
         turnover_zar=data.get("turnover_zar"), funding_requested_zar=data.get("funding_requested_zar"),
         period_start=data.get("period_start"), period_end=data.get("period_end"),
         scope=data.get("scope", ""), profile=data.get("profile", {}), methodology=methodology,
+        tracking_enabled=bool(data.get("tracking_enabled", False)),
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
     sync_engagement(eng)
@@ -154,6 +155,16 @@ def update_engagement(user, eng, data):
     eng.size_class, eng.size_provisional = derive_size(eng.methodology, eng.sector, eng.fte, eng.turnover_zar)
     eng.save()
     AuditLog.record(user, "update", eng, {k: str(v) for k, v in data.items()})
+    return eng
+
+
+def set_tracking(user, eng, enabled):
+    require_role(user, "engagement_lead")
+    if not isinstance(enabled, bool):
+        raise ValidationError({"enabled": "Send true or false."})
+    eng.tracking_enabled = enabled
+    eng.save(update_fields=["tracking_enabled"])
+    AuditLog.record(user, "tracking_on" if enabled else "tracking_off", eng, {})
     return eng
 
 
@@ -257,6 +268,16 @@ def engine_inputs(eng):
     return inds
 
 
+def evidence_is_stale(resp, today=None):
+    """True when the response has linked evidence and all of it is older than the allowed age. Evidence with no
+    date counts from the day it was uploaded. No evidence at all is a different problem (reported elsewhere)."""
+    from apps.engine.risk import EVIDENCE_MAX_AGE_DAYS
+
+    today = today or timezone.localdate()
+    dates = [e.evidence_date or timezone.localtime(e.created_at).date() for e in resp.evidence.all()]
+    return bool(dates) and (today - max(dates)).days > EVIDENCE_MAX_AGE_DAYS
+
+
 def compute(eng, live=False):
     """Approved and published engagements report the frozen snapshot, so later changes in Settings can never
     alter a result that has been signed off; everything else is calculated from the current data."""
@@ -322,6 +343,8 @@ def blockers(eng):
     for r in crit:
         if r.score is not None and (r.grade not in ("A", "B") or not r.evidence.exists()):
             out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
+        elif r.score is not None and evidence_is_stale(r):
+            out.append(("critical_stale", f"{r.indicator.code} rests on evidence older than a year; refresh it"))
     for g in eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence"):
         if g.status == "pass" and not g.evidence.exists():
             out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))

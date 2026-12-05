@@ -162,3 +162,15 @@ def test_tier1_returns_indicative_score_without_classification(world):
     score_all(world.assessor, r["id"])
     out = api(world.assessor).get(f"/api/engagements/{r['id']}/calculate/").json()
     assert out["label"] == "indicative" and out["classification"] is None
+
+
+def test_tracking_is_off_by_default_and_only_the_lead_can_switch_it(world, eng):
+    assert eng["tracking_enabled"] is False
+    path = f"/api/engagements/{eng['id']}/tracking/"
+    assert api(world.assessor).post(path, {"enabled": True}, format="json").status_code == 403
+    assert api(world.viewer).post(path, {"enabled": True}, format="json").status_code in (403, 404)
+    assert api(world.lead).post(path, {"enabled": "yes"}, format="json").status_code == 400
+    r = api(world.lead).post(path, {"enabled": True}, format="json")
+    assert r.status_code == 200 and r.json()["tracking_enabled"] is True
+    assert api(world.lead).get(f"/api/engagements/{eng['id']}/").json()["tracking_enabled"] is True
+    assert api(world.lead).post(path, {"enabled": False}, format="json").json()["tracking_enabled"] is False

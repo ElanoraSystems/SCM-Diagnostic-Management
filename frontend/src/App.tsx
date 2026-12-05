@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, useLoad } from "./api";
 import { Icon, IconName } from "./icons";
 import Dashboard from "./pages/Dashboard";
+import Actions from "./pages/Actions";
 import Risk from "./pages/Risk";
 import Delivery from "./pages/Delivery";
 import Engagements from "./pages/Engagements";
@@ -15,7 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, isStaff, statusTone, toast } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -132,12 +133,17 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   if (eng.error) return <section className="card"><Alert>{eng.error}</Alert><a href="#/">Back to engagements</a></section>;
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
-  const tabs: [string, string][] = isStaff()
-    ? [["workspace", "Assessment"], ["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["questionnaire", "Participants"], ["review", "Review"], ["reports", "Reports"]]
+  // Pages (routes) keep their old addresses so existing links work; stages group them in the order the work happens.
+  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: isStaff() ? "Findings and working detail" : "Shared findings", review: "Review and approval", reports: "Reports" };
+  const stages: [string, string, string[]][] = isStaff()
+    ? [["gather", "1. Gather", ["questionnaire"]], ["assess", "2. Assess", ["workspace"]], ["findings", "3. Findings", ["dashboard", "risk"]],
+       ["advise", "4. Recommendations", ["actions", "delivery"]], ["report", "5. Report", ["review", "reports"]]]
     : Me.kind === "funder"
-      ? [["dashboard", "Funding view"], ["reports", "Reports"]]
-      : [["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["reports", "Reports"]];
+      ? [["findings", "Funding view", ["dashboard"]], ["report", "Reports", ["reports"]]]
+      : [["findings", "Findings", ["dashboard", "risk"]], ["advise", "Recommendations", ["actions", "delivery"]], ["report", "Reports", ["reports"]]];
+  const tabs: [string, string][] = stages.flatMap(([, , ps]) => ps.map((k) => [k, pages[k]] as [string, string]));
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
+  const stage = stages.find(([, , ps]) => ps.includes(active))!;
   return (
     <>
       <section className="card">
@@ -151,16 +157,27 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
               <Badge>Tier {e.tier}</Badge>
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
               <Badge>revision {e.revision}</Badge>
+              {isStaff() && (can("engagement_lead")
+                ? <button className="chip" aria-pressed={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
+                    onClick={() => api(`engagements/${id}/tracking/`, { body: { enabled: !e.tracking_enabled } }).then(() => { eng.reload(); toast(e.tracking_enabled ? "Delivery tracking off" : "Delivery tracking on"); })}>
+                    Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
+                : <Badge>{e.tracking_enabled ? "tracking on" : "advisory only"}</Badge>)}
             </div>
           </div>
           <Stepper status={e.status} />
         </div>
-        <Tabs tabs={tabs} active={active} onChange={(k) => (window.location.hash = `/e/${id}/${k}`)} />
+        <Tabs tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
+        {stage[2].length > 1 && (
+          <nav className="subtabs" aria-label={`${stage[1]} sections`}>
+            {stage[2].map((k) => <a key={k} href={`#/e/${id}/${k}`} className={k === active ? "on" : ""} aria-current={k === active ? "page" : undefined}>{pages[k]}</a>)}
+          </nav>
+        )}
       </section>
       <div className="page-enter" key={active}>
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
         {active === "dashboard" && <Dashboard eng={e} />}
         {active === "risk" && <Risk eng={e} goReports={() => (window.location.hash = `/e/${id}/reports`)} />}
+        {active === "actions" && <Actions eng={e} />}
         {active === "delivery" && <Delivery eng={e} />}
         {active === "questionnaire" && <Invitations eng={e} />}
         {active === "review" && <Review eng={e} reloadEng={eng.reload} />}

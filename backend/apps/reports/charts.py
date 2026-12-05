@@ -11,7 +11,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 NAVY, BLUE, SKY, GREY = "#102038", "#305890", "#5b94cf", "#8a94a3"
 BAND_COLOURS = {"Critical": "#b3261e", "Vulnerable": "#d9822b", "Developing": "#e0b84a", "Established": "#6aa56e",
                 "Advanced": "#3a8a5c", "Transformational": "#1f6b4a"}
-plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
+LEVEL_COLOURS = {"Critical": "#b3261e", "High": "#d9822b", "Medium": "#e0b84a", "Low": "#5b9b6a", "Not assessed": "#b8c0cc"}
+plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.spines.top": False, "axes.spines.right": False,
+                     "axes.edgecolor": "#aab4c3", "axes.labelcolor": "#374151", "text.color": "#1f2937",
+                     "xtick.color": "#374151", "ytick.color": "#374151", "axes.titlecolor": NAVY})
 
 
 def _png(fig):
@@ -91,7 +94,7 @@ def risk_heatmap(rows, dims):
     printed in every cell, so the chart never relies on colour alone; a grey '?' means not assessed."""
     if not rows:
         return _empty()
-    fig, ax = plt.subplots(figsize=(7.2, 0.5 * len(rows) + 1.5))
+    fig, ax = plt.subplots(figsize=(7.2, 0.35 * len(rows) + 1.2))
     for r, (label, cells) in enumerate(rows):
         for c, (level, risk, crit) in enumerate(cells):
             fill, ink = RISK_COLOURS.get(level, RISK_COLOURS["N/A"])
@@ -211,4 +214,65 @@ def gantt(actions):
     ax.set_yticklabels([a[0][:44] for a in actions[::-1]], fontsize=7)
     ax.set_xticks([0, 30, 60, 90, 180])
     ax.set_xticklabels(["Start", "30 d", "60 d", "90 d", "Longer term"])
+    return _png(fig)
+
+
+def donut(parts, centre_label=""):
+    """parts: (label, value, colour). Shares of a whole, with the count and percentage in the legend."""
+    parts = [(lab, v, col) for lab, v, col in parts if v]
+    if not parts:
+        return _empty("No data available")
+    total = sum(v for _, v, _ in parts)
+    fig, ax = plt.subplots(figsize=(6.4, 1.8))
+    ax.pie([v for _, v, _ in parts], colors=[col for _, _, col in parts], startangle=90, counterclock=False,
+           wedgeprops={"width": 0.36, "edgecolor": "white", "linewidth": 1.6})
+    ax.text(0, 0.07, str(total), ha="center", va="center", fontsize=17, fontweight="bold", color=NAVY)
+    ax.text(0, -0.2, centre_label, ha="center", va="center", fontsize=8, color=GREY)
+    ax.legend([plt.Rectangle((0, 0), 1, 1, color=col) for _, _, col in parts],
+              [f"{lab}: {v} ({v / total * 100:.0f}%)" for lab, v, _ in parts], loc="center left",
+              bbox_to_anchor=(1.02, 0.5), frameon=False, fontsize=9, handlelength=1.1, labelspacing=0.9)
+    return _png(fig)
+
+
+def risk_stack(rows):
+    """rows: (business area, {level: count}). One bar per area, split by risk level, counts printed in each segment."""
+    if not rows:
+        return _empty()
+    order = ["Critical", "High", "Medium", "Low", "Not assessed"]
+    fig, ax = plt.subplots(figsize=(6.6, 0.27 * len(rows) + 0.9))
+    for y, (name, counts) in enumerate(rows[::-1]):
+        left = 0
+        for lv in order:
+            v = counts.get(lv, 0)
+            if v:
+                ax.barh(y, v, left=left, color=LEVEL_COLOURS[lv], edgecolor="white", linewidth=1)
+                if v >= 1:
+                    ax.text(left + v / 2, y, str(v), ha="center", va="center", fontsize=8,
+                            color="white" if lv in ("Critical", "High", "Low") else NAVY, fontweight="bold")
+            left += v
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0] for r in rows[::-1]], fontsize=8)
+    ax.set_xlabel("Indicators")
+    ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
+    ax.legend([plt.Rectangle((0, 0), 1, 1, color=LEVEL_COLOURS[lv]) for lv in order], order, ncol=5, frameon=False,
+              loc="upper center", bbox_to_anchor=(0.45, 1.0 + 0.5 / (0.27 * len(rows) + 0.9)), fontsize=8, handlelength=1)
+    return _png(fig)
+
+
+def score_distribution(items):
+    """items: (label, count). Counts of indicators at each maturity score."""
+    if not any(v for _, v in items):
+        return _empty("No scored indicators")
+    shades = ["#b3261e", "#d9822b", "#e0b84a", "#9bc59d", "#5b9b6a", "#2f7a52", "#b8c0cc"]
+    fig, ax = plt.subplots(figsize=(6.4, 2.5))
+    labels = [lab for lab, _ in items]
+    vals = [v for _, v in items]
+    ax.bar(labels, vals, color=shades[:len(items)], width=0.65)
+    top = max(vals) or 1
+    for x, v in enumerate(vals):
+        ax.text(x, v + top * 0.02, str(v), ha="center", fontsize=9, fontweight="bold")
+    ax.set_ylim(0, top * 1.18)
+    ax.set_ylabel("Indicators")
+    ax.set_xlabel("Maturity score")
+    ax.yaxis.set_major_locator(plt.MaxNLocator(integer=True))
     return _png(fig)

@@ -1,8 +1,27 @@
 import { FormEvent, useState } from "react";
 
 import { api, useLoad, useLookups } from "../api";
-import { Alert, Badge, Field, Table, useAction } from "../ui";
+import { Icon } from "../icons";
+import { Alert, Badge, Field, useAction } from "../ui";
 import { QuestionnaireForm, type QuestionnaireIO } from "./Participant";
+
+const STATUS_LABEL: Record<string, string> = { invited: "Invited", opened: "Opened", in_progress: "In progress", submitted: "Submitted", expired: "Link expired", revoked: "Revoked" };
+const STATUS_TONE: Record<string, any> = { submitted: "green", in_progress: "blue", opened: "blue", expired: "amber", revoked: "grey", invited: "grey" };
+const PART_NAME: Record<string, string> = { A: "About you", B: "How the business runs", C: "Monthly figures", D: "Part D", E: "Part E", F: "Part F" };
+
+export function Coverage({ eng }: { eng: any }) {
+  const resp = useLoad<any[]>(`engagements/${eng.id}/responses/`);
+  const rows = (resp.data ?? []).filter((r) => !r.not_applicable);
+  if (!resp.data) return null;
+  const heard = rows.filter((r) => r.participant_answer).length;
+  const pct = rows.length ? Math.round((heard / rows.length) * 100) : 0;
+  return (
+    <div className="coverage">
+      <strong>{heard} of {rows.length} indicators</strong> have a participant view
+      <div className="pgbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Indicators with a participant view"><span style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+}
 
 export default function Invitations({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/invitations/`);
@@ -45,14 +64,41 @@ export default function Invitations({ eng }: { eng: any }) {
         </form>
         <span className="muted">{act.note}</span>
         <Alert>{act.error || list.error}</Alert>
-        <Table head={["Participant", "Sent to", "Parts", "Status", ""]} rows={(list.data ?? []).map((i) => [
-          i.reference, `${i.channel}: ${i.destination}`, i.route.replace("_", " "),
-          <span><Badge tone={i.status === "submitted" ? "green" : "grey"}>{i.status.replace("_", " ")}</Badge> {i.help_requested && <Badge tone="amber">help requested</Badge>}</span>,
-          <span>
-            <button className="link" onClick={() => setAssist(assist === i.id ? null : i.id)}>{assist === i.id ? "Close" : "Complete with participant"}</button>{" "}
-            <button className="link" onClick={() => api(`engagements/${eng.id}/invitations/${i.id}/revoke/`, { method: "POST" }).then(list.reload)}>Revoke</button>
-          </span>,
-        ])} />
+      </section>
+      <section className="card">
+        <h2>Who has answered</h2>
+        <Coverage eng={eng} />
+        {(list.data ?? []).length === 0 && <p className="muted">No one has been invited yet. Send the first invitation above.</p>}
+        <div className="invites">
+          {(list.data ?? []).map((i) => (
+            <div key={i.id} className={`invite ${i.status}`}>
+              <div className="row">
+                <strong>{i.name || i.reference}</strong> <small className="code">{i.name ? i.reference : ""}</small>
+                <Badge tone={STATUS_TONE[i.status] ?? "grey"}>{STATUS_LABEL[i.status] ?? i.status}</Badge>
+                {i.help_requested && <Badge tone="amber">help requested</Badge>}
+                <small className="muted">{lk.list("beneficiary_role").find((r) => r.code === i.role)?.label ?? i.role} · {i.channel}: {i.destination}</small>
+              </div>
+              <div className="pgbar" role="progressbar" aria-valuemin={0} aria-valuemax={i.total} aria-valuenow={i.answered} aria-label={`${i.answered} of ${i.total} answered`}>
+                <span style={{ width: `${i.total ? Math.round((i.answered / i.total) * 100) : 0}%` }} />
+              </div>
+              <div className="parts">
+                {i.parts.map((p: any) => <span key={p.part} className={p.answered === p.total ? "done" : p.answered ? "some" : ""}>{PART_NAME[p.part] ?? p.part}: {p.answered}/{p.total}</span>)}
+              </div>
+              <small className="muted">
+                Sent {new Date(i.created_at).toLocaleDateString()}
+                {i.opened_at ? ` · opened ${new Date(i.opened_at).toLocaleDateString()}` : i.status === "submitted" ? "" : " · not opened yet"}
+                {i.submitted_at ? ` · submitted ${new Date(i.submitted_at).toLocaleDateString()}` : i.status === "expired" ? " · link expired" : ` · link valid until ${new Date(i.expires).toLocaleDateString()}`}
+              </small>
+              <div className="form-actions">
+                {i.can_resend && <button className="secondary" disabled={act.busy} onClick={() => act.run(() => api(`engagements/${eng.id}/invitations/${i.id}/resend/`, { method: "POST" }).then(list.reload), "Reminder sent with a new link and code")}>{i.status === "expired" ? "Send a new link" : i.status === "invited" ? "Send reminder" : "Resend link and code"}</button>}
+                {i.status !== "revoked" && <button className="link" onClick={() => setAssist(assist === i.id ? null : i.id)}>{assist === i.id ? "Close" : "Complete with participant"}</button>}
+                {i.status !== "revoked" && i.status !== "submitted" && <button className="link" onClick={() => api(`engagements/${eng.id}/invitations/${i.id}/revoke/`, { method: "POST" }).then(list.reload)}>Revoke</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="basis"><Icon name="info" size={18} /><div><strong>What happens to these answers</strong><br />
+          <span className="muted">When a participant submits, each answer appears under the matching indicator in the Assessment tab as "What participants said". It counts as interview evidence (Grade C, provisional). It never sets a score: you read it, add documents or observations, and score the indicator. Resending a link replaces the old link and code.</span></div></div>
       </section>
       {assist !== null && (
         <section className="card">

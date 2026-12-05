@@ -54,6 +54,17 @@ class Doc:
     def note(self, t): self.blocks.append({"t": "note", "text": t})
     def brk(self): self.blocks.append({"t": "break"})
 
+    def kpis(self, items):
+        """Summary cards: label, value and a short sub-line; tone is good / warn / bad / neutral."""
+        self.blocks.append({"t": "kpis", "cards": [{"label": str(i["label"]), "value": str(i["value"]), "sub": i.get("sub", ""),
+                                                    "tone": i.get("tone", "neutral")} for i in items]})
+
+    def callout(self, text, tone="info", title=""):
+        self.blocks.append({"t": "callout", "text": str(text), "tone": tone, "title": title})
+
+    def progress(self, label, frac, text, tone="info", mark=None):
+        self.blocks.append({"t": "progress", "label": label, "frac": float(frac), "text": text, "tone": tone, "mark": mark})
+
     def exhibit(self, so_what, implication):
         self.n += 1
         self.blocks.append({"t": "exhibit", "text": f"Exhibit {self.n}  {so_what}", "sub": implication})
@@ -139,6 +150,59 @@ def heat_rows(heat, data):
     return out
 
 
+# ------------------------------------------------------------------ shared visual blocks (all from the snapshot)
+def glance(doc, data):
+    """KPI cards and progress bars for the headline measures. Every value is the snapshot's own; the only
+    judgement is the stated 80% coverage rule and 'any open critical gap'."""
+    c = data["calc"]
+    gaps = c.get("open_critical_gaps", [])
+    cov = float(c["coverage"]) if c.get("coverage") not in (None, "") else None
+    cards = [{"label": "EHI", "value": "n/a" if c.get("ehi") is None else f(c["ehi"]), "sub": headline(data)},
+             {"label": "Coverage", "value": "n/a" if cov is None else f"{f(cov * 100)}%", "sub": "of weighted indicators scored",
+              "tone": "neutral" if cov is None else ("good" if cov >= 0.8 else "warn")},
+             {"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")},
+             {"label": "Open critical gaps", "value": len(gaps), "sub": "must be contained first" if gaps else "none open",
+              "tone": "bad" if gaps else "good"}]
+    doc.kpis(cards)
+    if cov is not None:
+        doc.progress("Assessment coverage", cov, f"{f(cov * 100)}% (80% needed)", "good" if cov >= 0.8 else "warn", mark=0.8)
+    if c.get("ehi") is not None:
+        doc.progress("Enterprise Health Index", float(c["ehi"]) / 100, f"{f(c['ehi'])} of 100", "info")
+    if c.get("fri") is not None:
+        doc.progress("Funding Readiness Index", float(c["fri"]) / 100, f"{f(c['fri'])} of 100", "info")
+
+
+def gates_chart(doc, data):
+    from collections import Counter
+
+    n = Counter(g["status"] for g in data.get("gates", []))
+    if not n:
+        return
+    doc.exhibit(f"{n.get('pass', 0)} of {sum(n.values())} eligibility gates pass",
+                "Share of gates by status; the table below gives each gate's condition and due date.")
+    doc.figure(charts.donut([("Pass", n.get("pass", 0), "#3a8a5c"), ("Conditional", n.get("conditional", 0), "#e0b84a"),
+                             ("Fail", n.get("fail", 0), "#b3261e"), ("Pending", n.get("pending", 0), "#b8c0cc")], "gates"))
+
+
+def distribution_charts(doc, data):
+    from collections import Counter
+
+    inds = [i for i in data["indicators"] if not i["na"]]
+    if not inds:
+        return
+    scored = [i for i in inds if i["score"] is not None]
+    doc.h2("The assessment at a glance")
+    sc = Counter(i["score"] for i in scored)
+    doc.exhibit(f"{len(scored)} of {len(inds)} indicators are scored",
+                "Number of indicators at each maturity score (0 = no practice, 5 = best practice); unscored indicators are counted separately.")
+    doc.figure(charts.score_distribution([(str(n), sc.get(n, 0)) for n in range(6)] + [("Not scored", len(inds) - len(scored))]))
+    gr = Counter(i["grade"] or "Not graded" for i in scored)
+    doc.exhibit("How well the scores are evidenced",
+                "Evidence grade of each scored indicator: A and B are firm; C is interview-only and provisional; D cannot support a score.")
+    doc.figure(charts.donut([("Grade A", gr.get("A", 0), "#1f6b4a"), ("Grade B", gr.get("B", 0), "#6aa56e"), ("Grade C", gr.get("C", 0), "#e0b84a"),
+                             ("Grade D", gr.get("D", 0), "#b3261e"), ("Not graded", gr.get("Not graded", 0), "#b8c0cc")], "scored"))
+
+
 # ------------------------------------------------------------------ reports
 def owner_brief(data, draft):
     doc = Doc("Your Business Feedback", data["engagement"]["client"], data, draft)
@@ -146,7 +210,7 @@ def owner_brief(data, draft):
     doc.h1(conclusion(data) if c.get("status") == "ok" else "Your results")
     cls = c.get("arithmetic_class") if c.get("status") == "ok" else None
     if cls and not c.get("suppressed"):
-        doc.p(f"Overall, your business is {PLAIN[c.get('headline') or cls]}.")
+        doc.callout(f"Overall, your business is {PLAIN[c.get('headline') or cls]}.", "info", "In short")
     doc.h2("What is working")
     doc.bullets([f"{dname(code, data)}: this is one of your stronger areas." for code, _, _ in strongest(data)] or
                 ["We will list strengths once more of the assessment is complete."])
@@ -172,7 +236,9 @@ def owner_brief(data, draft):
 def funder_brief(data, draft):
     doc = Doc("Funder / Executive Brief", data["engagement"]["client"], data, draft)
     c = data["calc"]
-    doc.h1(conclusion(data))
+    doc.callout(conclusion(data), "bad" if c.get("open_critical_gaps") else "info", "Conclusion")
+    glance(doc, data)
+    doc.h1("Results")
     doc.table(["Measure", "Result"], [
         ["EHI and classification", f"{headline(data)}" + (f" (EHI {f(c.get('ehi'))})" if c.get("ehi") and not c.get("capped") else "")],
         ["Coverage", f"{f(float(c['coverage']) * 100) if c.get('coverage') else 'n/a'}%"],
@@ -181,6 +247,7 @@ def funder_brief(data, draft):
         ["Rating status", (c.get("rating_status") or "suppressed").replace("_", " ")],
         ["Methodology", f"{data['methodology']['code']} ({data['methodology']['status']})"]])
     doc.h2("Eligibility gates")
+    gates_chart(doc, data)
     doc.table(["Gate", "Status", "Condition / due"], [[g["code"] + " " + g["name"], g["status"].title(),
                                                     (g["condition"] + (f" (by {g['due']})" if g["due"] else "")).strip()] for g in data["gates"]])
     doc.h2("Key risks")
@@ -199,13 +266,15 @@ def full_report(data, draft):
     doc = Doc("Full Diagnostic Report", data["engagement"]["client"], data, draft)
     c, e = data["calc"], data["engagement"]
     doc.h1("Executive summary")
-    doc.p(conclusion(data))
+    doc.callout(conclusion(data), "bad" if c.get("open_critical_gaps") else "info", "Conclusion")
+    glance(doc, data)
     doc.table(["Measure", "Result"], [["Classification", headline(data)], ["EHI", f(c.get("ehi"))],
                                       ["Coverage", f"{f(float(c['coverage']) * 100)}%" if c.get("coverage") else "n/a"],
                                       ["FRI / status", f"{f(c.get('fri'))} / {c.get('fri_status')}"],
                                       ["Operational readiness", data.get("readiness", "n/a")]])
     doc.h2("Decisions required")
     doc.bullets([f"Approve containment for {g}" for g in c.get("open_critical_gaps", [])] or ["No urgent decisions."])
+    distribution_charts(doc, data)
     doc.h1("Enterprise context and method")
     doc.table(["Item", "Detail"], [["Client", e["client"]], ["Reference", e["reference"]], ["Tier", e["tier"]],
                                    ["Segments", ", ".join(e["segments"]) or "n/a"], ["Size class", e["size_class"] or "n/a"],
@@ -255,7 +324,7 @@ def full_report(data, draft):
             doc.p(f"Management's view ({mr['stance']}): {mr['text']}" + (f" Committed action: {mr['action']} (owner {mr['owner']}, due {mr['due']})." if mr["action"] else ""))
     doc.h1("Recommendations")
     ivs = ordered_interventions(data)
-    doc.table(["Priority", "Action", "Rationale", "Owner", "Timing", "Stage", "Success criteria"],
+    doc.table(["Priority", "Recommended action", "Rationale", "Suggested owner", "Suggested timing", "Stage", "How you will know it worked"],
               [[i["priority"] or "P1", i["action"], i["rationale"], i["owner"], i["due"], i["stage"], i["kpi"]] for i in ivs])
     doc.exhibit("Priorities cluster in the highest-risk items", "P1 items are containment actions and run first.")
     from collections import Counter
@@ -282,10 +351,21 @@ LEVEL_ORDER = ["Critical", "High", "Medium", "Low"]
 
 
 def _action_text(a):
-    tag = {"intervention": "", "suggested": "Suggested (awaiting approval): ", "system": ""}.get(a["source"], "")
+    tag = {"intervention": "", "suggested": "Draft suggestion, not yet approved: ", "system": ""}.get(a["source"], "")
     if a["source"] == "intervention" and a["status"] == "proposed":
-        tag = "Proposed (awaiting approval): "
+        tag = "Draft recommendation, not yet approved: "
     return tag + a["text"]
+
+
+NO_ACTION = "Recommendation to be confirmed with your consultant"
+
+
+def _actions(row, draft):
+    """A final report carries only actions a consultant approved (plus evidence jobs); a draft also shows suggestions,
+    each labelled as such. Anything else would hand a client unreviewed advice."""
+    acts = row["actions"] if draft else [a for a in row["actions"] if a["source"] == "system" or
+                                         (a["source"] == "intervention" and a["status"] == "approved")]
+    return acts or [{"text": NO_ACTION, "owner": "", "due": "", "status": "", "source": "system", "kpi": ""}]
 
 
 def risk_report(data, draft):
@@ -302,14 +382,20 @@ def risk_report(data, draft):
     dim_codes = list(rk["dimension_names"])
 
     doc.h1("Executive summary")
-    doc.p(rk["headline"])
+    doc.callout(rk["headline"], "bad" if t["Critical"] else "warn" if t["High"] else "good", "Overall")
+    tone = {"Critical": "bad", "High": "warn", "Medium": "warn", "Low": "good", "Not assessed": "neutral"}
+    doc.kpis([{"label": lv, "value": t[lv], "sub": rk["timeframe"][lv], "tone": tone[lv]} for lv in LEVEL_ORDER + ["Not assessed"]])
     doc.table(["Risk level", "Indicators", "What it means", "Act within"],
               [[lv, t[lv], rk["meaning"][lv], rk["timeframe"][lv]] for lv in LEVEL_ORDER] +
               [["Not assessed", t["Not assessed"], rk["meaning"]["Not assessed"], rk["timeframe"]["Not assessed"]]])
+    rated = sum(t[lv] for lv in LEVEL_ORDER)
+    doc.exhibit(f"{t['Critical'] + t['High']} of {rated} rated indicators are critical or high risk",
+                "Share of indicators at each risk level; indicators not yet assessed are shown separately and are not counted as low.")
+    doc.figure(charts.donut([(lv, t[lv], charts.LEVEL_COLOURS[lv]) for lv in LEVEL_ORDER + ["Not assessed"]], "indicators"))
     crit = [r for r in rows if r["level"] == "Critical"]
     if crit:
         doc.h2("Decisions needed now")
-        doc.bullets([f"{r['domain_name']} - {r['title']}: {(r['actions'] or [{'text': 'agree a containment action'}])[0]['text']}" for r in crit[:6]])
+        doc.bullets([f"{r['domain_name']} - {r['title']}: {_action_text(_actions(r, draft)[0])}" for r in crit[:6]])
 
     doc.h1("Where the risk sits")
     worst = sorted(summ["domains"].items(), key=lambda kv: (-(len(LEVEL_ORDER) - LEVEL_ORDER.index(kv[1]["level"])) if kv[1]["level"] in LEVEL_ORDER else 0,
@@ -322,6 +408,9 @@ def risk_report(data, draft):
     doc.figure(charts.risk_heatmap(
         [(summ["domains"][d]["name"], [((heat[d].get(c) or {}).get("level", "N/A"), (heat[d].get(c) or {}).get("risk"), bool((heat[d].get(c) or {}).get("critical")))
                                        for c in dim_codes]) for d in sorted(heat)], dims))
+    doc.exhibit("How the risks are spread across business areas",
+                "Number of indicators at each risk level, by business area; the longest red and orange bars mark where to start.")
+    doc.figure(charts.risk_stack([(b["name"], b["counts"]) for _, b in sorted(summ["domains"].items())]))
     doc.table(["Business area", "Overall", "Critical", "High", "Medium", "Low", "Not assessed", "Average risk"],
               [[b["name"], b["level"], b["counts"]["Critical"], b["counts"]["High"], b["counts"]["Medium"], b["counts"]["Low"],
                 b["counts"]["Not assessed"], "n/a" if b["average_risk"] is None else b["average_risk"]]
@@ -337,8 +426,9 @@ def risk_report(data, draft):
                for n, r in enumerate(top, 1)] or [["", "No rated risks", "", "", ""]])
 
     doc.h1("Corrective action plan")
-    doc.p("Actions are grouped by how soon they must start. Approved actions carry an owner and date; suggestions come from the "
-          "knowledge base and need consultant approval before they are committed.")
+    doc.p("These are recommendations from SCM for your business to carry out. They are grouped by how soon they should start; "
+          "the owner and timeframe are suggestions for you to confirm." +
+          (" This is a draft: suggestions from our knowledge base are shown and labelled until a consultant approves them." if draft else ""))
     for lv in ["Critical", "High", "Medium"]:
         grp = [r for r in rows if r["level"] == lv]
         if not grp:
@@ -346,11 +436,11 @@ def risk_report(data, draft):
         doc.h2(f"{lv} risks: {rk['timeframe'][lv]}")
         trs = []
         for r in sorted(grp, key=lambda r: (-r["risk"], r["code"])):
-            acts = r["actions"] or [{"text": "No action recorded yet", "owner": "", "due": "", "status": "", "source": "system", "kpi": ""}]
-            for n, a in enumerate(acts):
+            for n, a in enumerate(_actions(r, draft)):
                 trs.append([f"{r['domain_name']}: {r['title']}" if n == 0 else "", r["today"] if n == 0 else "", _action_text(a),
-                            a["owner"] or "To be assigned", a["due"] or r["timeframe"], a["kpi"]])
-        doc.table(["Practice", "Problem today", "Corrective action", "Owner", "By when", "How we will know it worked"], trs)
+                            a["owner"] or "Client to confirm", a["due"] or r["timeframe"], a["kpi"]])
+        doc.table(["Practice", "Problem today", "Recommended corrective action", "Suggested owner", "Suggested timeframe",
+                   "How you will know it worked"], trs)
     low = [r for r in rows if r["level"] == "Low" and (r["gap"] or 0) > 0]
     if low:
         doc.h2("Low risks that still fall short of the required level")
@@ -358,7 +448,8 @@ def risk_report(data, draft):
 
     unk = [r for r in rows if r["level"] == "Not assessed"]
     weak = [r for r in rows if r["confidence"] == "low"]
-    if unk or weak:
+    old = [r for r in rows if r.get("stale_evidence")]
+    if unk or weak or old:
         doc.h1("Evidence gaps")
         if unk:
             doc.h2("Not yet assessed (risk unknown)")
@@ -366,6 +457,9 @@ def risk_report(data, draft):
         if weak:
             doc.h2("Rated on weak evidence (Grade C)")
             doc.bullets([f"{r['domain_name']}: {r['title']} ({r['level']})" for r in weak])
+        if old:
+            doc.h2("Rated on evidence more than a year old")
+            doc.bullets([f"{r['domain_name']}: {r['title']} ({r['level']}); please send current records" for r in old])
 
     doc.h1("How the risk rating works")
     doc.bullets([rk["method"][k] for k in ("likelihood", "impact", "risk", "area", "gap", "unknown")])

@@ -55,6 +55,8 @@ class Engagement(TenantModel):
     lead = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     funders = models.ManyToManyField(Organisation, blank=True, related_name="funded_engagements")
     owner_consents_annexures = models.BooleanField(default=False)
+    # Off for pure advisory work. On when SCM also follows delivery (plans, KPIs, baseline, re-assessments, imports).
+    tracking_enabled = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

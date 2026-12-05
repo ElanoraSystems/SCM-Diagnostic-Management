@@ -52,6 +52,7 @@ export default function Engagements() {
         <Stat label="Approved" value={count(["approved"])} icon="check" accent="#1b7a52" />
         <Stat label="Published" value={count(["published"])} icon="shield" accent="#102038" />
       </div>
+      <Attention all={all} />
       <section className="card">
         <div className="toolbar">
           <label className="search" aria-label="Search engagements">
@@ -86,6 +87,28 @@ export default function Engagements() {
   );
 }
 
+/** What this person should do next, by role. Hidden when there is nothing waiting. */
+function Attention({ all }: { all: any[] }) {
+  const who = can("assessor") ? { title: "To score", note: "Engagements open for scoring", names: ["draft", "returned"], tab: "workspace" }
+    : can("reviewer") ? { title: "Waiting for your review", note: "Submitted and in technical review", names: ["submitted", "technical_review"], tab: "review" }
+    : can("engagement_lead") ? { title: "Needs your decision", note: "Submitted, in review or approved, not yet published", names: ["submitted", "technical_review", "approved"], tab: "review" }
+    : can("client_viewer", "client_contributor") ? { title: "Your reports", note: "Published and ready to read", names: ["published"], tab: "dashboard" }
+    : null;
+  const mine = who ? all.filter((e) => who.names.includes(e.status)) : [];
+  if (!who || mine.length === 0) return null;
+  return (
+    <section className="card attention" aria-label={who.title}>
+      <h2>{who.title} <Badge tone="blue">{mine.length}</Badge></h2>
+      <p className="muted">{who.note}</p>
+      <ul>
+        {mine.slice(0, 5).map((e) => (
+          <li key={e.id}><a href={`#/e/${e.id}/${who.tab}`}><strong>{e.name}</strong> <span className="muted">{e.client.name} · {e.reference}</span></a></li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Every choice on this form comes from Settings: clients, sectors and segments. The tier is fixed by the method. */
 function NewEngagement({ onDone }: { onDone: () => void }) {
   const clients = useLoad<any[]>("clients/");
@@ -109,6 +132,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
     const f = new FormData(e.currentTarget);
     const body: any = Object.fromEntries([...f.entries()].filter(([, v]) => v !== ""));
     body.segments = segments;
+    body.tracking_enabled = body.tracking_enabled === "on";
     body.tier = Number(body.tier);
     body.client = Number(clientId);
     body.sector = sector;
@@ -156,6 +180,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
       <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>
       <Field label="Scope"><input name="scope" /></Field>
+      <label className="inline span2"><input type="checkbox" name="tracking_enabled" /> Also track delivery after the report (development plans, KPIs, baseline, re-assessments, imports). Leave off for advice-only work; you can change it later.</label>
       <Field label="Period start"><input name="period_start" type="date" /></Field>
       <Field label="Period end"><input name="period_end" type="date" /></Field>
       <div className="form-actions span2">

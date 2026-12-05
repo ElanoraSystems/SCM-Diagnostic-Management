@@ -85,3 +85,19 @@ def test_seed_moves_demo_data_that_an_earlier_run_put_under_another_organisation
     assert User.objects.get(username="lee").organisation == world.scm
     listed = api(admin).get("/api/engagements/").json()
     assert len(listed) >= 7
+
+
+@pytest.mark.parametrize("raw,mode", [("1", "on"), ("true", "on"), ("YES", "on"), (" force ", "force"), ("0", None), ("", None), ("maybe", None)])
+def test_demo_mode_values(monkeypatch, raw, mode):
+    from apps.core.management.commands.seed_demo import demo_mode
+    monkeypatch.setenv("SEED_DEMO_DATA", raw)
+    assert demo_mode() == mode
+
+
+def test_bootstrap_says_why_demo_data_is_off(world, monkeypatch, capsys):
+    monkeypatch.delenv("SEED_DEMO_DATA", raising=False)
+    call_command("bootstrap")
+    assert "Demo data: off (SEED_DEMO_DATA is not set)" in capsys.readouterr().out
+    monkeypatch.setenv("SEED_DEMO_DATA", "enabled")
+    call_command("bootstrap")
+    assert "not understood" in capsys.readouterr().out

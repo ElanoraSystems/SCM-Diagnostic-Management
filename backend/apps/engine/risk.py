@@ -34,6 +34,7 @@ MEANING = {
 DEFAULT_REQUIRED = 2        # minimum acceptable maturity when no target was set
 DEFAULT_REQUIRED_KEY = 3    # ... for critical and funding-readiness indicators
 OK_GRADES = {"A", "B"}
+EVIDENCE_MAX_AGE_DAYS = 365  # evidence older than this no longer counts as current support for a score
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class RiskInput:
     target: int | None = None
     na: bool = False
     red_flag: bool = False
+    stale: bool = False  # every piece of linked evidence is older than EVIDENCE_MAX_AGE_DAYS
 
 
 def impact_of(weight, critical=False, fri=False, red_flag=False):
@@ -77,7 +79,7 @@ def rate(i):
     req, req_source = required_level(i)
     out = {"code": i.code, "domain": i.domain, "dimension": i.dimension, "critical": i.critical,
            "required": req, "required_source": req_source, "score": i.score, "grade": i.grade or "",
-           "target": i.target}
+           "target": i.target, "stale_evidence": bool(i.stale and not i.na)}
     if i.na:
         return {**out, "level": "N/A", "likelihood": None, "impact": None, "risk": None, "gap": None,
                 "confidence": None, "override": None, "target_likelihood": None, "target_risk": None, "target_level": None}

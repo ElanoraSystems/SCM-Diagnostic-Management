@@ -147,3 +147,33 @@ def test_part_c_system_computes_totals_and_flags_problems():
 def test_a_client_user_cannot_invite(world, eng):
     r = api(world.contributor).post(f"/api/engagements/{eng['id']}/invitations/", {"destination": "a@b.c"}, format="json")
     assert r.status_code in (403, 404)
+
+
+def test_staff_see_progress_and_can_send_a_reminder_with_a_fresh_code(world, eng):
+    inv, token, code = invite(world, eng, "business")
+    row = api(world.assessor).get(f"/api/engagements/{eng['id']}/invitations/").json()[0]
+    assert row["status"] == "invited" and row["answered"] == 0 and row["total"] > 0
+    assert {p["part"] for p in row["parts"]} >= {"B", "C"}
+
+    c = login(token, code)
+    c.post("/api/p/consent/", {"agreed": True}, format="json")
+    qs = c.get("/api/p/questionnaire/").json()["questions"]
+    first = next(q for q in qs if q["part"] == "B" and not q.get("special"))
+    c.put("/api/p/answers/", {"answers": fill([first])}, format="json")
+    row = api(world.assessor).get(f"/api/engagements/{eng['id']}/invitations/").json()[0]
+    assert row["status"] == "in_progress" and row["answered"] == 1
+
+    mail.outbox.clear()
+    r = api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/resend/")
+    assert r.status_code == 200
+    new_token = re.search(r"#/p/([\w-]+)", mail.outbox[-1].body).group(1)
+    new_code = re.search(r"code is (\d{6})", mail.outbox[-1].body).group(1)
+    assert APIClient().post("/api/p/start/", {"token": token, "code": code}, format="json").status_code in (401, 403)
+    assert APIClient().post("/api/p/start/", {"token": new_token, "code": new_code}, format="json").status_code == 200
+
+
+def test_reminder_refused_for_revoked_and_for_clients(world, eng):
+    inv, _, _ = invite(world, eng, "individual")
+    assert api(world.viewer).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/resend/").status_code in (403, 404)
+    api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/revoke/")
+    assert api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/resend/").status_code == 400

@@ -19,8 +19,14 @@ class Command(BaseCommand):
 
     def maybe_seed_demo(self):
         """Optional demo portfolio for a demo deployment: only with SEED_DEMO_DATA=1, never blocks start-up."""
-        if os.environ.get("SEED_DEMO_DATA") not in ("1", "force"):
+        from .seed_demo import demo_mode
+
+        if demo_mode() is None:
+            raw = os.environ.get("SEED_DEMO_DATA")
+            self.stdout.write("Demo data: off (SEED_DEMO_DATA is not set)" if raw is None else
+                              f"Demo data: off (SEED_DEMO_DATA={raw!r} is not understood; use 1 or force)")
             return
+        self.stdout.write("Demo data: SEED_DEMO_DATA is on, seeding")
         from django.core.management import call_command
         from django.core.management.base import CommandError
 

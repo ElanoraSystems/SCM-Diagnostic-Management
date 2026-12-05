@@ -2,9 +2,26 @@ import { useCallback, useEffect, useState } from "react";
 
 export class ApiError extends Error {
   constructor(public status: number, public body: any) {
-    super(errText(body));
+    super(friendly(status, body));
   }
 }
+
+/** Plain wording for the person at the screen: no field names with underscores, no bare status codes. */
+function friendly(status: number, body: any): string {
+  const t = body ? errText(body) : "";
+  if (status >= 500) return "Something went wrong on our side. Try again; if it keeps happening, tell your SCM contact.";
+  if (!body || !t || t === "Something went wrong") {
+    if (status === 403) return "You do not have permission to do that.";
+    if (status === 404) return "We could not find that. It may have been removed.";
+    if (status === 429) return "Too many attempts. Wait a minute and try again.";
+  }
+  return t;
+}
+
+const humanKey = (k: string) => {
+  const s = k.replace(/_/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
 
 export function errText(b: any): string {
   if (!b) return "Something went wrong";
@@ -13,7 +30,9 @@ export function errText(b: any): string {
   if (b.detail && !b.blockers) return String(b.detail);
   if (b.blockers) return `${b.detail ?? "Blocked"}: ${b.blockers.map((x: any) => x.message ?? x).join("; ")}`;
   const first = Object.entries(b)[0];
-  return first ? `${first[0]}: ${errText(first[1])}` : "Something went wrong";
+  if (!first) return "Something went wrong";
+  if (["non_field_errors", "detail", "error"].includes(first[0])) return errText(first[1]);
+  return `${humanKey(first[0])}: ${errText(first[1])}`;
 }
 
 const csrf = () => document.cookie.match(/csrftoken=([^;]+)/)?.[1] ?? "";

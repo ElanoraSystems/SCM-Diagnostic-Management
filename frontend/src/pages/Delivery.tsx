@@ -5,13 +5,16 @@ import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, useAction 
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
+  const track = !!eng.tracking_enabled;  // advisory engagements stop at the recommendations; tracking is switched on per engagement
   const tabs: [string, string][] = staff
-    ? [["findings", "Findings and causes"], ["interventions", "Interventions"], ["data", "Material flow and KPIs"], ["plans", "VCAM plans"], ["people", "Beneficiaries"], ["integrations", "Imports and hand-off"]]
-    : [["findings", "Findings"], ["plans", "Plans"]];
+    ? [["findings", "Findings and causes"], ["interventions", "Interventions"],
+       ...(track ? [["data", "Material flow and KPIs"], ["plans", "VCAM plans"], ["people", "Beneficiaries"], ["integrations", "Imports and hand-off"]] as [string, string][] : [])]
+    : [["findings", "Findings"], ...(track ? [["plans", "Plans"]] as [string, string][] : [])];
   const [tab, setTab] = useState("findings");
   const editable = ["draft", "returned"].includes(eng.status);
   return (
     <>
+      {staff && !track && <Alert tone="info">Delivery tracking is off for this engagement: this is an advisory engagement, so development plans, KPIs, baselines, re-assessments, beneficiaries and imports are hidden.{can("engagement_lead") && " Switch it on in the engagement header if SCM will also follow delivery."}</Alert>}
       <Tabs tabs={tabs} active={tab} onChange={setTab} />
       {tab === "findings" && <Findings eng={eng} editable={editable} />}
       {tab === "interventions" && <Interventions eng={eng} editable={editable} />}

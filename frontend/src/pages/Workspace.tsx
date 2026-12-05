@@ -2,7 +2,10 @@ import { FormEvent, useMemo, useState } from "react";
 
 import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
+import { Coverage } from "./Invitations";
 import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, useAction } from "../ui";
+
+const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const [tab, setTab] = useState("scoring");
@@ -25,7 +28,14 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const byCode = useMemo(() => Object.fromEntries((resp.data ?? []).map((r) => [r.code, r])), [resp.data]);
   const dimOrder: string[] = (cat.data?.dimensions ?? []).map((d: any) => d.code);
   const dimName = Object.fromEntries((cat.data?.dimensions ?? []).map((d: any) => [d.code, d.name]));
-  const domName = Object.fromEntries((cat.data?.domains ?? []).map((d: any) => [d.code, d.name]));
+  const domName = Object.fromEntries((cat.data?.domains ?? []).map((d: any) => [d.code, d.participant_name || d.name]));
+  const [showCodes, setShowCodes] = useState(() => localStorage.getItem("scm.showCodes") === "1");
+  const toggleCodes = (v: boolean) => { setShowCodes(v); localStorage.setItem("scm.showCodes", v ? "1" : "0"); };
+  const dot = (code: string) => {
+    const r = byCode[code];
+    if (!r || r.score === null || r.score === undefined) return "none";
+    return r.score <= 1 ? "low" : r.score <= 3 ? "mid" : "high";
+  };
   const inds: any[] = (cat.data?.indicators ?? [])
     .filter((i: any) => eng.tier !== 1 || i.rapid_screen)
     .sort((a: any, b: any) => a.domain.localeCompare(b.domain) || dimOrder.indexOf(a.dimension) - dimOrder.indexOf(b.dimension));
@@ -49,26 +59,35 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
         </div>
       </div>
       {!editable && <Alert tone="info">This engagement is {eng.status.replace("_", " ")}; scores are read-only.</Alert>}
-      <div className="chips">
+      <details className="legend">
+        <summary>How to read the areas and dimensions</summary>
+        <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair:</p>
+        <ul>{(cat.data.dimensions ?? []).map((d: any) => <li key={d.code}><strong>{d.name}</strong>{showCodes && <small className="code"> {d.code}</small>}</li>)}</ul>
+      </details>
+      <Coverage eng={eng} />
+      <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
+      <div className="chips area-chips">
         {domains.map((d) => (
-          <button key={d} title={domName[d]} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)}>
-            {d} <small>{stats(d)}</small>
+          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${stats(d)} scored`}>
+            <span className="chip-name">{domName[d]}{showCodes && <small className="code"> {d}</small>}</span>
+            <span className="strip" aria-hidden="true">{inds.filter((i) => i.domain === d).map((i) => <i key={i.code} className={`dot-${dot(i.code)}`} title={`${dimName[i.dimension]}`} />)}</span>
+            <small>{stats(d)} scored</small>
           </button>
         ))}
       </div>
-      {cur && <h3 className="domain-title">{cur} · {domName[cur]}</h3>}
+      {cur && <h3 className="domain-title">{domName[cur]}{showCodes && <small className="code"> {cur}</small>}</h3>}
       <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
       {domains.length === 0 && <EmptyState icon="clipboard" title="No indicators to score" text="Switch indicators on under Settings > Indicators." />}
       {inds.filter((i) => i.domain === cur).map((i) => {
         const r = byCode[i.code];
         if (!r || (onlyMissing && r.evidence.length)) return null;
-        return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
+        return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
       })}
     </section>
   );
 }
 
-function IndicatorRow({ eng, ind, resp, dimName, editable, onSaved }: any) {
+function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }: any) {
   const [score, setScore] = useState<number | null>(resp.score);
   const [grade, setGrade] = useState<string>(resp.grade);
   const [rationale, setRationale] = useState<string>(resp.rationale);
@@ -91,7 +110,7 @@ function IndicatorRow({ eng, ind, resp, dimName, editable, onSaved }: any) {
   return (
     <div className={`ind ${ind.critical ? "critical" : ""}`}>
       <div className="row">
-        <strong>{ind.code}</strong> <span className="ind-title">{ind.title}</span>
+        <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
         <Badge tone="grey">{dimName}</Badge>
         {ind.fri_member && <Badge>FRI</Badge>}
@@ -100,7 +119,16 @@ function IndicatorRow({ eng, ind, resp, dimName, editable, onSaved }: any) {
       {ind.question && <p className="guidance"><strong>Assess:</strong> {ind.question}</p>}
       {ind.evidence_checklist?.length > 0 && <p className="muted"><strong>Look for:</strong> {ind.evidence_checklist.join(" · ")}</p>}
       {resp.participant_answer && (
-        <p className="selfreport">Participant said: <strong>{String(resp.participant_answer.answer)}</strong> ({resp.participant_answer.mode}). Self-reported, not a score.{ind.participant_question && <> Asked: “{ind.participant_question}”</>}</p>
+        <div className="said">
+          <div className="row"><strong>What participants said</strong> <Badge tone="amber">Grade C: interview only</Badge></div>
+          <blockquote>“{ANSWER_WORD[String(resp.participant_answer.answer)] ?? String(resp.participant_answer.answer)}”{ind.participant_question && <> <span className="muted">in answer to: {ind.participant_question}</span></>}</blockquote>
+          <small className="muted">
+            {resp.participant_answer.who ? `${resp.participant_answer.who}${resp.participant_answer.role ? `, ${String(resp.participant_answer.role).replace("_", " ")}` : ""} · ` : ""}
+            {resp.participant_answer.at ? `${new Date(resp.participant_answer.at).toLocaleDateString()} · ` : ""}
+            {resp.participant_answer.mode === "assisted" ? "completed with an officer" : "self-completed"} · self-reported, not a score
+          </small>
+          {!["A", "B"].includes(resp.grade) && <small className="nudge">To reach Grade B, add one reliable document or observation under Evidence and link it to this indicator.</small>}
+        </div>
       )}
       <div className="scores" role="radiogroup" aria-label={`Score for ${ind.code}`}>
         {[0, 1, 2, 3, 4, 5].map((s) => (
@@ -189,6 +217,7 @@ function Evidence({ eng }: { eng: any }) {
       )}
       <Alert>{list.error}</Alert>
       <Table
+        empty="No evidence on file yet. Add a document, photo or note above, then link it to the indicators it supports."
         head={["#", "Title", "Type", "Grade", "Linked to", "Verified", ""]}
         rows={(list.data ?? []).map((e) => [
           e.id, e.title, lk.list("evidence_kind").find((k) => k.code === e.kind)?.label ?? e.kind, e.grade, e.responses.join(", ") || "—",
