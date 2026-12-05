@@ -51,7 +51,13 @@ class Command(BaseCommand):
             self.check_production_allowed(password)
         if not MethodologyVersion.objects.exists():
             load_methodology()
-        scm, _ = Organisation.objects.get_or_create(name="SCM Management Consulting", kind="consultancy")
+        # Staff only see their own organisation's engagements, so demo data must live in the organisation that already
+        # exists (the one bootstrap created for your administrator), not in a second one with the same purpose.
+        scm = Organisation.objects.filter(kind="consultancy").order_by("pk").first() or Organisation.objects.create(
+            name="SCM Management Consulting", kind="consultancy")
+        from apps.core.demo_data import adopt_demo_data
+
+        adopt_demo_data(scm, self.stdout.write)
         client, _ = Organisation.objects.get_or_create(name="Demo Recyclers (Pty) Ltd", kind="client", parent=scm)
         users = {}
         for name, role in USERS:

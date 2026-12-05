@@ -51,3 +51,37 @@ def test_force_seeds_a_disposable_database_that_has_other_engagements(world, eng
     monkeypatch.setenv("DEMO_PASSWORD", STRONG)
     call_command("seed_demo")
     assert Engagement.objects.count() > 2 and Engagement.objects.filter(name="Acme assessment").exists()
+
+
+def test_seed_reuses_the_existing_consultancy_and_admin_sees_the_demo_data(world, monkeypatch):
+    from tests.conftest import api
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    admin = User.objects.create_user("owner_admin", password="pw-12345-xyz", role="methodology_admin", organisation=world.scm)
+    call_command("seed_demo")
+    assert Organisation.objects.filter(kind="consultancy").count() == 1
+    assert User.objects.get(username="lee").organisation == world.scm
+    listed = api(admin).get("/api/engagements/").json()
+    assert len(listed) >= 7
+
+
+def test_seed_moves_demo_data_that_an_earlier_run_put_under_another_organisation(world, monkeypatch):
+    from apps.assessments.models import Evidence
+    from tests.conftest import api
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    call_command("seed_demo")
+    # Simulate the old behaviour: everything demo sits in a second consultancy the administrator cannot see.
+    stray = Organisation.objects.create(name="Stray consultancy", kind="consultancy")
+    Engagement.objects.update(tenant=stray)
+    Evidence.objects.update(tenant=stray)
+    Organisation.objects.filter(kind="client", parent=world.scm).update(parent=stray)
+    User.objects.filter(username__in=["lee", "ann"]).update(organisation=stray)
+    admin = User.objects.create_user("owner_admin", password="pw-12345-xyz", role="methodology_admin", organisation=world.scm)
+    assert api(admin).get("/api/engagements/").json() == []  # invisible before the move
+    call_command("seed_demo")
+    assert Engagement.objects.exclude(tenant=world.scm).count() == 0
+    assert Evidence.objects.exclude(tenant=world.scm).count() == 0
+    assert User.objects.get(username="lee").organisation == world.scm
+    listed = api(admin).get("/api/engagements/").json()
+    assert len(listed) >= 7

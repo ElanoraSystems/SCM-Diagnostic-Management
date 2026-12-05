@@ -310,3 +310,27 @@ def seed_portfolio(users, scm, log=print):
     log("Questionnaire submissions:")
     seed_questionnaires(users, log)
     return made
+
+
+DEMO_USERS = ["lee", "ann", "rev", "admin_m", "client_view", "client_edit", "funder_view"]
+
+
+def adopt_demo_data(scm, log=print):
+    """Earlier runs may have put demo data under a different consultancy organisation, where your administrator cannot
+    see it. Move it (engagements, evidence, participants, client companies, demo users) into `scm`. Idempotent."""
+    from apps.assessments.models import Evidence
+    from apps.delivery.models import Beneficiary
+
+    engs = Engagement.objects.filter(name__in=DEMO_NAMES).exclude(tenant=scm)
+    n = engs.count()
+    if not n:
+        return 0
+    ids = list(engs.values_list("pk", flat=True))
+    Evidence.objects.filter(engagement_id__in=ids).update(tenant=scm)
+    Beneficiary.objects.filter(engagement_id__in=ids).update(tenant=scm)
+    engs.update(tenant=scm)
+    clients = Organisation.objects.filter(pk__in=Engagement.objects.filter(pk__in=ids).values("client_id"))
+    clients.update(parent=scm)
+    User.objects.filter(username__in=DEMO_USERS, organisation__kind="consultancy").exclude(organisation=scm).update(organisation=scm)
+    log(f"Moved {n} existing demo engagement(s) into {scm.name}")
+    return n
