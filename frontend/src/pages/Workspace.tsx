@@ -1,14 +1,14 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
 
 import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, useAction } from "../ui";
+import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
-  const [tab, setTab] = useState("scoring");
+  const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
   return (
     <>
       <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"]]} active={tab} onChange={setTab} /></div>
@@ -22,7 +22,7 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
 function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const cat = useLoad<any>(`methodology/current/?engagement=${eng.id}`);
   const resp = useLoad<any[]>(`engagements/${eng.id}/responses/`);
-  const [domain, setDomain] = useState("");
+  const [domain, setDomain] = useState(() => (peekFocus("ind:") ?? "").split("-")[0]);
   const [onlyMissing, setOnlyMissing] = useState(false);
   const editable = ["draft", "returned"].includes(eng.status) && can("assessor", "engagement_lead");
   const byCode = useMemo(() => Object.fromEntries((resp.data ?? []).map((r) => [r.code, r])), [resp.data]);
@@ -97,6 +97,8 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
   const [flag, setFlag] = useState<boolean>(resp.red_flag);
   const [ladder, setLadder] = useState(false);
   const act = useAction();
+  const rowRef = useRef<HTMLDivElement>(null);
+  useFocusTarget("ind:", ind.code, rowRef);
   const anchors: any[] = ind.anchors ?? [];
   const at = (s: number | null) => anchors.find((a) => a.score === s);
   const save = () =>
@@ -108,7 +110,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
       `${ind.code} saved`,
     );
   return (
-    <div className={`ind ${ind.critical ? "critical" : ""}`}>
+    <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`}>
       <div className="row">
         <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
@@ -251,6 +253,8 @@ function GateRow({ eng, g, editable, onSaved }: any) {
   const [due, setDue] = useState(g.due_date ?? "");
   const [ev, setEv] = useState((g.evidence ?? []).join(", "));
   const act = useAction();
+  const gateRef = useRef<HTMLDivElement>(null);
+  useFocusTarget("gate:", g.code, gateRef);
   const save = () =>
     act.run(
       () => api(`engagements/${eng.id}/gates/${g.code}/`, {
@@ -260,7 +264,7 @@ function GateRow({ eng, g, editable, onSaved }: any) {
       `Gate ${g.code} saved`,
     );
   return (
-    <div className="ind">
+    <div className="ind" ref={gateRef} id={`gate-${g.code}`}>
       <div className="row"><strong>{g.code}</strong> <span className="ind-title">{g.name}</span><Badge tone={status === "pass" ? "green" : status === "fail" ? "red" : status === "conditional" ? "amber" : "grey"}>{status}</Badge></div>
       <p className="muted">{g.test}</p>
       <div className="grid4">
