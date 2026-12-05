@@ -1,0 +1,286 @@
+[
+ {
+  "id": "A01",
+  "area": "Auth",
+  "title": "wrong password rejected",
+  "ok": true,
+  "detail": "400 {\"detail\":\"Invalid credentials\"}",
+  "sev": ""
+ },
+ {
+  "id": "A02",
+  "area": "Auth",
+  "title": "empty login body rejected without 500",
+  "ok": true,
+  "detail": "400 {\"detail\":\"Invalid credentials\"}",
+  "sev": ""
+ },
+ {
+  "id": "A03",
+  "area": "Auth",
+  "title": "SQL-injection-style username rejected",
+  "ok": true,
+  "detail": "400",
+  "sev": ""
+ },
+ {
+  "id": "A04",
+  "area": "Auth",
+  "title": "5000-char credentials handled",
+  "ok": true,
+  "detail": "400",
+  "sev": ""
+ },
+ {
+  "id": "A05",
+  "area": "Auth",
+  "title": "non-string credentials do not crash",
+  "ok": true,
+  "detail": "400 {\"detail\":\"Invalid credentials\"}",
+  "sev": ""
+ },
+ {
+  "id": "A06",
+  "area": "Auth",
+  "title": "anonymous /auth/me/ returns no identity",
+  "ok": true,
+  "detail": "200 ''",
+  "sev": ""
+ },
+ {
+  "id": "A07",
+  "area": "Auth",
+  "title": "login without CSRF token refused",
+  "ok": true,
+  "detail": 403,
+  "sev": ""
+ },
+ {
+  "id": "A08",
+  "area": "Auth",
+  "title": "login then /me returns user",
+  "ok": true,
+  "detail": {
+   "id": 1,
+   "username": "lee",
+   "role": "engagement_lead",
+   "organisation": {
+    "id": 1,
+    "name": "SCM Management Consulting",
+    "kind": "consultancy"
+   }
+  },
+  "sev": ""
+ },
+ {
+  "id": "A09",
+  "area": "Auth",
+  "title": "session cookie HttpOnly",
+  "ok": true,
+  "detail": {
+   "csrftoken": [
+    false,
+    false
+   ],
+   "sessionid": [
+    false,
+    true
+   ]
+  },
+  "sev": ""
+ },
+ {
+  "id": "A10",
+  "area": "Auth",
+  "title": "logout invalidates session (me has no identity)",
+  "ok": true,
+  "detail": "204/200 ''",
+  "sev": ""
+ },
+ {
+  "id": "A12",
+  "area": "Auth",
+  "title": "anonymous access refused on 23 endpoints",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "A13",
+  "area": "Auth",
+  "title": "participant endpoint p/questionnaire/ without session token",
+  "ok": true,
+  "detail": 401,
+  "sev": ""
+ },
+ {
+  "id": "A13",
+  "area": "Auth",
+  "title": "participant endpoint p/answers/ without session token",
+  "ok": true,
+  "detail": 401,
+  "sev": ""
+ },
+ {
+  "id": "A13",
+  "area": "Auth",
+  "title": "participant endpoint p/submit/ without session token",
+  "ok": true,
+  "detail": 401,
+  "sev": ""
+ },
+ {
+  "id": "A13",
+  "area": "Auth",
+  "title": "participant endpoint p/consent/ without session token",
+  "ok": true,
+  "detail": 401,
+  "sev": ""
+ },
+ {
+  "id": "R01",
+  "area": "RBAC/API",
+  "title": "no 5xx on any GET for any role (594 requests)",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "R02",
+  "area": "RBAC",
+  "title": "client of ANOTHER organisation cannot read Acme (published) engagement",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "R03",
+  "area": "RBAC",
+  "title": "clients cannot read another client's approved (unpublished) engagement 3",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "R04",
+  "area": "RBAC",
+  "title": "client user cannot read their OWN unpublished (draft) engagement",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "R05",
+  "area": "RBAC",
+  "title": "funder cannot read engagements they are not linked to",
+  "ok": true,
+  "detail": [],
+  "sev": ""
+ },
+ {
+  "id": "R06",
+  "area": "RBAC",
+  "title": "funder access on linked engagement limited (info only)",
+  "ok": false,
+  "detail": {
+   "engagements/{e}/": 200,
+   "engagements/{e}/reports/": 200,
+   "engagements/{e}/dashboard/": 200,
+   "engagements/{e}/export/": 200,
+   "engagements/{e}/interventions/": 200,
+   "engagements/{e}/plans/": 200,
+   "engagements/{e}/gates/": 200,
+   "engagements/{e}/baseline/": 200,
+   "engagements/{e}/readiness/": 200
+  },
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: audit is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: export is staff-only",
+  "ok": false,
+  "detail": "200",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: invitations is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: comments is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: events is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: beneficiaries is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R07",
+  "area": "RBAC",
+  "title": "client viewer on own published engagement: funders is staff-only",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R08",
+  "area": "RBAC",
+  "title": "funder: audit refused",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "R08",
+  "area": "RBAC",
+  "title": "funder: export refused",
+  "ok": false,
+  "detail": "200",
+  "sev": ""
+ },
+ {
+  "id": "R08",
+  "area": "RBAC",
+  "title": "funder: events refused",
+  "ok": true,
+  "detail": "403",
+  "sev": ""
+ },
+ {
+  "id": "A11",
+  "area": "Auth",
+  "title": "login throttle engages (20/hour)",
+  "ok": true,
+  "detail": "codes tail [429, 429, 429, 429, 429, 429]",
+  "sev": ""
+ }
+]
