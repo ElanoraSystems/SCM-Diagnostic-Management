@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, useLoad } from "./api";
 import { Icon, IconName } from "./icons";
 import Dashboard from "./pages/Dashboard";
+import Risk from "./pages/Risk";
 import Delivery from "./pages/Delivery";
 import Engagements from "./pages/Engagements";
 import Invitations from "./pages/Invitations";
@@ -132,10 +133,10 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
   const tabs: [string, string][] = isStaff()
-    ? [["workspace", "Assessment"], ["dashboard", "Dashboard"], ["delivery", "Findings and plans"], ["questionnaire", "Participants"], ["review", "Review"], ["reports", "Reports"]]
+    ? [["workspace", "Assessment"], ["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["questionnaire", "Participants"], ["review", "Review"], ["reports", "Reports"]]
     : Me.kind === "funder"
       ? [["dashboard", "Funding view"], ["reports", "Reports"]]
-      : [["dashboard", "Dashboard"], ["delivery", "Findings and plans"], ["reports", "Reports"]];
+      : [["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["reports", "Reports"]];
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
   return (
     <>
@@ -159,6 +160,7 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
       <div className="page-enter" key={active}>
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
         {active === "dashboard" && <Dashboard eng={e} />}
+        {active === "risk" && <Risk eng={e} goReports={() => (window.location.hash = `/e/${id}/reports`)} />}
         {active === "delivery" && <Delivery eng={e} />}
         {active === "questionnaire" && <Invitations eng={e} />}
         {active === "review" && <Review eng={e} reloadEng={eng.reload} />}

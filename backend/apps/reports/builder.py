@@ -277,6 +277,102 @@ def full_report(data, draft):
     return doc
 
 
+# ------------------------------------------------------------------ risk assessment report
+LEVEL_ORDER = ["Critical", "High", "Medium", "Low"]
+
+
+def _action_text(a):
+    tag = {"intervention": "", "suggested": "Suggested (awaiting approval): ", "system": ""}.get(a["source"], "")
+    if a["source"] == "intervention" and a["status"] == "proposed":
+        tag = "Proposed (awaiting approval): "
+    return tag + a["text"]
+
+
+def risk_report(data, draft):
+    """Problem -> risk -> gap -> corrective action, by business area. Every figure comes from the snapshot's risk register."""
+    doc = Doc("Risk Assessment & Corrective Action Report", data["engagement"]["client"], data, draft)
+    rk = data.get("risk")
+    if not rk:
+        doc.h1("Risk register not available")
+        doc.p("This assessment was approved before the risk register existed. Re-open it and approve it again to include one.")
+        return doc
+    rows, summ = rk["rows"], rk["summary"]
+    t = summ["total"]["counts"]
+    dims = list(rk["dimension_names"].values())
+    dim_codes = list(rk["dimension_names"])
+
+    doc.h1("Executive summary")
+    doc.p(rk["headline"])
+    doc.table(["Risk level", "Indicators", "What it means", "Act within"],
+              [[lv, t[lv], rk["meaning"][lv], rk["timeframe"][lv]] for lv in LEVEL_ORDER] +
+              [["Not assessed", t["Not assessed"], rk["meaning"]["Not assessed"], rk["timeframe"]["Not assessed"]]])
+    crit = [r for r in rows if r["level"] == "Critical"]
+    if crit:
+        doc.h2("Decisions needed now")
+        doc.bullets([f"{r['domain_name']} - {r['title']}: {(r['actions'] or [{'text': 'agree a containment action'}])[0]['text']}" for r in crit[:6]])
+
+    doc.h1("Where the risk sits")
+    worst = sorted(summ["domains"].items(), key=lambda kv: (-(len(LEVEL_ORDER) - LEVEL_ORDER.index(kv[1]["level"])) if kv[1]["level"] in LEVEL_ORDER else 0,
+                                                              -(kv[1]["counts"]["Critical"] * 10 + kv[1]["counts"]["High"])))
+    doc.exhibit(f"{worst[0][1]['name']} carries the most risk" if worst else "Risk by business area",
+                "Each cell is one indicator: the level, then its risk score (likelihood x impact). * marks critical indicators; ? means not assessed.")
+    heat = {}
+    for r in rows:
+        heat.setdefault(r["domain"], {})[r["dimension"]] = r
+    doc.figure(charts.risk_heatmap(
+        [(summ["domains"][d]["name"], [((heat[d].get(c) or {}).get("level", "N/A"), (heat[d].get(c) or {}).get("risk"), bool((heat[d].get(c) or {}).get("critical")))
+                                       for c in dim_codes]) for d in sorted(heat)], dims))
+    doc.table(["Business area", "Overall", "Critical", "High", "Medium", "Low", "Not assessed", "Average risk"],
+              [[b["name"], b["level"], b["counts"]["Critical"], b["counts"]["High"], b["counts"]["Medium"], b["counts"]["Low"],
+                b["counts"]["Not assessed"], "n/a" if b["average_risk"] is None else b["average_risk"]]
+               for _, b in sorted(summ["domains"].items())])
+    doc.note("An area takes the level of its worst indicator; the counts show how widespread the problem is.")
+
+    by_code = {r["code"]: r for r in rows}
+    doc.h1("The biggest risks")
+    top = [by_code[c] for c in rk["top"] if c in by_code][:10]
+    doc.table(["#", "Business area and practice", "Risk", "The problem today", "Gap (now > needed)"],
+              [[n, f"{r['domain_name']}: {r['title']}", f"{r['level']} ({r['likelihood']} x {r['impact']} = {r['risk']})" + (" - low-confidence evidence" if r["confidence"] == "low" else ""),
+                r["today"] or "No description", f"{r['score']} > {r['required']} ({r['gap']} level{'s' if r['gap'] != 1 else ''})"]
+               for n, r in enumerate(top, 1)] or [["", "No rated risks", "", "", ""]])
+
+    doc.h1("Corrective action plan")
+    doc.p("Actions are grouped by how soon they must start. Approved actions carry an owner and date; suggestions come from the "
+          "knowledge base and need consultant approval before they are committed.")
+    for lv in ["Critical", "High", "Medium"]:
+        grp = [r for r in rows if r["level"] == lv]
+        if not grp:
+            continue
+        doc.h2(f"{lv} risks: {rk['timeframe'][lv]}")
+        trs = []
+        for r in sorted(grp, key=lambda r: (-r["risk"], r["code"])):
+            acts = r["actions"] or [{"text": "No action recorded yet", "owner": "", "due": "", "status": "", "source": "system", "kpi": ""}]
+            for n, a in enumerate(acts):
+                trs.append([f"{r['domain_name']}: {r['title']}" if n == 0 else "", r["today"] if n == 0 else "", _action_text(a),
+                            a["owner"] or "To be assigned", a["due"] or r["timeframe"], a["kpi"]])
+        doc.table(["Practice", "Problem today", "Corrective action", "Owner", "By when", "How we will know it worked"], trs)
+    low = [r for r in rows if r["level"] == "Low" and (r["gap"] or 0) > 0]
+    if low:
+        doc.h2("Low risks that still fall short of the required level")
+        doc.bullets([f"{r['domain_name']}: {r['title']} ({r['score']} against {r['required']})" for r in low])
+
+    unk = [r for r in rows if r["level"] == "Not assessed"]
+    weak = [r for r in rows if r["confidence"] == "low"]
+    if unk or weak:
+        doc.h1("Evidence gaps")
+        if unk:
+            doc.h2("Not yet assessed (risk unknown)")
+            doc.bullets([f"{r['domain_name']}: {r['title']}" for r in unk])
+        if weak:
+            doc.h2("Rated on weak evidence (Grade C)")
+            doc.bullets([f"{r['domain_name']}: {r['title']} ({r['level']})" for r in weak])
+
+    doc.h1("How the risk rating works")
+    doc.bullets([rk["method"][k] for k in ("likelihood", "impact", "risk", "area", "gap", "unknown")])
+    limitations(doc, data)
+    return doc
+
+
 def annexure_into(doc, data, short=False):
     doc.h1("Annexures")
     doc.h2("Indicator scores")
@@ -342,4 +438,4 @@ def vcam_pack(data, draft, plans=(), baseline=None):
     return doc
 
 
-BUILDERS = {"owner": owner_brief, "funder": funder_brief, "full": full_report, "annexure": technical_annexure}
+BUILDERS = {"owner": owner_brief, "funder": funder_brief, "full": full_report, "risk": risk_report, "annexure": technical_annexure}

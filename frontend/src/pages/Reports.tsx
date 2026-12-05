@@ -5,6 +5,7 @@ const TYPES: [string, string][] = [
   ["owner", "SMME Owner Feedback Brief"],
   ["funder", "Funder / Executive Brief"],
   ["full", "Full Diagnostic Report"],
+  ["risk", "Risk Assessment & Corrective Action Report"],
   ["vcam", "VCAM Hand-over Pack"],
   ["annexure", "Technical Annexure"],
 ];

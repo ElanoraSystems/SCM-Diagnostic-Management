@@ -12,7 +12,7 @@ from apps.core.refs import next_ref
 from apps.core.security import check_upload, is_staff, require_role
 from apps.engine import calc
 from apps.methodology.models import (
-    ClassificationBand, Domain, Gate, Indicator, KPIDefinition, LegalRegisterEntry, Lookup, MethodologyVersion, Segment,
+    ClassificationBand, Dimension, Domain, Gate, Indicator, KPIDefinition, LegalRegisterEntry, Lookup, MethodologyVersion, Segment,
     SizeThreshold,
 )
 from apps.methodology.seeding import default_version, ensure_all
@@ -300,7 +300,9 @@ def dashboard(eng):
             "code": r.indicator.code, "score": r.score, "grade": r.grade, "critical": r.indicator.critical,
             "target": r.target, "na": r.na_effective,
             "gap": None if r.score is None or r.target is None else max(0, r.target - r.score)}
-    out = {"calc": res, "heatmap": heat, "progress": progress(eng)}
+    out = {"calc": res, "heatmap": heat, "progress": progress(eng),
+           "domain_names": {d.code: d.participant_name or d.name for d in Domain.objects.filter(version=eng.methodology)},
+           "dimension_names": {d.code: d.name for d in Dimension.objects.filter(version=eng.methodology)}}
     try:
         from apps.delivery.services import priority_distribution
 

@@ -474,7 +474,9 @@ def snapshot_extras(eng):
             "containment": i.containment_action, "rationale": i.rationale, "alternatives": i.alternatives,
             "benefit": i.benefit, "cost": i.cost_range, "depends_on": [d.pk for d in i.depends_on.all()]}
            for i in eng.interventions.filter(status="approved").prefetch_related("depends_on")]
-    return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng),
+    from .riskregister import register
+
+    return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
