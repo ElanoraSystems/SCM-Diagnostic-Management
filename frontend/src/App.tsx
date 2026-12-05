@@ -155,6 +155,13 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
           </div>
           <Stepper status={e.status} />
         </div>
+        {isStaff() && (
+          <ol className="how" aria-label="How an engagement works">
+            {([["questionnaire", "1. Invite", "Send the questionnaire to the people who know the business."], ["workspace", "2. Score", "Read their answers, add evidence, score each indicator."], ["review", "3. Review", "A reviewer checks the scores and approves."], ["reports", "4. Report", "Give the client the findings and recommended actions."]] as [string, string, string][]).map(([k, t, d]) => (
+              <li key={k} className={k === active ? "now" : ""}><a href={`#/e/${id}/${k}`}><strong>{t}</strong>{d}</a></li>
+            ))}
+          </ol>
+        )}
         <Tabs tabs={tabs} active={active} onChange={(k) => (window.location.hash = `/e/${id}/${k}`)} />
       </section>
       <div className="page-enter" key={active}>
