@@ -85,7 +85,8 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
         res = domain_result(items)
         if res is not None:
             domains[d] = res
-            trace.append(f"{d}: score={res['score']} coverage={res['coverage']} ({res['scored']}/{res['applicable']})")
+            trace.append(f"{d}: score {'not assessed' if res['score'] is None else r1(res['score'])}, coverage {r1(res['coverage'] * 100)}% "
+                     f"({res['scored']} of {res['applicable']} indicators scored)")
     if not domains:
         return {"status": "not_assessed", "message": "No applicable indicators: no rating can be produced.",
                 "trace": trace}
@@ -95,7 +96,7 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
     den = sum(W[d] * r["coverage"] for d, r in domains.items() if r["score"] is not None)
     coverage = sum(W[d] * r["coverage"] for d, r in domains.items()) / sum(W.values())
     ehi = num / den if den else None
-    trace.append(f"EHI={ehi} coverage={coverage}")
+    trace.append(f"EHI = sum(domain weight x coverage x score) / sum(domain weight x coverage) = {r1(ehi)}; overall coverage {r1(coverage * 100)}%")
 
     critical = [i for i in inds if i.critical and not i.na]
     unassessed_critical = [i.code for i in critical if not i.scored]
@@ -118,6 +119,17 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
         if capped:
             display = f"Vulnerable (capped — {len(open_gaps)} critical gap{'s' if len(open_gaps) != 1 else ''} open; EHI {r1(ehi)})"
 
+    trace.append(f"Arithmetic class: {arithmetic or 'none'} (bands are half-open: a score on a boundary takes the higher band)")
+    if suppressed:
+        why = [m for ok, m in ((ehi is None, "no EHI"), (coverage < COVERAGE_MIN, f"coverage {r1(coverage * 100)}% is below 80%"),
+                               (bool(unassessed_critical), f"unassessed critical: {', '.join(unassessed_critical)}")) if ok]
+        trace.append("Headline suppressed: " + "; ".join(why))
+    elif capped:
+        trace.append(f"Headline capped at Vulnerable by {len(open_gaps)} open critical gap(s): {', '.join(open_gaps)}; EHI stays {r1(ehi)}")
+    else:
+        trace.append(f"Headline: {headline}; no open critical gaps")
+    trace.append(f"Rating status: {'final-eligible' if final_eligible else 'provisional (some indicators lack Grade A/B evidence or a score)'}")
+
     gaps = {i.code: max(0, i.target - i.score) for i in inds if i.scored and i.target is not None}
     gap_by_domain = {}
     for i in inds:
@@ -129,6 +141,8 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
     if all(c in fri_pool and fri_pool[c].scored for c in fri_codes):
         fri = D(100) * sum(fri_pool[c].score for c in fri_codes) / (D(5) * len(fri_codes))
     fri_status = fri_readiness(fri, gate_status or {}, bool(open_gaps))
+    trace.append(f"Maturity gap to targets: {sum(gaps.values())} level(s) across {len(gaps)} indicator(s) with a target")
+    trace.append(f"FRI = {r1(fri) if fri is not None else 'not shown (all %d FRI indicators must be scored)' % len(fri_codes)}; readiness: {fri_status}")
 
     return {
         "status": "ok", "domains": domains, "ehi": ehi, "coverage": coverage,
@@ -159,7 +173,9 @@ def rapid_screen(inds, bands=DEFAULT_BANDS):
     if res["status"] != "ok":
         return res
     return {"status": "ok", "indicative_score": res["ehi"], "coverage": res["coverage"],
-            "red_flags": res["open_critical_gaps"], "label": "indicative", "classification": None}
+            "red_flags": res["open_critical_gaps"], "label": "indicative", "classification": None,
+            "trace": res["trace"][:-5] + ["Tier 1 Rapid Screen: Governance and Execution indicators only; the score is indicative, "
+                                          "and no classification, cap or FRI is produced."]}
 
 
 def ips(ratings, override=False):

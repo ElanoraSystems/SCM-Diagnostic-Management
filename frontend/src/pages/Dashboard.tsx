@@ -121,7 +121,7 @@ export default function Dashboard({ eng }: { eng: any }) {
         <section className="card">
           <h2>Assessment progress</h2>
           <Table head={["Domain", "Scored", "N/A", "Scored without evidence"]} rows={Object.entries(d.data.progress).map(([k, p]: any) => [dn(k), `${p.scored} / ${p.total}`, p.na, p.missing_evidence > 0 ? <Badge tone="amber">{p.missing_evidence}</Badge> : "0"])} />
-          <details><summary>Calculation trace</summary><pre>{(c.trace ?? []).join("\n")}</pre></details>
+          <details><summary>Calculation trace</summary><pre>{(c.trace ?? []).length ? c.trace.join("\n") : "No calculation steps recorded for this result. Score some indicators and reload."}</pre></details>
         </section>
       )}
     </>
