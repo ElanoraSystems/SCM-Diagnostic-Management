@@ -334,7 +334,8 @@ def create_beneficiary(user, eng, data):
 
 def cohort_stats(tenant, minimum=MIN_COHORT):
     """Aggregates only; any cell below the minimum cohort size is withheld (11.3, ED-12)."""
-    people = Beneficiary.objects.filter(tenant=tenant)
+    # only people who finished their questionnaire; invited-but-silent people say nothing about the cohort
+    people = Beneficiary.objects.filter(tenant=tenant, invitations__response_set__status="submitted").distinct()
     total = people.count()
     if total < minimum:
         return {"total": None, "withheld": True, "minimum_cohort": minimum}
