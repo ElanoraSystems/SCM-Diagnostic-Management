@@ -19,6 +19,13 @@ TF01 = {"D01": [3, 2, 3, 2, 2, 2], "D02": [2, 1, 2, 2, 1, 2], "D03": [2, 1, 2, 1
 USERS = [("lee", "engagement_lead"), ("ann", "assessor"), ("rev", "reviewer"), ("admin_m", "methodology_admin")]
 
 
+def demo_mode():
+    """SEED_DEMO_DATA: '1' (also true/yes/on) seeds an empty or demo-only database; 'force' also seeds one that has real
+    engagements. Anything else, or unset, means off."""
+    v = os.environ.get("SEED_DEMO_DATA", "").strip().lower()
+    return "force" if v == "force" else "on" if v in ("1", "true", "yes", "on") else None
+
+
 class Command(BaseCommand):
     help = "Create demo organisations, users and a scored engagement (development only)."
 
@@ -32,7 +39,7 @@ class Command(BaseCommand):
         from apps.assessments.models import Engagement
         from apps.core.demo_data import DEMO_NAMES
 
-        if os.environ.get("SEED_DEMO_DATA") not in ("1", "force"):
+        if demo_mode() is None:
             raise CommandError("Demo data is off. In development set DJANGO_DEBUG=1; elsewhere set SEED_DEMO_DATA=1 and DEMO_PASSWORD.")  # noqa: E501
         if password == "demo-pass-2026":
             raise CommandError("Set DEMO_PASSWORD to your own strong password: the built-in one is public.")
@@ -41,7 +48,7 @@ class Command(BaseCommand):
         except ValidationError as e:
             raise CommandError("DEMO_PASSWORD was not accepted: " + " ".join(e.messages))
         real = Engagement.objects.exclude(name__in=DEMO_NAMES)
-        if real.exists() and os.environ.get("SEED_DEMO_DATA") != "force":
+        if real.exists() and demo_mode() != "force":
             raise CommandError(f"Refusing to add demo data: {real.count()} real engagement(s) exist in this database. "
                                "Use a separate demo database, or set SEED_DEMO_DATA=force if this database is disposable.")
 
