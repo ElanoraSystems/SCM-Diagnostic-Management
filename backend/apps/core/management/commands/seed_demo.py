@@ -1,4 +1,5 @@
-"""Development data: one consultancy, one client, five users and a TF-01 engagement ready to explore.
+"""Development data: a consultancy, several fictional clients, users, and a portfolio of engagements at different
+maturity levels and workflow stages (see apps/core/demo_data.py).
 Refuses to run unless DEBUG is on. Password: DEMO_PASSWORD or the development default below."""
 
 import os
@@ -50,4 +51,7 @@ class Command(BaseCommand):
                     s.save_response(users["ann"], eng, f"{d}-{dim}", {"score": score, "grade": "B", "target": 3,
                                                                      "rationale": "Demo data (TF-01)"})
             self.stdout.write(f"Created engagement {eng.reference}")
-        self.stdout.write(self.style.SUCCESS(f"Demo users: {', '.join(u for u, _ in USERS)}, client_view, client_edit"))
+        from apps.core.demo_data import seed_portfolio
+
+        seed_portfolio(users, scm, self.stdout.write)
+        self.stdout.write(self.style.SUCCESS(f"Demo users: {', '.join(u for u, _ in USERS)}, client_view, client_edit, funder_view, view_<client> (one per client)"))
