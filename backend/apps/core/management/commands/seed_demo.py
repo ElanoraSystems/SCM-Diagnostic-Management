@@ -22,10 +22,33 @@ USERS = [("lee", "engagement_lead"), ("ann", "assessor"), ("rev", "reviewer"), (
 class Command(BaseCommand):
     help = "Create demo organisations, users and a scored engagement (development only)."
 
+    @staticmethod
+    def check_production_allowed(password):
+        """Demo data cannot be removed again (approved snapshots are protected), so outside development it needs an
+        explicit opt-in, a strong non-default password, and a database that holds nothing but demo engagements."""
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError
+
+        from apps.assessments.models import Engagement
+        from apps.core.demo_data import DEMO_NAMES
+
+        if os.environ.get("SEED_DEMO_DATA") not in ("1", "force"):
+            raise CommandError("Demo data is off. In development set DJANGO_DEBUG=1; elsewhere set SEED_DEMO_DATA=1 and DEMO_PASSWORD.")  # noqa: E501
+        if password == "demo-pass-2026":
+            raise CommandError("Set DEMO_PASSWORD to your own strong password: the built-in one is public.")
+        try:
+            validate_password(password)
+        except ValidationError as e:
+            raise CommandError("DEMO_PASSWORD was not accepted: " + " ".join(e.messages))
+        real = Engagement.objects.exclude(name__in=DEMO_NAMES)
+        if real.exists() and os.environ.get("SEED_DEMO_DATA") != "force":
+            raise CommandError(f"Refusing to add demo data: {real.count()} real engagement(s) exist in this database. "
+                               "Use a separate demo database, or set SEED_DEMO_DATA=force if this database is disposable.")
+
     def handle(self, *args, **opts):
-        if not settings.DEBUG:
-            raise CommandError("seed_demo only runs with DJANGO_DEBUG=1")
         password = os.environ.get("DEMO_PASSWORD", "demo-pass-2026")
+        if not settings.DEBUG:
+            self.check_production_allowed(password)
         if not MethodologyVersion.objects.exists():
             load_methodology()
         scm, _ = Organisation.objects.get_or_create(name="SCM Management Consulting", kind="consultancy")

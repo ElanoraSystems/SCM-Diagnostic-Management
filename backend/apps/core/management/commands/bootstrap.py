@@ -17,6 +17,18 @@ from apps.methodology.seeding import ensure_all
 class Command(BaseCommand):
     help = "Load the methodology on first start and create the first administrator from BOOTSTRAP_* variables."
 
+    def maybe_seed_demo(self):
+        """Optional demo portfolio for a demo deployment: only with SEED_DEMO_DATA=1, never blocks start-up."""
+        if os.environ.get("SEED_DEMO_DATA") not in ("1", "force"):
+            return
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+
+        try:
+            call_command("seed_demo", stdout=self.stdout)
+        except CommandError as e:  # keep the service up; the reason is in the deploy log
+            self.stderr.write(f"Demo data not seeded: {e}")
+
     def handle(self, *args, **opts):
         if MethodologyVersion.objects.exists():
             ensure_all()
@@ -24,6 +36,7 @@ class Command(BaseCommand):
             v = load_methodology()
             self.stdout.write(f"Loaded methodology {v.code}")
 
+        self.maybe_seed_demo()
         username = os.environ.get("BOOTSTRAP_ADMIN_USERNAME", "").strip()
         password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
         if not (username and password):

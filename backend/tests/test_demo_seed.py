@@ -1,0 +1,53 @@
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import override_settings
+
+from apps.assessments.models import Engagement
+from apps.core.models import Organisation, User
+
+pytestmark = pytest.mark.django_db
+STRONG = "Correct-Horse-Battery-42"
+
+
+@override_settings(DEBUG=False)
+def test_production_seed_is_off_by_default(world, monkeypatch):
+    monkeypatch.delenv("SEED_DEMO_DATA", raising=False)
+    with pytest.raises(CommandError, match="Demo data is off"):
+        call_command("seed_demo")
+
+
+@override_settings(DEBUG=False)
+def test_production_seed_rejects_the_public_default_and_weak_passwords(world, monkeypatch):
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.delenv("DEMO_PASSWORD", raising=False)
+    with pytest.raises(CommandError, match="your own strong"):
+        call_command("seed_demo")
+    monkeypatch.setenv("DEMO_PASSWORD", "12345678")
+    with pytest.raises(CommandError, match="not accepted"):
+        call_command("seed_demo")
+
+
+@override_settings(DEBUG=False)
+def test_production_seed_refuses_a_database_with_real_engagements(world, eng, monkeypatch):
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    with pytest.raises(CommandError, match="real engagement"):
+        call_command("seed_demo")
+    assert Engagement.objects.count() == 1 and not User.objects.filter(username="client_view").exists()
+
+
+@override_settings(DEBUG=False)
+def test_bootstrap_never_fails_when_demo_seeding_is_refused(world, eng, monkeypatch, capsys):
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.setenv("DEMO_PASSWORD", "weak")
+    call_command("bootstrap")  # must not raise: the service has to keep starting
+    assert "Demo data not seeded" in capsys.readouterr().err
+
+
+@override_settings(DEBUG=False)
+def test_force_seeds_a_disposable_database_that_has_other_engagements(world, eng, monkeypatch):
+    monkeypatch.setenv("SEED_DEMO_DATA", "force")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    call_command("seed_demo")
+    assert Engagement.objects.count() > 2 and Engagement.objects.filter(name="Acme assessment").exists()
