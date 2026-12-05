@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import { useLoad } from "../api";
+import { download, useLoad } from "../api";
 import { Alert, Badge, EmptyState, Skeleton, isStaff } from "../ui";
 
 const LEVELS = ["Critical", "High", "Medium", "Low"] as const;
@@ -10,6 +10,8 @@ const cls = (l: string) => "rk-" + l.toLowerCase().replace(/[^a-z]/g, "");
 /** The problem, how serious it is, how far it is from where it should be, and what to do: one screen. */
 export default function Risk({ eng, goReports }: { eng: any; goReports?: () => void }) {
   const d = useLoad<any>(`engagements/${eng.id}/risk/`);
+  const reports = useLoad<any[]>(`engagements/${eng.id}/reports/`);
+  const finalRisk = (reports.data ?? []).filter((r) => r.type === "risk" && r.status === "approved").sort((a, b) => b.id - a.id)[0];
   const [level, setLevel] = useState<string>("");
   const [area, setArea] = useState<string>("");
   const [cell, setCell] = useState<string>("");
@@ -78,7 +80,10 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
             </li>
           ))}
         </ol>
-        {goReports && <button className="secondary no-print" onClick={goReports}>{isStaff() ? "Generate the risk report" : "Download the risk report"}</button>}
+        {isStaff() && goReports && <button className="secondary no-print" onClick={goReports}>Generate the risk report</button>}
+        {!isStaff() && (finalRisk
+          ? <button className="secondary no-print" onClick={() => download(`engagements/${eng.id}/reports/${finalRisk.id}/download/pdf/`, `${eng.reference}-risk.pdf`)}>Download the risk report (PDF)</button>
+          : goReports && <button className="secondary no-print" onClick={goReports}>See your reports</button>)}
       </section>
 
       <section className="card">
@@ -208,7 +213,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
                   </div>
                   <div>
                     <h4>Recommended corrective action <span className="muted">· {r.timeframe}</span></h4>
-                    {r.actions.length === 0 && <p className="muted">{r.level === "Low" ? "None needed; keep it under review." : "No action recorded yet."}</p>}
+                    {r.actions.length === 0 && <p className="muted">{r.level === "Low" ? "None needed; keep it under review." : isStaff() ? "No action recorded yet." : "Recommendation to be confirmed with your consultant."}</p>}
                     <ul className="plain">
                       {r.actions.map((a: any, i: number) => (
                         <li key={i}>

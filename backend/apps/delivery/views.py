@@ -117,7 +117,11 @@ class Risk(APIView):
         eng, staff = load_for_findings(request, pk)
         if not staff and eng.status != Status.PUBLISHED:  # same rule as the client's engagement list and reports
             raise PermissionDenied("The risk assessment is available once the engagement is published.")
-        return R(current(eng, live=staff and request.query_params.get("live") == "1"))
+        reg = current(eng, live=staff and request.query_params.get("live") == "1")
+        if not staff:  # advice not yet approved by a reviewer is a draft and stays with the consultants
+            for row in reg["rows"]:
+                row["actions"] = [a for a in row["actions"] if a.get("source") == "system" or a.get("status") == "approved"]
+        return R(reg)
 
 
 class Recommend(APIView):

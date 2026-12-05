@@ -228,3 +228,13 @@ def test_final_risk_report_carries_only_approved_actions_and_advisory_wording(wo
     assert "Draft suggestion" not in final and "Draft recommendation" not in final  # unapproved advice never reaches a final report
     assert "Recommendation to be confirmed with your consultant" in final  # rows with only unapproved advice say so
     assert "To be assigned" not in final and "Recommended corrective action" in final
+
+
+def test_client_risk_data_carries_only_approved_or_system_actions(world, published):  # noqa: F811
+    staff = api(world.lead).get(u(published, "risk/")).json()
+    assert any(a.get("source") == "suggested" or a.get("status") not in ("approved", "required")
+               for r in staff["rows"] for a in r["actions"])  # staff do see drafts and suggestions
+    client = api(world.viewer).get(u(published, "risk/")).json()
+    for r in client["rows"]:
+        for a in r["actions"]:
+            assert a.get("source") == "system" or a.get("status") == "approved", a
