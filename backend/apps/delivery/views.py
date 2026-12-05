@@ -1,5 +1,6 @@
 import csv
 
+from apps.core import validate as cv
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -145,7 +146,7 @@ class Interventions(APIView):
         if not request.data.get("vcam_stage"):
             raise ValidationError({"vcam_stage": "Every intervention needs a VCAM stage tag."})
         iv = Intervention(engagement=eng, kind="manual", action=request.data.get("action", ""),
-                          indicator_code=request.data.get("indicator_code", ""), vcam_stage=int(request.data["vcam_stage"]))
+                          indicator_code=request.data.get("indicator_code", ""), vcam_stage=cv.integer(request.data.get("vcam_stage"), "vcam_stage", 1, 20, blank_ok=False))
         iv.save()
         iv = s.update_intervention(request.user, iv, {k: v for k, v in request.data.items() if k != "vcam_stage"})
         return R(iv_dict(iv), status=201)
@@ -182,7 +183,7 @@ class KPIs(APIView):
             raise ValidationError({"kpi": "Unknown KPI."})
         _, unit, direction, _ = defs[kpi]
         o, _ = KPIObservation.objects.update_or_create(
-            engagement=eng, kpi=kpi, period=request.data["period"],
+            engagement=eng, kpi=kpi, period=cv.text(request.data.get("period"), "period", 20, required=True),
             defaults={"unit": unit, "direction": direction, "actual": s.D(request.data.get("actual")),
                       "baseline": s.D(request.data.get("baseline")), "target": s.D(request.data.get("target")),
                       "source": request.data.get("source", "")})

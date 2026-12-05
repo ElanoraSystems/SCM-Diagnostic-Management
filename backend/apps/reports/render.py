@@ -7,7 +7,7 @@ from xml.sax.saxutils import escape
 
 from django.conf import settings
 
-LOGO = Path(settings.BASE_DIR).parent / "frontend" / "public" / "scm-logo.png"
+LOGO = Path(__file__).parent / "assets" / "scm-logo.png"  # shipped inside the backend image, which has no frontend folder
 NAVY = "102038"
 FOOT = "Confidential · SCM Management Consulting (Pty) Ltd · SCM Enterprise Diagnostic System"
 
@@ -28,6 +28,13 @@ def to_docx(doc):
     d.styles["Normal"].font.size = Pt(10)
     if LOGO.exists():
         sec.header.paragraphs[0].add_run().add_picture(str(LOGO), height=Cm(1.2))
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    sec._sectPr.append(parse_xml(  # light, thick page border on all four sides (24 eighths of a point = 3 pt)
+        f'<w:pgBorders {nsdecls("w")} w:offsetFrom="page">' + "".join(
+            f'<w:{s} w:val="single" w:sz="24" w:space="24" w:color="C9D3E3"/>' for s in ("top", "left", "bottom", "right"))
+        + "</w:pgBorders>"))
     hp = sec.header.add_paragraph(_status(doc))
     hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     for r in hp.runs:
@@ -417,6 +424,11 @@ def to_pdf(doc):
 
         def chrome(self, n, total):
             self.saveState()
+            # light, thick frame on all four sides of every page
+            self.setStrokeColor(C("#c9d3e3"))
+            self.setLineWidth(3)
+            inset = 0.75 * cm
+            self.rect(inset, inset, A4[0] - 2 * inset, A4[1] - 2 * inset, stroke=1, fill=0)
             top = A4[1] - 1.45 * cm
             if LOGO.exists():
                 self.drawImage(str(LOGO), M, top - 0.55 * cm, height=1.05 * cm, width=3.3 * cm, preserveAspectRatio=True, mask="auto", anchor="sw")

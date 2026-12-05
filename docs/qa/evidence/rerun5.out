@@ -1,0 +1,56 @@
+rev id 3
+assign rev as assessor: 200 3
+PASS [SoD1] sod: reviewer==assessor cannot approve
+PASS [A1-assessor] rbac: assessor cannot create domain
+PASS [A2-assessor] rbac: assessor users list expects (403, 404)
+PASS [A1-lead] rbac: lead cannot create domain
+PASS [A2-lead] rbac: lead users list expects (200,)
+PASS [A1-client] rbac: client cannot create domain
+PASS [A2-client] rbac: client users list expects (403, 404)
+PASS [A1-funder] rbac: funder cannot create domain
+PASS [A2-funder] rbac: funder users list expects (403, 404)
+PASS [A1-reviewer] rbac: reviewer cannot create domain
+PASS [A2-reviewer] rbac: reviewer users list expects (403, 404)
+PASS [A3-client] rbac: client cannot read settings
+PASS [A4-client] rbac: client cannot list orgs
+PASS [A5-client] rbac: client portfolio
+PASS [A3-funder] rbac: funder cannot read settings
+PASS [A4-funder] rbac: funder cannot list orgs
+PASS [A5-funder] rbac: funder portfolio
+PASS [U01] validation: invalid email 'a@' rejected
+PASS [U02] validation: username with space rejected
+PASS [U03] validation: 300-char username -> 400
+PASS [U04] validation: bad role
+PASS [U05] validation: case-insensitive duplicate username
+PASS [U06] validation: role/org kind mismatch
+PASS [U07] rbac: unknown user 404
+PASS [U08] validation: bad role patch
+PASS [U09] validation: self-deactivate blocked
+PASS [U10] rbac: lead demotes self (last lead lockout)?
+PASS [ST1] settings: blank domain rejected
+PASS [ST2] settings: non-numeric band lower -> 400
+PASS [ST3] settings: negative weight / bad fk -> 400
+PASS [ST4] settings: search weird q
+PASS [ST5] settings: unknown version 404/405
+create special 201
+approve 200
+PASS [R-owner] reports: generate owner w/ special chars (0.4s)
+PASS [R-owner-pdf] reports: download pdf valid file
+PASS [R-owner-docx] reports: download docx valid file
+PASS [R-funder] reports: generate funder w/ special chars (0.3s)
+PASS [R-funder-pdf] reports: download pdf valid file
+PASS [R-funder-docx] reports: download docx valid file
+PASS [R-full] reports: generate full w/ special chars (1.6s)
+PASS [R-full-pdf] reports: download pdf valid file
+PASS [R-full-docx] reports: download docx valid file
+PASS [R-risk] reports: generate risk w/ special chars (0.9s)
+PASS [R-risk-pdf] reports: download pdf valid file
+PASS [R-risk-docx] reports: download docx valid file
+PASS [R-vcam] reports: generate vcam w/ special chars (0.2s)
+PASS [R-vcam-pdf] reports: download pdf valid file
+PASS [R-vcam-docx] reports: download docx valid file
+PASS [R-bad] reports: bad type 400
+PASS [R-none] reports: no type 400
+PASS [R-rbac] rbac: client cannot generate
+PASS [R-404] reports: unknown report 404
+PASS [R-fmt] reports: bad format 404/400

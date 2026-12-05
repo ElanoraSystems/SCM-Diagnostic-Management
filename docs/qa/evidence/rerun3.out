@@ -1,0 +1,55 @@
+eng 43 draft
+code D01-C ['code', 'score', 'grade', 'rationale', 'target', 'not_applicable', 'na_rationale', 'na_approved', 'red_flag', 'red_flag_note', 'participant_answer', 'revision', 'evidence']
+PASS [S01] scoring: PUT {'score': 6, 'grade': 'A'} expect 400
+PASS [S02] scoring: PUT {'score': -1, 'grade': 'A'} expect 400
+PASS [S03] scoring: PUT {'score': 'abc', 'grade': 'A'} expect 400
+PASS [S04] scoring: PUT {'score': 2.5, 'grade': 'A'} expect 400
+PASS [S05] scoring: PUT {'score': 3} expect 400
+PASS [S06] scoring: PUT {'score': 3, 'grade': 'Z'} expect 400
+PASS [S07] scoring: PUT {'score': None, 'grade': 'A'} expect 200
+PASS [S08] scoring: PUT {'score': True, 'grade': 'A'} expect 400
+PASS [S09] scoring: PUT {'not_applicable': True} expect 400
+FAIL [S10] scoring: PUT {'score': 3, 'grade': 'B', 'rationale': 'xxxxxxxxx expect 200  -> 400 application/json '{"rationale":"Keep this to 20000 characters or fewer."}'
+FAIL [S11] scoring: PUT {'score': 3, 'grade': 'B', 'revision': 999} expect 409  -> 400 application/json '{"revision":"Someone else changed this response. Reload and review."}'
+PASS [S12] scoring: PUT {'score': 1e+30, 'grade': 'A'} expect 400
+PASS [S13] scoring: PUT {'score': 3, 'grade': 'B', 'red_flag': 'maybe'} expect 400
+PASS [S14] scoring: PUT {'score': 3, 'grade': 'B', 'target': 99} expect 400
+PASS [S15] scoring: PUT {'score': 3, 'grade': 'B', 'target': 'abc'} expect 400
+PASS [S20] scoring: assessor scores ok
+PASS [S21] rbac: client cannot score
+PASS [S22] rbac: reviewer cannot score
+PASS [S23] scoring: unknown indicator code -> 404 not 500
+PASS [S24] scoring: unknown engagement 404
+PASS [S25] na: approve-na when not N/A (should reject)
+PASS [G01] gates: PUT {'status': 'conditional'} exp 400
+PASS [G02] gates: PUT {'status': 'bogus'} exp 400
+PASS [G03] gates: PUT {'status': 'pass'} exp 200
+PASS [G04] gates: PUT {'due_date': 'not-a-date'} exp 400
+PASS [G05] gates: PUT {'status': 'conditional', 'condition_text': 'c', 'due_date': '2026-13-45'} exp 400
+PASS [G06] gates: PUT {'evidence': ['a']} exp 400
+PASS [G07] gates: PUT {'evidence': [999999]} exp 200
+PASS [G10] gates: unknown gate 404
+PASS [T01] workflow: transition without 'to' -> 400 not 500
+PASS [T02] workflow: transition to unknown status -> 400
+PASS [T03] workflow: draft->published blocked
+PASS [T04] rbac: client cannot submit
+PASS [T05] rbac: funder cannot submit
+PASS [T06] workflow: assessor submits
+PASS [T07] workflow: cannot edit score after submit
+PASS [T08] rbac: assessor cannot start review
+PASS [T09] workflow: reviewer starts review
+PASS [T10] workflow: reviewer approves (distinct from assessor)
+PASS [T11] workflow: double approve rejected
+PASS [T12] immut: approved engagement score edit blocked
+PASS [T13] immut: approved engagement PATCH of tier/name blocked
+PASS [T14] validation: tracking enabled 'yes' -> 400?
+FAIL [T15] sod: lead who is assessor cannot self approve  -> 400 application/json '["Cannot move from submitted to approved."]'
+FAIL [C01] comments: comment create  -> 400 application/json '{"text":"This field is required."}'
+PASS [C02] comments: empty comment -> 400
+PASS [C03] comments: 200KB comment
+PASS [C04] comments: client comment on engagement
+PASS [C05] comments: resolve unknown -> 404
+PASS [C1e] rbac: client reads events
+PASS [C2e] rbac: funder reads events
+PASS [C1a] rbac: client reads audit
+PASS [C2a] rbac: funder reads audit

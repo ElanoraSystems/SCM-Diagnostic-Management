@@ -2,6 +2,23 @@
 
 Date: 2026-12-05 · Branch `claude/epic-pascal-d63t14` · Tester: automated QA (Claude) · **No application code was changed; defects are reported, not fixed.**
 
+## 0. Fix status (added after the fixes)
+
+All 9 confirmed bugs were fixed in the follow-up commit; regression tests are in `backend/tests/test_qa_fixes.py` (48 cases) and the QA scripts were re-run against the fixed code (`docs/qa/evidence/rerun*.out`).
+
+| Bug | Fix | Verified |
+|---|---|---|
+| BUG-01 | New `apps/core/validate.py` validators on every endpoint listed; DRF `EXCEPTION_HANDLER` (`apps/core/exceptions.py`) maps Django `ValidationError`→400 and `ObjectDoesNotExist`→404; unknown indicator/gate codes now 404; missing `to`/`text` keys no longer `KeyError` | QA re-run: no 500 left on these inputs; unit tests |
+| BUG-02 | `target` validated 0–5 at entry; risk engine also clamps legacy bad data so approval cannot crash | test with legacy `target=99` row approves |
+| BUG-03 | `load()` now refuses funders by default; only dashboard, gates, engagement summary, methodology catalogue and reports (still filtered to the funder brief) opt in | test checks 14 endpoints return 403/404 for a funder. **Correction:** the CSV score export for *client viewers* is intended (rationale column withheld) so R07 was a false positive and is not a bug; only the funder access was. |
+| BUG-04/05 | One shared `_clean_engagement()` for create and update; length, range, date-order, finite-number, choice, email/username, channel/destination/language checks; participant numbers must be finite and below 1e15 | parametrised tests (20 create + 20 update cases) |
+| BUG-06 | A user can no longer change their own role | test |
+| BUG-07 | Revoke returns 404 for unknown invitations and writes an audit entry | test |
+| BUG-08 | Risk list grid/card `min-width:0`; badges may wrap | Playwright: mobile scrollWidth 390 = viewport |
+| BUG-09 | Portfolio route is gated by role in the SPA, so clients no longer trigger the 403 | Playwright: no failed requests |
+
+Judgement calls: a hand-typed `enterprise_ref` is still allowed (it is how a second round R2 is created) but must be 1–30 letters, numbers, `.`, `_`, `-`; response `rationale` is capped at 20 000 characters. The concurrent-create failures were SQLite locking; `next_ref()` already uses `select_for_update` inside a transaction, so it should be safe on PostgreSQL (still to be confirmed there). V37 (foreign-organisation assessor) was a false alarm.
+
 ## 1. Scope, environment and method
 
 | Item | Detail |

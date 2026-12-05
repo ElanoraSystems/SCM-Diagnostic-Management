@@ -46,10 +46,14 @@ def gate_dict(g):
             "evidence": [e.pk for e in g.evidence.all()]}
 
 
-def load(request, pk, staff=False):
+def load(request, pk, staff=False, funder_ok=False):
+    """Fetch an engagement the user may see. Funders get only what spec 10.1 allows (gate status, FRI, the funder
+    brief), so every endpoint refuses them unless it opts in with funder_ok=True."""
     eng = get_object_or_404(s.engagements_for(request.user).select_related("client", "methodology"), pk=pk)
     if staff:
         require_staff(request.user)
+    if not funder_ok and request.user.organisation.kind == "funder":
+        raise PermissionDenied("Funders can see gate status, the readiness index and the funder brief only.")
     return eng
 
 
@@ -60,7 +64,7 @@ class Catalogue(APIView):
         """The methodology an engagement is scored against (?engagement=<id>), or the default one for new work."""
         ensure_all()
         if request.query_params.get("engagement"):
-            v = load(request, request.query_params["engagement"]).methodology
+            v = load(request, request.query_params["engagement"], funder_ok=True).methodology
         else:
             v = default_version()
         inds = Indicator.objects.filter(version=v, active=True).select_related("domain", "dimension")
@@ -106,7 +110,7 @@ class EngagementList(APIView):
 
 class EngagementDetail(APIView):
     def get(self, request, pk):
-        return R(eng_dict(load(request, pk)))
+        return R(eng_dict(load(request, pk, funder_ok=True)))
 
     def patch(self, request, pk):
         return R(eng_dict(s.update_engagement(request.user, load(request, pk, staff=True), request.data)))
@@ -184,7 +188,7 @@ class EvidenceVerify(APIView):
 
 class Gates(APIView):
     def get(self, request, pk):
-        eng = load(request, pk)
+        eng = load(request, pk, funder_ok=True)
         if s.editable(eng):
             s.sync_engagement(eng)  # picks up gates added in Settings since the engagement started
         qs = eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence").order_by("gate__code")
@@ -205,7 +209,7 @@ class Calculate(APIView):
 
 class Dashboard(APIView):
     def get(self, request, pk):
-        eng = load(request, pk)
+        eng = load(request, pk, funder_ok=True)
         data = s.dashboard(eng)
         if request.user.organisation.kind == "funder":  # gate status, FRI and headline only (10.1)
             c = data["calc"]
@@ -222,7 +226,7 @@ class Blockers(APIView):
 class Transition(APIView):
     def post(self, request, pk):
         eng = load(request, pk, staff=True)
-        eng = s.transition(request.user, eng, request.data["to"], request.data.get("comment", ""),
+        eng = s.transition(request.user, eng, request.data.get("to"), request.data.get("comment", ""),
                            bool(request.data.get("provisional")))
         return R(eng_dict(eng))
 
@@ -241,7 +245,7 @@ class Comments(APIView):
                    "author": c.author.username if c.author else None, "at": c.at} for c in eng.comments.all()])
 
     def post(self, request, pk):
-        c = s.add_comment(request.user, load(request, pk, staff=True), request.data["text"],
+        c = s.add_comment(request.user, load(request, pk, staff=True), request.data.get("text"),
                           request.data.get("code", ""))
         return R({"id": c.pk}, status=201)
 

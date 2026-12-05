@@ -6,6 +6,7 @@ an approved version is read-only, and "New version" copies everything so changes
 Reference data (lookup lists, KPI definitions) is shared by all versions."""
 
 import re
+from apps.core import validate as cv
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -397,7 +398,7 @@ class VersionOne(APIView):
         if "notes" in request.data:
             v.notes = str(request.data["notes"])
         if "effective_from" in request.data:
-            v.effective_from = request.data["effective_from"] or None
+            v.effective_from = cv.day(request.data["effective_from"], "effective_from")
         v.save()
         return Response(_version_dict(v))
 
