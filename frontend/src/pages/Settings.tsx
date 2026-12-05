@@ -174,7 +174,14 @@ function MethodologyTabs({ tab, version, admin }: { tab: string; version: number
 
 function Indicators({ version, canEdit, domOpts, dimOpts }: { version: number; canEdit: boolean; domOpts: [string, string][]; dimOpts: [string, string][] }) {
   const [dom, setDom] = useState("");
+  const nameOf = (opts: [string, string][], code: string) => (opts.find(([c]) => c === code)?.[1] ?? code).replace(`${code} `, "");
   return (
+    <>
+    <details className="legend" open>
+      <summary>How to read an indicator code</summary>
+      <p className="muted">A code such as <strong>D01-C</strong> has two parts: <strong>D01</strong> is the business area ({nameOf(domOpts, "D01")}) and <strong>C</strong> is the dimension it is judged on ({nameOf(dimOpts, "C")}). There are {domOpts.length} areas and {dimOpts.length} dimensions, so {domOpts.length * dimOpts.length} indicators. The dimensions always appear in this order:</p>
+      <ol className="lens-key">{dimOpts.map(([c, label]) => <li key={c}><strong>{c}</strong> {label.replace(`${c} `, "")}</li>)}</ol>
+    </details>
     <DataEditor version={version} canEdit={canEdit} area="indicators" title="Indicators: what is scored" itemName="indicator" allowDelete
       intro="Each indicator is scored 0–5 against the anchors below, with evidence graded A–D. Critical indicators cap the classification when they score 0 or 1. Switch an indicator off to take it out of assessments; it cannot be deleted once scored."
       filter={(r) => !dom || r.domain === dom}
@@ -199,9 +206,12 @@ function Indicators({ version, canEdit, domOpts, dimOpts }: { version: number; c
         { key: "overlaps_excluded", label: "Overlap note (optional)", type: "textarea" },
       ]}
       newDefaults={{ active: true, weight: "", critical: false }}
-      columns={[["Code", (r) => <strong>{r.code}</strong>], ["Indicator", (r) => r.title], ["Weight", (r) => r.weight],
+      columns={[["Indicator", (r) => <><strong>{r.title}</strong> <small className="code">{r.code}</small></>],
+        ["Area", (r) => <>{nameOf(domOpts, r.domain)} <small className="code">{r.domain}</small></>],
+        ["Dimension", (r) => <>{nameOf(dimOpts, r.dimension)} <small className="code">{r.dimension}</small></>], ["Weight", (r) => r.weight],
         ["Flags", (r) => <span className="badges">{r.critical && <Badge tone="red">▲ critical</Badge>}{r.rapid_screen && <Badge tone="blue">Rapid</Badge>}{r.fri_member && <Badge>FRI</Badge>}</span>],
         ["Status", ACTIVE]]} />
+    </>
   );
 }
 

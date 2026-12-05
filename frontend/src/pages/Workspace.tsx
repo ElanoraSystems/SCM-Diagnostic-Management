@@ -61,7 +61,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       {!editable && <Alert tone="info">This engagement is {eng.status.replace("_", " ")}; scores are read-only.</Alert>}
       <details className="legend">
         <summary>How to read the areas and dimensions</summary>
-        <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair:</p>
+        <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair. A code such as <strong>D01-C</strong> means area D01 judged on Capability; the six dimensions always appear in this order:</p>
         <ul>{(cat.data.dimensions ?? []).map((d: any) => <li key={d.code}><strong>{d.name}</strong>{showCodes && <small className="code"> {d.code}</small>}</li>)}</ul>
       </details>
       <Coverage eng={eng} />

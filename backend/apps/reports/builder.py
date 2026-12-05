@@ -5,6 +5,8 @@ Storyline (RP-04): finding -> evidence -> implication -> action -> expected outc
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from apps.core.codes import indicator_sort_key
+
 from . import charts
 
 PLAIN = {  # owner-facing wording: no jargon, no index arithmetic
@@ -435,7 +437,7 @@ def risk_report(data, draft):
             continue
         doc.h2(f"{lv} risks: {rk['timeframe'][lv]}")
         trs = []
-        for r in sorted(grp, key=lambda r: (-r["risk"], r["code"])):
+        for r in sorted(grp, key=lambda r: (-r["risk"], indicator_sort_key(r["code"]))):
             for n, a in enumerate(_actions(r, draft)):
                 trs.append([f"{r['domain_name']}: {r['title']}" if n == 0 else "", r["today"] if n == 0 else "", _action_text(a),
                             a["owner"] or "Client to confirm", a["due"] or r["timeframe"], a["kpi"]])

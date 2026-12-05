@@ -5,6 +5,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response as R
 from rest_framework.views import APIView
 
+from apps.core.codes import indicator_sort_key
 from apps.core.models import AuditLog
 from apps.core.security import is_staff, require_role, require_staff
 from apps.methodology.models import Dimension, Domain, Gate, Indicator, Question, Segment, SizeThreshold
@@ -76,7 +77,8 @@ class Catalogue(APIView):
                                   "domain_name": i.domain.name, "dimension": i.dimension.code, "weight": str(i.weight),
                                   "critical": i.critical, "rapid_screen": i.rapid_screen, "fri_member": i.fri_member,
                                   "anchors": i.anchors, "evidence_checklist": i.evidence_checklist,
-                                  "participant_question": wording.get(i.code, "")} for i in inds],
+                                  "participant_question": wording.get(i.code, "")}
+                                 for i in sorted(inds, key=lambda i: indicator_sort_key(i.code))],
                   "gates": [{"code": g.code, "name": g.name, "test": g.test, "typical_evidence": g.typical_evidence}
                             for g in Gate.objects.filter(version=v, active=True)],
                   "segments": [{"code": s.code, "name": s.name} for s in Segment.objects.filter(version=v)],
@@ -129,9 +131,8 @@ class Responses(APIView):
         eng = load(request, pk, staff=True)
         if s.editable(eng):
             s.sync_engagement(eng)  # picks up indicators added in Settings since the engagement started
-        qs = (eng.responses.filter(indicator__active=True).select_related("indicator")
-              .prefetch_related("evidence").order_by("indicator__code"))
-        return R([resp_dict(r) for r in qs])
+        qs = eng.responses.filter(indicator__active=True).select_related("indicator").prefetch_related("evidence")
+        return R(sorted((resp_dict(r) for r in qs), key=lambda r: indicator_sort_key(r["code"])))
 
 
 class ResponseOne(APIView):
