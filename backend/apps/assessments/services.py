@@ -115,6 +115,7 @@ def create_engagement(user, data):
         turnover_zar=data.get("turnover_zar"), funding_requested_zar=data.get("funding_requested_zar"),
         period_start=data.get("period_start"), period_end=data.get("period_end"),
         scope=data.get("scope", ""), profile=data.get("profile", {}), methodology=methodology,
+        tracking_enabled=bool(data.get("tracking_enabled", False)),
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
     sync_engagement(eng)
@@ -154,6 +155,16 @@ def update_engagement(user, eng, data):
     eng.size_class, eng.size_provisional = derive_size(eng.methodology, eng.sector, eng.fte, eng.turnover_zar)
     eng.save()
     AuditLog.record(user, "update", eng, {k: str(v) for k, v in data.items()})
+    return eng
+
+
+def set_tracking(user, eng, enabled):
+    require_role(user, "engagement_lead")
+    if not isinstance(enabled, bool):
+        raise ValidationError({"enabled": "Send true or false."})
+    eng.tracking_enabled = enabled
+    eng.save(update_fields=["tracking_enabled"])
+    AuditLog.record(user, "tracking_on" if enabled else "tracking_off", eng, {})
     return eng
 
 

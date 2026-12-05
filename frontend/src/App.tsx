@@ -16,7 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, isStaff, statusTone, toast } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -157,6 +157,11 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
               <Badge>Tier {e.tier}</Badge>
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
               <Badge>revision {e.revision}</Badge>
+              {isStaff() && (can("engagement_lead")
+                ? <button className="chip" aria-pressed={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
+                    onClick={() => api(`engagements/${id}/tracking/`, { body: { enabled: !e.tracking_enabled } }).then(() => { eng.reload(); toast(e.tracking_enabled ? "Delivery tracking off" : "Delivery tracking on"); })}>
+                    Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
+                : <Badge>{e.tracking_enabled ? "tracking on" : "advisory only"}</Badge>)}
             </div>
           </div>
           <Stepper status={e.status} />

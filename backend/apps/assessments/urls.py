@@ -8,6 +8,7 @@ urlpatterns = [
     path("clients/", v.Clients.as_view()),
     path("engagements/", v.EngagementList.as_view()),
     path(E, v.EngagementDetail.as_view()),
+    path(E + "tracking/", v.Tracking.as_view()),
     path(E + "responses/", v.Responses.as_view()),
     path(E + "responses/<str:code>/", v.ResponseOne.as_view()),
     path(E + "responses/<str:code>/approve-na/", v.ApproveNA.as_view()),

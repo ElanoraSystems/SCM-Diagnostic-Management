@@ -22,7 +22,7 @@ def eng_dict(e):
             "period_start": e.period_start, "period_end": e.period_end, "scope": e.scope, "profile": e.profile,
             "status": e.status, "revision": e.revision, "methodology": e.methodology.code,
             "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
-            "owner_consents_annexures": e.owner_consents_annexures}
+            "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled}
 
 
 def resp_dict(r):
@@ -110,6 +110,14 @@ class EngagementDetail(APIView):
 
     def patch(self, request, pk):
         return R(eng_dict(s.update_engagement(request.user, load(request, pk, staff=True), request.data)))
+
+
+class Tracking(APIView):
+    """Turn delivery tracking on or off for one engagement. Allowed at any status: tracking starts after the report."""
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(eng_dict(s.set_tracking(request.user, eng, request.data.get("enabled"))))
 
 
 class Responses(APIView):

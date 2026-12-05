@@ -132,6 +132,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
     const f = new FormData(e.currentTarget);
     const body: any = Object.fromEntries([...f.entries()].filter(([, v]) => v !== ""));
     body.segments = segments;
+    body.tracking_enabled = body.tracking_enabled === "on";
     body.tier = Number(body.tier);
     body.client = Number(clientId);
     body.sector = sector;
@@ -179,6 +180,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
       <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>
       <Field label="Scope"><input name="scope" /></Field>
+      <label className="inline span2"><input type="checkbox" name="tracking_enabled" /> Also track delivery after the report (development plans, KPIs, baseline, re-assessments, imports). Leave off for advice-only work; you can change it later.</label>
       <Field label="Period start"><input name="period_start" type="date" /></Field>
       <Field label="Period end"><input name="period_end" type="date" /></Field>
       <div className="form-actions span2">
