@@ -1,6 +1,7 @@
 import csv
 
 from apps.core import validate as cv
+from apps.core.codes import indicator_sort_key
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -359,6 +360,6 @@ class Export(APIView):
         resp["Content-Disposition"] = f'attachment; filename="{eng.reference}-scores.csv"'
         w = csv.writer(resp)
         w.writerow(["indicator", "score", "grade", "target"] + (["rationale"] if is_staff(request.user) else []))
-        for r in eng.responses.select_related("indicator").order_by("indicator__code"):
+        for r in sorted(eng.responses.select_related("indicator"), key=lambda r: indicator_sort_key(r.indicator.code)):
             w.writerow([r.indicator.code, r.score, r.grade, r.target] + ([r.rationale] if is_staff(request.user) else []))
         return resp

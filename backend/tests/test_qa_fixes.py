@@ -141,3 +141,17 @@ def test_report_pdf_and_docx_carry_the_logo_and_page_border(world, eng):
 
     z = zipfile.ZipFile(io.BytesIO(render.to_docx(d)))
     assert "w:pgBorders" in z.read("word/document.xml").decode()
+
+
+def test_indicator_lists_use_the_methodology_order_not_alphabetical(world, eng):
+    from apps.core.codes import indicator_sort_key
+
+    assert sorted(["D01-V", "D01-C", "D01-SA", "D01-G", "D01-I", "D01-E", "D02-SA"], key=indicator_sort_key) == [
+        "D01-SA", "D01-G", "D01-C", "D01-E", "D01-I", "D01-V", "D02-SA"]
+    got = [r["code"] for r in api(world.assessor).get(f"/api/engagements/{eng['id']}/responses/").json()]
+    assert got == sorted(got, key=indicator_sort_key) and got[:3] == ["D01-SA", "D01-G", "D01-C"]
+    cat = api(world.assessor).get("/api/methodology/current/").json()
+    assert [d["code"] for d in cat["dimensions"]] == ["SA", "G", "C", "E", "I", "V"]
+    assert [i["code"] for i in cat["indicators"]][:3] == ["D01-SA", "D01-G", "D01-C"]
+    rows = api(world.madmin).get("/api/settings/indicators/").json()["items"]
+    assert [r["code"] for r in rows][:2] == ["D01-SA", "D01-G"]

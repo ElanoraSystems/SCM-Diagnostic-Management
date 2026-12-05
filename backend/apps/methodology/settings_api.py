@@ -7,6 +7,7 @@ Reference data (lookup lists, KPI definitions) is shared by all versions."""
 
 import re
 from apps.core import validate as cv
+from apps.core.codes import indicator_sort_key
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -254,6 +255,8 @@ class ResourceList(APIView):
         if spec.get("fk"):
             qs = qs.select_related(*spec["fk"])
         rows = [serialise(o, spec) for o in qs]
+        if name == "indicators":
+            rows.sort(key=lambda r: indicator_sort_key(r["code"]))
         return Response({"version": v.pk if v else None, "editable": bool(v is None or v.status in EDITABLE),
                          "items": rows})
 
