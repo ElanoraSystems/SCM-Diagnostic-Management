@@ -136,3 +136,13 @@ def test_register_ships_the_matrix_levels(world, eng):
     m = reg["matrix"]
     assert len(m) == 25 and m["5-5"] == "Critical" and m["1-1"] == "Low" and m["4-4"] == "High"
     assert all(r["target_risk"] <= r["risk"] for r in reg["rows"] if r["risk"] is not None)
+
+
+def test_calculation_trace_is_never_empty_and_tier1_shows_no_classification(world, eng):
+    score_all(world.assessor, eng["id"])
+    t2 = api(world.assessor).get(u(eng, "dashboard/")).json()["calc"]["trace"]
+    assert any(x.startswith("Headline capped") for x in t2) and any(x.startswith("FRI") for x in t2)
+    r1 = api(world.lead).post("/api/engagements/", {"name": "T1", "client": world.client.pk, "tier": 1, "segments": ["S2"]}, format="json").json()
+    score_all(world.assessor, r1["id"])
+    t1 = api(world.assessor).get(u(r1, "dashboard/")).json()["calc"]["trace"]
+    assert t1 and not any("class" in x.lower() and "Tier 1" not in x for x in t1) and "Rapid Screen" in t1[-1]
