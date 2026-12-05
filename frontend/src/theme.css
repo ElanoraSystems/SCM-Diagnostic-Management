@@ -526,3 +526,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   body { background: #fff; }
 }
 .top5 .rk-pill { white-space: nowrap; flex: none; }
+@keyframes flashRow { 0%, 60% { box-shadow: 0 0 0 3px var(--blue-600); background: var(--info-bg); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.flash { animation: flashRow 3s ease-out; border-radius: var(--r-md); scroll-margin-top: 90px; }
+.fix-link { margin-left: 8px; font-weight: 600; white-space: nowrap; cursor: pointer; }

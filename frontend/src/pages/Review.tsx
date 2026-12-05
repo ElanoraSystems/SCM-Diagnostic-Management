@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { api, useLoad } from "../api";
-import { Alert, Badge, Field, Table, can, useAction } from "../ui";
+import { Alert, Badge, Field, Table, can, goTo, useAction } from "../ui";
 
 const NEXT: Record<string, [string, string, string[]][]> = {
   draft: [["submitted", "Submit for review", ["assessor", "engagement_lead"]]],
@@ -39,7 +39,8 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
         <h3>Publication checks</h3>
         {(blockers.data ?? []).length === 0 && !blockers.error && <p>No blockers: final publication is allowed once approved.</p>}
         <Alert>{blockers.error}</Alert>
-        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber">{b.code.replace(/_/g, " ")}</Badge> {b.message}</li>)}</ul>
+        {(blockers.data ?? []).length > 0 && !["draft", "returned"].includes(eng.status) && <p className="muted">Each check has a link that takes you to the item. Scores and ratings are locked once an assessment is approved, so an engagement lead must reopen it to make the change, then submit and approve it again.</p>}
+        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber">{b.code.replace(/_/g, " ")}</Badge> {b.message}{fixLink(b, eng)}</li>)}</ul>
       </section>
       <section className="card">
         <h2>Review comments</h2>
@@ -60,4 +61,24 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
       </section>
     </>
   );
+}
+
+/** Where to go to fix a publication check. Returns null when the fix is on this page or needs no navigation. */
+function fixLink(b: { code: string; message: string }, eng: any) {
+  const iv = b.message.match(/#(\d+)/)?.[1];
+  const ind = b.message.match(/\b(D\d{2}-[A-Z]{1,2})\b/)?.[1];
+  const gate = b.message.match(/Gate (G\d+)/)?.[1];
+  let to: [string, string, string?] | null = null;  // [label, hash, focus]
+  if (b.code === "legal_register") {
+    if (!can("methodology_admin")) return <span className="muted"> A methodology administrator reviews these in Settings → Legal register.</span>;
+    to = ["Open the legal register", "/settings/legal"];
+  }
+  else if (iv) to = [`Open intervention #${iv}`, `/e/${eng.id}/delivery`, `iv:${iv}`];
+  else if (gate) to = [`Open gate ${gate}`, `/e/${eng.id}/workspace`, `gate:${gate}`];
+  else if (b.code === "critical_gap_no_p1") to = ["Open interventions", `/e/${eng.id}/delivery`, ind ? `ivs:${ind}` : "ivs:"];
+  else if (ind) to = [`Open ${ind}`, `/e/${eng.id}/workspace`, `ind:${ind}`];
+  else if (b.code === "critical_unassessed") to = ["Open scoring", `/e/${eng.id}/workspace`];
+  if (!to) return null;
+  const [label, hash, focus] = to;
+  return <button className="link fix-link" onClick={() => goTo(hash, focus)}>{label} →</button>;
 }

@@ -1,7 +1,7 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 
 import { api, round1, useLoad, useLookups } from "../api";
-import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, useAction } from "../ui";
+import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
@@ -10,7 +10,7 @@ export default function Delivery({ eng }: { eng: any }) {
     ? [["findings", "Findings and causes"], ["interventions", "Interventions"],
        ...(track ? [["data", "Material flow and KPIs"], ["plans", "VCAM plans"], ["people", "Beneficiaries"], ["integrations", "Imports and hand-off"]] as [string, string][] : [])]
     : [["findings", "Findings"], ...(track ? [["plans", "Plans"]] as [string, string][] : [])];
-  const [tab, setTab] = useState("findings");
+  const [tab, setTab] = useState(() => (peekFocus("iv:") !== null || peekFocus("ivs:") !== null ? "interventions" : "findings"));
   const editable = ["draft", "returned"].includes(eng.status);
   return (
     <>
@@ -193,8 +193,10 @@ function InterventionRow({ eng, i, editable, reload }: any) {
     return act.run(() => api(`${url}decide/`, { body: { status, reason: r } }).then(reload), status === "approved" ? "Recommendation approved" : "Recommendation rejected");
   };
   const ro = !editable || i.status !== "proposed";
+  const ref = useRef<HTMLDivElement>(null);
+  const target = useFocusTarget("iv:", i.id, ref);
   return (
-    <div className={`ind ${i.override_p1 ? "critical" : ""}`}>
+    <div ref={ref} id={`iv-${i.id}`} className={`ind ${i.override_p1 ? "critical" : ""}`}>
       <div className="row">
         <Badge tone={i.priority === "P1" ? "red" : i.priority === "P2" ? "amber" : "grey"}>{i.priority || "unrated"}</Badge>
         <Badge tone="blue">{i.kind}</Badge> <strong>{i.indicator_code}</strong>
@@ -215,7 +217,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
         <Field label="Cost range (only if evidenced)"><input disabled={ro} value={v.cost_range ?? ""} onChange={(e) => set("cost_range", e.target.value)} /></Field>
         <Field label="Benefit assumption"><input disabled={ro} value={v.benefit ?? ""} onChange={(e) => set("benefit", e.target.value)} /></Field>
       </div>
-      <details>
+      <details open={target || undefined}>
         <summary>Priority score inputs (1–5; any missing rating blocks the IPS)</summary>
         <div className="grid4">
           {IPS.map(([k, l]) => (

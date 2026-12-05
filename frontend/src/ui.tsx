@@ -261,3 +261,28 @@ export const STAGES: Record<number, string> = {
 };
 export const statusTone = (s: string) =>
   ({ published: "green", approved: "green", draft: "grey", returned: "amber", submitted: "blue", technical_review: "blue" } as Record<string, string>)[s] ?? "grey";
+
+
+/* "Take me there": a link sets a focus target, the destination page scrolls to it and flashes it once. */
+const FOCUS_KEY = "scm.focus";
+export function goTo(href: string, focus?: string) {
+  if (focus) sessionStorage.setItem(FOCUS_KEY, focus);
+  window.location.hash = href;
+}
+export function peekFocus(prefix: string): string | null {
+  const f = sessionStorage.getItem(FOCUS_KEY);
+  return f && f.startsWith(prefix) ? f.slice(prefix.length) : null;
+}
+/** Scroll to and highlight the element when this is the one the user was sent to. Returns true while it is the target. */
+export function useFocusTarget(prefix: string, id: string | number, ref: { current: HTMLElement | null }): boolean {
+  const mine = peekFocus(prefix) === String(id);
+  useEffect(() => {
+    if (!mine || !ref.current) return;
+    const el = ref.current;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("flash");
+    const t = window.setTimeout(() => { el.classList.remove("flash"); sessionStorage.removeItem(FOCUS_KEY); }, 3200);
+    return () => window.clearTimeout(t);
+  }, [mine]);  // eslint-disable-line react-hooks/exhaustive-deps
+  return mine;
+}
