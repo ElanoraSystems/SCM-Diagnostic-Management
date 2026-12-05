@@ -107,6 +107,17 @@ class MgmtReview(APIView):
                                                 request.data.get("reason", "")), MRESP))
 
 
+class Risk(APIView):
+    """Risk register and heat map data. Staff see it live; client users only the approved snapshot's register;
+    funders do not see it (they get the funding view)."""
+
+    def get(self, request, pk):
+        from .riskregister import current
+
+        eng, staff = load_for_findings(request, pk)
+        return R(current(eng, live=staff and request.query_params.get("live") == "1"))
+
+
 class Recommend(APIView):
     def post(self, request, pk):
         made = s.recommend(request.user, load(request, pk, staff=True))

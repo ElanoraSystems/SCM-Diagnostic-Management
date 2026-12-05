@@ -10,6 +10,7 @@ urlpatterns = [
     path(E + "findings/<int:fid>/causes/<int:cid>/", v.Causes.as_view()),
     path(E + "findings/<int:fid>/responses/", v.MgmtResponses.as_view()),
     path(E + "findings/<int:fid>/responses/<int:rid>/review/", v.MgmtReview.as_view()),
+    path(E + "risk/", v.Risk.as_view()),
     path(E + "recommend/", v.Recommend.as_view()),
     path(E + "interventions/", v.Interventions.as_view()),
     path(E + "interventions/<int:iid>/", v.InterventionOne.as_view()),

@@ -6,7 +6,8 @@ from apps.assessments.models import Engagement, Snapshot
 User = settings.AUTH_USER_MODEL
 
 TYPES = [("owner", "SMME Owner Feedback Brief"), ("funder", "Funder / Executive Brief"),
-         ("full", "Full Diagnostic Report"), ("vcam", "VCAM Hand-over Pack"), ("annexure", "Technical Annexure")]
+         ("full", "Full Diagnostic Report"),
+         ("risk", "Risk Assessment & Corrective Action Report"), ("vcam", "VCAM Hand-over Pack"), ("annexure", "Technical Annexure")]
 TEMPLATE_VERSION = "1.0"
 
 

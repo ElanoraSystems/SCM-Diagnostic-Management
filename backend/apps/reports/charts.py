@@ -81,6 +81,39 @@ def heatmap(rows, dims):
     return _png(fig)
 
 
+RISK_COLOURS = {"Critical": ("#b3261e", "white"), "High": ("#e08a2e", NAVY), "Medium": ("#f0cf5c", NAVY),
+                "Low": ("#8cc29a", NAVY), "Not assessed": ("#e4e7ec", GREY), "N/A": ("#f4f5f7", GREY)}
+RISK_SHORT = {"Critical": "Crit", "High": "High", "Medium": "Med", "Low": "Low", "Not assessed": "?", "N/A": "N/A"}
+
+
+def risk_heatmap(rows, dims):
+    """rows: list of (area label, [ (level, risk score or None, critical) per dimension ]). The level is
+    printed in every cell, so the chart never relies on colour alone; a grey '?' means not assessed."""
+    if not rows:
+        return _empty()
+    fig, ax = plt.subplots(figsize=(7.2, 0.5 * len(rows) + 1.5))
+    for r, (label, cells) in enumerate(rows):
+        for c, (level, risk, crit) in enumerate(cells):
+            fill, ink = RISK_COLOURS.get(level, RISK_COLOURS["N/A"])
+            ax.add_patch(plt.Rectangle((c, len(rows) - 1 - r), 1, 1, facecolor=fill, edgecolor="white", lw=2))
+            txt = RISK_SHORT.get(level, "")
+            if risk is not None:
+                txt += f" {risk}"
+            ax.text(c + 0.5, len(rows) - 0.5 - r, txt + ("*" if crit else ""), ha="center", va="center", fontsize=8,
+                    color=ink, fontweight="bold" if level in ("Critical", "High") else "normal")
+    ax.set_xlim(0, len(dims))
+    ax.set_ylim(0, len(rows))
+    ax.set_xticks([i + 0.5 for i in range(len(dims))])
+    ax.set_xticklabels([d.replace(" ", "\n", 1) for d in dims], fontsize=8)
+    ax.xaxis.tick_top()
+    ax.set_yticks([len(rows) - 0.5 - i for i in range(len(rows))])
+    ax.set_yticklabels([r[0] for r in rows], fontsize=8)
+    ax.tick_params(length=0)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    return _png(fig)
+
+
 def gap_chart(gaps):
     if not gaps or not sum(gaps.values()):
         return _empty("No maturity gaps against approved targets")

@@ -37,6 +37,8 @@ export default function Dashboard({ eng }: { eng: any }) {
   const headline = c.headline ?? c.arithmetic_class;
   const colour = BAND_COLOUR[headline] ?? "#305890";
   const cells = Object.entries(d.data.heatmap);
+  const dn = (code: string) => d.data.domain_names?.[code] ?? code;
+  const dimName = (code: string) => d.data.dimension_names?.[code] ?? code;
   return (
     <>
       <section className="card">
@@ -62,7 +64,7 @@ export default function Dashboard({ eng }: { eng: any }) {
               <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>
               <Kpi label="Total maturity gap" value={num(c.total_gap)} decimals={0} />
             </div>
-            {(c.open_critical_gaps ?? []).length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}. These cap the classification and need containment first.</Alert>}
+            {(c.open_critical_gaps ?? []).length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}. See Risk and actions for what each one means and the fix. These cap the classification and need containment first.</Alert>}
           </>
         )}
       </section>
@@ -74,8 +76,8 @@ export default function Dashboard({ eng }: { eng: any }) {
             const s = num(v.score);
             return (
               <div key={code} className="bar">
-                <span className="barlabel">{code}</span>
-                <div className="track" role="img" aria-label={`${code} ${s === null ? "not assessed" : round1(v.score)}`}><div className={`fill ${s === null ? "" : bandFill(bandOf(s))}`} style={{ width: `${s ?? 0}%` }} /></div>
+                <span className="barlabel" title={code}>{dn(code)}</span>
+                <div className="track" role="img" aria-label={`${dn(code)} ${s === null ? "not assessed" : round1(v.score)}`}><div className={`fill ${s === null ? "" : bandFill(bandOf(s))}`} style={{ width: `${s ?? 0}%` }} /></div>
                 <span>{s === null ? "Not assessed" : <><strong>{round1(v.score)}</strong> <span className="muted">· coverage {round1(Number(v.coverage) * 100)}%</span></>}</span>
               </div>
             );
@@ -85,7 +87,7 @@ export default function Dashboard({ eng }: { eng: any }) {
           <h2>Maturity gaps vs targets</h2>
           {Object.entries(c.gap_by_domain ?? {}).length === 0 && <p className="muted">No targets set, or no gaps.</p>}
           {Object.entries(c.gap_by_domain ?? {}).map(([k, v]: any) => (
-            <div key={k} className="bar"><span className="barlabel">{k}</span><div className="track"><div className="fill blue" style={{ width: `${Math.min(100, v * 8)}%` }} /></div><strong>{v}</strong></div>
+            <div key={k} className="bar"><span className="barlabel" title={k}>{dn(k)}</span><div className="track"><div className="fill blue" style={{ width: `${Math.min(100, v * 8)}%` }} /></div><strong>{v}</strong></div>
           ))}
           <h4>Intervention priorities</h4>
           <div className="row">
@@ -99,14 +101,14 @@ export default function Dashboard({ eng }: { eng: any }) {
         <p className="muted">Maturity 0–5 by domain and dimension. ▲ marks critical indicators; values are printed, never colour alone.</p>
         <div className="scroll">
           <table className="heat">
-            <thead><tr><th />{DIMS.map((x) => <th key={x}>{x}</th>)}</tr></thead>
+            <thead><tr><th />{DIMS.map((x) => <th key={x} title={x}>{dimName(x)}</th>)}</tr></thead>
             <tbody>
               {cells.map(([dom, row]: any, r) => (
                 <tr key={dom}>
-                  <th>{dom}</th>
+                  <th title={dom}>{dn(dom)}</th>
                   {DIMS.map((dim, i) => {
                     const x = row[dim];
-                    return <td key={dim} style={{ ["--i" as any]: r * 6 + i }} className={x?.score == null ? "h-null" : `h-${x.score}`} title={x ? `${x.code}${x.gap ? ` · gap ${x.gap}` : ""}` : ""}>{x?.na ? "N/A" : x?.score ?? "—"}{x?.critical ? "▲" : ""}</td>;
+                    return <td key={dim} style={{ ["--i" as any]: r * 6 + i }} className={x?.score == null ? "h-null" : `h-${x.score}`} title={x ? `${dn(dom)} · ${dimName(dim)} (${x.code})${x.gap ? ` · gap ${x.gap}` : ""}` : ""}>{x?.na ? "N/A" : x?.score ?? "—"}{x?.critical ? "▲" : ""}</td>;
                   })}
                 </tr>
               ))}
@@ -118,7 +120,7 @@ export default function Dashboard({ eng }: { eng: any }) {
       {isStaff() && (
         <section className="card">
           <h2>Assessment progress</h2>
-          <Table head={["Domain", "Scored", "N/A", "Scored without evidence"]} rows={Object.entries(d.data.progress).map(([k, p]: any) => [`${k} ${p.name}`, `${p.scored} / ${p.total}`, p.na, p.missing_evidence > 0 ? <Badge tone="amber">{p.missing_evidence}</Badge> : "0"])} />
+          <Table head={["Domain", "Scored", "N/A", "Scored without evidence"]} rows={Object.entries(d.data.progress).map(([k, p]: any) => [dn(k), `${p.scored} / ${p.total}`, p.na, p.missing_evidence > 0 ? <Badge tone="amber">{p.missing_evidence}</Badge> : "0"])} />
           <details><summary>Calculation trace</summary><pre>{(c.trace ?? []).join("\n")}</pre></details>
         </section>
       )}
