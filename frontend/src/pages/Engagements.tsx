@@ -52,6 +52,7 @@ export default function Engagements() {
         <Stat label="Approved" value={count(["approved"])} icon="check" accent="#1b7a52" />
         <Stat label="Published" value={count(["published"])} icon="shield" accent="#102038" />
       </div>
+      <Attention all={all} />
       <section className="card">
         <div className="toolbar">
           <label className="search" aria-label="Search engagements">
@@ -83,6 +84,28 @@ export default function Engagements() {
         )}
       </section>
     </>
+  );
+}
+
+/** What this person should do next, by role. Hidden when there is nothing waiting. */
+function Attention({ all }: { all: any[] }) {
+  const who = can("assessor") ? { title: "To score", note: "Engagements open for scoring", names: ["draft", "returned"], tab: "workspace" }
+    : can("reviewer") ? { title: "Waiting for your review", note: "Submitted and in technical review", names: ["submitted", "technical_review"], tab: "review" }
+    : can("engagement_lead") ? { title: "Needs your decision", note: "Submitted, in review or approved, not yet published", names: ["submitted", "technical_review", "approved"], tab: "review" }
+    : can("client_viewer", "client_contributor") ? { title: "Your reports", note: "Published and ready to read", names: ["published"], tab: "dashboard" }
+    : null;
+  const mine = who ? all.filter((e) => who.names.includes(e.status)) : [];
+  if (!who || mine.length === 0) return null;
+  return (
+    <section className="card attention" aria-label={who.title}>
+      <h2>{who.title} <Badge tone="blue">{mine.length}</Badge></h2>
+      <p className="muted">{who.note}</p>
+      <ul>
+        {mine.slice(0, 5).map((e) => (
+          <li key={e.id}><a href={`#/e/${e.id}/${who.tab}`}><strong>{e.name}</strong> <span className="muted">{e.client.name} · {e.reference}</span></a></li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

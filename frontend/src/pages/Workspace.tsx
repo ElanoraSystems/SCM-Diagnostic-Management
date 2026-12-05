@@ -217,6 +217,7 @@ function Evidence({ eng }: { eng: any }) {
       )}
       <Alert>{list.error}</Alert>
       <Table
+        empty="No evidence on file yet. Add a document, photo or note above, then link it to the indicators it supports."
         head={["#", "Title", "Type", "Grade", "Linked to", "Verified", ""]}
         rows={(list.data ?? []).map((e) => [
           e.id, e.title, lk.list("evidence_kind").find((k) => k.code === e.kind)?.label ?? e.kind, e.grade, e.responses.join(", ") || "—",

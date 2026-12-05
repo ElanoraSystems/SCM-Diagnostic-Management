@@ -102,7 +102,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Table({ head, rows, onRow }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void }) {
+export function Table({ head, rows, onRow, empty }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string }) {
   return (
     <div className="scroll">
       <table>
@@ -112,7 +112,7 @@ export function Table({ head, rows, onRow }: { head: string[]; rows: ReactNode[]
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={head.length} className="empty-cell">Nothing here yet.</td>
+              <td colSpan={head.length} className="empty-cell">{empty ?? "Nothing here yet."}</td>
             </tr>
           )}
           {rows.map((r, i) => (
