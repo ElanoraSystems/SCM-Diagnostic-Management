@@ -2,7 +2,10 @@ import { FormEvent, useMemo, useState } from "react";
 
 import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
+import { Coverage } from "./Invitations";
 import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, useAction } from "../ui";
+
+const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const [tab, setTab] = useState("scoring");
@@ -61,6 +64,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
         <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair:</p>
         <ul>{(cat.data.dimensions ?? []).map((d: any) => <li key={d.code}><strong>{d.name}</strong>{showCodes && <small className="code"> {d.code}</small>}</li>)}</ul>
       </details>
+      <Coverage eng={eng} />
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
       <div className="chips area-chips">
         {domains.map((d) => (
@@ -115,7 +119,16 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
       {ind.question && <p className="guidance"><strong>Assess:</strong> {ind.question}</p>}
       {ind.evidence_checklist?.length > 0 && <p className="muted"><strong>Look for:</strong> {ind.evidence_checklist.join(" · ")}</p>}
       {resp.participant_answer && (
-        <p className="selfreport">Participant said: <strong>{String(resp.participant_answer.answer)}</strong> ({resp.participant_answer.mode}). Self-reported, not a score.{ind.participant_question && <> Asked: “{ind.participant_question}”</>}</p>
+        <div className="said">
+          <div className="row"><strong>What participants said</strong> <Badge tone="amber">Grade C: interview only</Badge></div>
+          <blockquote>“{ANSWER_WORD[String(resp.participant_answer.answer)] ?? String(resp.participant_answer.answer)}”{ind.participant_question && <> <span className="muted">in answer to: {ind.participant_question}</span></>}</blockquote>
+          <small className="muted">
+            {resp.participant_answer.who ? `${resp.participant_answer.who}${resp.participant_answer.role ? `, ${String(resp.participant_answer.role).replace("_", " ")}` : ""} · ` : ""}
+            {resp.participant_answer.at ? `${new Date(resp.participant_answer.at).toLocaleDateString()} · ` : ""}
+            {resp.participant_answer.mode === "assisted" ? "completed with an officer" : "self-completed"} · self-reported, not a score
+          </small>
+          {!["A", "B"].includes(resp.grade) && <small className="nudge">To reach Grade B, add one reliable document or observation under Evidence and link it to this indicator.</small>}
+        </div>
       )}
       <div className="scores" role="radiogroup" aria-label={`Score for ${ind.code}`}>
         {[0, 1, 2, 3, 4, 5].map((s) => (

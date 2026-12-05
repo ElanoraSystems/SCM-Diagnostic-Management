@@ -13,5 +13,6 @@ urlpatterns = [
     path("engagements/<int:pk>/invitations/", v.Invitations.as_view()),
     path("engagements/<int:pk>/invitations/<int:iid>/", v.AssistedView.as_view()),
     path("engagements/<int:pk>/invitations/<int:iid>/answers/", v.AssistedAnswers.as_view()),
+    path("engagements/<int:pk>/invitations/<int:iid>/resend/", v.Resend.as_view()),
     path("engagements/<int:pk>/invitations/<int:iid>/revoke/", v.Revoke.as_view()),
 ]

@@ -73,6 +73,60 @@ def invite(user, eng, data):
     return inv, (token if settings.DEBUG else None)
 
 
+def _new_credentials(inv):
+    """Only hashes are stored, so a reminder needs a fresh link and code; the old ones stop working."""
+    token, code = secrets.token_urlsafe(24), f"{secrets.randbelow(10**6):06d}"
+    inv.token_hash, inv.code_hash, inv.attempts = _h(token), _h(code), 0
+    inv.code_expires = timezone.now() + CODE_TTL
+    inv.save(update_fields=["token_hash", "code_hash", "attempts", "code_expires"])
+    return token, code
+
+
+@transaction.atomic
+def resend(user, inv):
+    """Reminder or lost code: issue a new link and one-time code through the same channel."""
+    require_role(user, "assessor", "engagement_lead")
+    if inv.revoked:
+        raise ValidationError("This invitation was revoked. Send a new one.")
+    rs = getattr(inv, "response_set", None)
+    if rs is not None and rs.status == "submitted":
+        raise ValidationError("This participant has already submitted.")
+    token, code = _new_credentials(inv)
+    link = f"{settings.PUBLIC_URL}/#/p/{token}"
+    send_message(inv.channel, inv.destination,
+                 f"A reminder to complete your questionnaire: {link}\nYour new one-time code is {code}. It expires in 7 days.")
+    AuditLog.record(user, "invite_resend", inv, {"channel": inv.channel})
+    return (token if settings.DEBUG else None)
+
+
+def progress_row(inv):
+    """What staff need to see per invitation: where the participant is and which parts are done."""
+    rs = getattr(inv, "response_set", None)
+    qs = questions_for(inv)
+    answered = {a.question_id for a in rs.answers.all()} if rs is not None else set()
+    parts = []
+    for p in content.ROUTES[inv.route]:
+        pq = [q for q in qs if q["part"] == p and not q.get("special")]
+        if pq:
+            parts.append({"part": p, "answered": sum(1 for q in pq if q["id"] in answered), "total": len(pq)})
+    if inv.revoked:
+        status = "revoked"
+    elif rs is not None and rs.status == "submitted":
+        status = "submitted"
+    elif inv.code_expires < timezone.now():
+        status = "expired"
+    elif rs is not None and answered:
+        status = "in_progress"
+    elif rs is not None:
+        status = "opened"
+    else:
+        status = "invited"
+    return {"status": status, "name": inv.beneficiary.full_name, "role": inv.beneficiary.role, "parts": parts,
+            "answered": sum(p["answered"] for p in parts), "total": sum(p["total"] for p in parts),
+            "opened_at": inv.last_used, "submitted_at": getattr(rs, "submitted_at", None),
+            "expires": inv.code_expires, "can_resend": status in ("invited", "opened", "in_progress", "expired")}
+
+
 def start(token, code):
     """Returns (session, error). Failures are returned, not raised: every request is atomic, and raising
     would roll back the failed-attempt counter and defeat the lockout."""
@@ -275,7 +329,8 @@ def submit(inv):
             code = r.indicator.code
             a = answered.get(f"B2.{code}")
             if a is not None:  # self-report only: the score stays null until the officer verifies
-                r.participant_answer = {"answer": a.value, "mode": rs.mode, "at": timezone.now().isoformat()}
+                r.participant_answer = {"answer": a.value, "mode": rs.mode, "at": timezone.now().isoformat(),
+                                        "who": ben.reference, "role": ben.role}
                 r.save(update_fields=["participant_answer"])
         eng.profile = {**(eng.profile or {}), "questionnaire": {k: v for k, v in vals.items() if k.startswith(("B1.", "D"))}}
         eng.save(update_fields=["profile"])

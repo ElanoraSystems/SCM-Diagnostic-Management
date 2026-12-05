@@ -296,7 +296,7 @@ tr.clickable { cursor: pointer; }
 .kpis > div::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--blue-500), var(--sky-400)); }
 .kpis small { display: block; color: var(--muted); font-size: 0.78rem; font-weight: 600; margin-bottom: 4px; }
 .kpis strong { font-size: 1.5rem; font-weight: 750; letter-spacing: -0.02em; }
-.bar { display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr) 210px; gap: 12px; align-items: center; margin: 7px 0; font-size: 0.85rem; }
+.pbar { display: grid; grid-template-columns: minmax(110px, 190px) minmax(0, 1fr) 210px; gap: 12px; align-items: center; margin: 7px 0; font-size: 0.85rem; }
 .barlabel { font-weight: 650; }
 .track { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; height: 12px; overflow: hidden; }
 .fill { height: 100%; border-radius: 999px; background: var(--blue-600); transform-origin: left; animation: growX 0.9s var(--ease) both; }
@@ -483,3 +483,18 @@ ul.plain { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .how li.now { border-color: var(--primary); background: var(--sky-50); }
 .how a { text-decoration: none; color: inherit; display: block; }
 @media (max-width: 720px) { .how { grid-template-columns: 1fr 1fr; } .legend ul { columns: 1; } }
+
+/* Phase 2: participant progress and views */
+.pgbar { height: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 6px 0; }
+.pgbar span { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+.coverage { margin: 8px 0 12px; font-size: 0.9rem; }
+.invites { display: grid; gap: 10px; margin: 10px 0; }
+.invite { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
+.invite.revoked { opacity: 0.6; }
+.invite .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.parts { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.parts span { font-size: 0.76rem; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.parts .some { color: #8a5a00; border-color: #e8a33d; } .parts .done { color: #1d6b45; border-color: #3a9d6a; }
+.said { border-left: 4px solid #e8a33d; background: var(--surface-2); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.said blockquote { margin: 4px 0; font-size: 1rem; }
+.said .nudge { display: block; margin-top: 4px; color: var(--primary); }
