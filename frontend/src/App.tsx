@@ -132,12 +132,17 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   if (eng.error) return <section className="card"><Alert>{eng.error}</Alert><a href="#/">Back to engagements</a></section>;
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
-  const tabs: [string, string][] = isStaff()
-    ? [["workspace", "Assessment"], ["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["questionnaire", "Participants"], ["review", "Review"], ["reports", "Reports"]]
+  // Pages (routes) keep their old addresses so existing links work; stages group them in the order the work happens.
+  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", delivery: "Recommended actions", review: "Review and approval", reports: "Reports" };
+  const stages: [string, string, string[]][] = isStaff()
+    ? [["gather", "1. Gather", ["questionnaire"]], ["assess", "2. Assess", ["workspace"]], ["findings", "3. Findings", ["dashboard", "risk"]],
+       ["advise", "4. Recommendations", ["delivery"]], ["report", "5. Report", ["review", "reports"]]]
     : Me.kind === "funder"
-      ? [["dashboard", "Funding view"], ["reports", "Reports"]]
-      : [["dashboard", "Dashboard"], ["risk", "Risk and actions"], ["delivery", "Findings and plans"], ["reports", "Reports"]];
+      ? [["findings", "Funding view", ["dashboard"]], ["report", "Reports", ["reports"]]]
+      : [["findings", "Findings", ["dashboard", "risk"]], ["advise", "Recommendations", ["delivery"]], ["report", "Reports", ["reports"]]];
+  const tabs: [string, string][] = stages.flatMap(([, , ps]) => ps.map((k) => [k, pages[k]] as [string, string]));
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
+  const stage = stages.find(([, , ps]) => ps.includes(active))!;
   return (
     <>
       <section className="card">
@@ -155,14 +160,12 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
           </div>
           <Stepper status={e.status} />
         </div>
-        {isStaff() && (
-          <ol className="how" aria-label="How an engagement works">
-            {([["questionnaire", "1. Invite", "Send the questionnaire to the people who know the business."], ["workspace", "2. Score", "Read their answers, add evidence, score each indicator."], ["review", "3. Review", "A reviewer checks the scores and approves."], ["reports", "4. Report", "Give the client the findings and recommended actions."]] as [string, string, string][]).map(([k, t, d]) => (
-              <li key={k} className={k === active ? "now" : ""}><a href={`#/e/${id}/${k}`}><strong>{t}</strong>{d}</a></li>
-            ))}
-          </ol>
+        <Tabs tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
+        {stage[2].length > 1 && (
+          <nav className="subtabs" aria-label={`${stage[1]} sections`}>
+            {stage[2].map((k) => <a key={k} href={`#/e/${id}/${k}`} className={k === active ? "on" : ""} aria-current={k === active ? "page" : undefined}>{pages[k]}</a>)}
+          </nav>
         )}
-        <Tabs tabs={tabs} active={active} onChange={(k) => (window.location.hash = `/e/${id}/${k}`)} />
       </section>
       <div className="page-enter" key={active}>
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}

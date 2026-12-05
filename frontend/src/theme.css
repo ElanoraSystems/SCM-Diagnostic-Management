@@ -498,3 +498,9 @@ ul.plain { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
 .said { border-left: 4px solid #e8a33d; background: var(--surface-2); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .said blockquote { margin: 4px 0; font-size: 1rem; }
 .said .nudge { display: block; margin-top: 4px; color: var(--primary); }
+
+/* Phase 3: stage navigation */
+.subtabs { display: flex; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.subtabs a { padding: 5px 14px; border-radius: 999px; font-size: 0.84rem; font-weight: 600; text-decoration: none; color: var(--muted); border: 1px solid var(--border-strong); background: var(--surface); }
+.subtabs a:hover { background: var(--sky-50); color: var(--navy-900); }
+.subtabs a.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
