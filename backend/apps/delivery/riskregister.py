@@ -19,6 +19,7 @@ METHOD = {
     "area": "A business area takes the level of its worst indicator, and shows how many indicators sit at each level.",
     "gap": "Gap = required maturity minus current maturity. Required is the engagement target; where none is set, "
            "3 for critical and funding-readiness indicators and 2 for the rest.",
+    "target": "Target after actions: the same impact, with likelihood re-read at the required maturity. It shows how far the corrective actions should move the risk; it is a plan, not a result.",
     "unknown": "An indicator with no usable score is 'Not assessed', never Low.",
 }
 
@@ -102,7 +103,8 @@ def register(eng):
     for code, b in summary["dimensions"].items():
         b["name"] = dims[code].name
     top = rk.rank(rows, 10)
-    return {"method": METHOD, "levels": rk.LEVELS, "timeframe": rk.TIMEFRAME, "meaning": rk.MEANING,
+    matrix = {f"{l}-{i}": rk.level_of(l * i) for l in range(1, 6) for i in range(1, 6)}
+    return {"matrix": matrix, "method": METHOD, "levels": rk.LEVELS, "timeframe": rk.TIMEFRAME, "meaning": rk.MEANING,
             "summary": summary, "rows": rows, "top": [r["code"] for r in top], "headline": headline(summary, rows),
             "dimension_names": {c: d.name for c, d in dims.items()}}
 

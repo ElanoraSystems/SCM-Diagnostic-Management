@@ -80,11 +80,12 @@ def rate(i):
            "target": i.target}
     if i.na:
         return {**out, "level": "N/A", "likelihood": None, "impact": None, "risk": None, "gap": None,
-                "confidence": None, "override": None}
+                "confidence": None, "override": None, "target_likelihood": None, "target_risk": None, "target_level": None}
     scored = i.score is not None and i.grade != "D"
     if not scored:
         return {**out, "level": "Not assessed", "likelihood": None, "impact": impact_of(i.weight, i.critical, i.fri, i.red_flag),
                 "risk": None, "gap": None, "confidence": "none", "override": None,
+                "target_likelihood": None, "target_risk": None, "target_level": None,
                 "score": None if i.grade == "D" else i.score}
     lik = LIKELIHOOD[i.score]
     imp = impact_of(i.weight, i.critical, i.fri, i.red_flag)
@@ -94,7 +95,13 @@ def rate(i):
     if i.red_flag and level != "Critical":
         level, override = "Critical", "Red flag raised by the assessor"
     confidence = "high" if i.grade in OK_GRADES else "low"
-    return {**out, "level": level, "likelihood": lik, "impact": imp, "risk": risk,
+    # Where the risk lands once the corrective actions bring the practice up to the required maturity.
+    # A red flag stays Critical until the assessor clears it, so it never improves on paper.
+    t_lik = LIKELIHOOD[max(i.score, req)] if not i.red_flag else lik
+    t_risk = t_lik * imp
+    return {**out, "target_likelihood": t_lik, "target_risk": t_risk,
+            "target_level": level_of(t_risk) if not i.red_flag else "Critical",
+            "level": level, "likelihood": lik, "impact": imp, "risk": risk,
             "gap": max(0, req - i.score), "confidence": confidence, "override": override}
 
 

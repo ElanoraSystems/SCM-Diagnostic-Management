@@ -13,12 +13,24 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
   const [level, setLevel] = useState<string>("");
   const [area, setArea] = useState<string>("");
   const [cell, setCell] = useState<string>("");
+  const [mode, setMode] = useState<"current" | "target">("current");
+  const [mx, setMx] = useState<string>(""); // "likelihood-impact" cell selected on the matrix
+  const [dimF, setDimF] = useState<string>("");
+  const [critOnly, setCritOnly] = useState(false);
+  const [appetite, setAppetite] = useState<number>(() => Number(localStorage.getItem("rk-appetite") ?? 6));
+  const setApp = (v: number) => { setAppetite(v); localStorage.setItem("rk-appetite", String(v)); };
+  const pos = (r: any): [number, number] | null => {
+    const l = mode === "current" ? r.likelihood : r.target_likelihood;
+    return l == null || r.impact == null ? null : [l, r.impact];
+  };
 
   const rows: any[] = d.data?.rows ?? [];
   const shown = useMemo(
-    () => rows.filter((r) => (!level || r.level === level) && (!area || r.domain === area) && (!cell || r.code === cell))
+    () => rows.filter((r) => (!level || r.level === level) && (!area || r.domain === area) && (!cell || r.code === cell)
+        && (!dimF || r.dimension === dimF) && (!critOnly || r.critical) && (!mx || pos(r)?.join("-") === mx))
       .sort((a, b) => (b.risk ?? -1) - (a.risk ?? -1) || a.code.localeCompare(b.code)),
-    [rows, level, area, cell],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, level, area, cell, dimF, critOnly, mx, mode],
   );
   if (d.error) return <section className="card"><Alert>{d.error}</Alert></section>;
   if (!d.data) return <section className="card"><Skeleton lines={6} /></section>;
@@ -29,8 +41,13 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
   const dims: [string, string][] = Object.entries(reg.dimension_names);
   const areas: [string, any][] = Object.entries(reg.summary.domains);
   const byCell: Record<string, any> = Object.fromEntries(rows.map((r) => [r.code, r]));
-  const clear = () => { setLevel(""); setArea(""); setCell(""); };
-  const filtered = !!(level || area || cell);
+  const clear = () => { setLevel(""); setArea(""); setCell(""); setMx(""); setDimF(""); setCritOnly(false); };
+  const filtered = !!(level || area || cell || mx || dimF || critOnly);
+  // Matrix population: the risks that pass the area / dimension / critical filters, placed by the chosen view.
+  const pool = rows.filter((r) => pos(r) && (!area || r.domain === area) && (!dimF || r.dimension === dimF) && (!critOnly || r.critical));
+  const at = (l: number, i: number) => pool.filter((r) => pos(r)!.join("-") === `${l}-${i}`);
+  const outside = pool.filter((r) => (mode === "current" ? r.risk : r.target_risk) > appetite);
+  const unrated = rows.filter((r) => r.level === "Not assessed").length;
 
   return (
     <>
@@ -50,7 +67,58 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
       </section>
 
       <section className="card">
-        <h2>Risk heat map</h2>
+        <div className="row spread">
+          <h2>Risk matrix</h2>
+          <div className="seg" role="group" aria-label="Which position to plot">
+            <button className={mode === "current" ? "on" : ""} aria-pressed={mode === "current"} onClick={() => { setMx(""); setMode("current"); }}>Current</button>
+            <button className={mode === "target" ? "on" : ""} aria-pressed={mode === "target"} onClick={() => { setMx(""); setMode("target"); }}>Target after actions</button>
+          </div>
+        </div>
+        <p className="muted">{mode === "current" ? "Where each risk stands today." : "Where each risk should land once its corrective action brings the practice up to the required level. A plan, not a result."} Select a square to list its risks below.</p>
+        <div className="rk-mx-wrap">
+          <div className="rk-mx-grid" role="grid" aria-label="Likelihood by impact risk matrix">
+            <span className="rk-axis y">Likelihood</span>
+            {[5, 4, 3, 2, 1].map((l) => (
+              <div key={l} className="rk-mx-row" role="row">
+                <span className="rk-tick" role="rowheader">{l}</span>
+                {[1, 2, 3, 4, 5].map((i) => {
+                  const here = at(l, i);
+                  const lv = reg.matrix[`${l}-${i}`];
+                  const out = l * i > appetite;
+                  return (
+                    <button key={i} role="gridcell" className={`rk-mx ${cls(lv)} ${out ? "out" : ""} ${mx === `${l}-${i}` ? "sel" : ""}`} disabled={here.length === 0}
+                      aria-label={`Likelihood ${l}, impact ${i}, ${lv}${out ? ", outside appetite" : ""}: ${here.length} risk${here.length === 1 ? "" : "s"}`}
+                      title={here.length ? here.slice(0, 8).map((r) => `${r.domain_name}: ${r.title}`).join("\n") + (here.length > 8 ? `\n+${here.length - 8} more` : "") : `${lv} (${l} × ${i} = ${l * i})`}
+                      onClick={() => { setLevel(""); setArea(""); setCell(""); setMx(mx === `${l}-${i}` ? "" : `${l}-${i}`); }}>
+                      <b>{here.length || ""}</b><small>{l * i}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            <div className="rk-mx-row"><span className="rk-tick" />{[1, 2, 3, 4, 5].map((i) => <span key={i} className="rk-tick">{i}</span>)}</div>
+            <span className="rk-axis x">Impact</span>
+          </div>
+          <aside className="rk-mx-side">
+            <label className="rk-field">Risk appetite: tolerate up to <b>{appetite}</b>
+              <input type="range" min={1} max={20} value={appetite} onChange={(e) => setApp(Number(e.target.value))} aria-label="Risk appetite score" />
+              <small className="muted">Squares with a dashed edge score above this. Saved on this device only.</small>
+            </label>
+            <p className={outside.length ? "rk-out" : "muted"}><b>{outside.length}</b> of {pool.length} risk{pool.length === 1 ? "" : "s"} outside appetite</p>
+            <label className="rk-field">Business area
+              <select value={area} onChange={(e) => { setMx(""); setArea(e.target.value); }}><option value="">All areas</option>{areas.map(([c, a]) => <option key={c} value={c}>{a.name}</option>)}</select>
+            </label>
+            <label className="rk-field">Dimension
+              <select value={dimF} onChange={(e) => { setMx(""); setDimF(e.target.value); }}><option value="">All dimensions</option>{dims.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+            </label>
+            <label className="rk-check"><input type="checkbox" checked={critOnly} onChange={(e) => { setMx(""); setCritOnly(e.target.checked); }} /> Critical indicators only</label>
+            {unrated > 0 && <p className="muted">{unrated} indicator{unrated === 1 ? " is" : "s are"} not assessed and not plotted.</p>}
+          </aside>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Risk heat map by area</h2>
         <p className="muted">Each row is a business area; each column is a way of looking at it. The level is written in every cell, so it never depends on colour alone. Select a cell or an area to see the problem, the gap and the fix below. ▲ marks critical indicators.</p>
         <div className="scroll">
           <table className="heat rk-heat">

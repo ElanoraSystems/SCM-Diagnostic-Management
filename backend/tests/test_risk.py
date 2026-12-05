@@ -117,3 +117,22 @@ def test_risk_report_renders_with_problem_gap_and_action(world, published):  # n
     api(world.lead).post(u(published, f"reports/{rid}/approve/"))
     assert api(world.viewer).get(u(published, f"reports/{rid}/download/pdf/")).status_code == 200
     assert api(world.funder_user).get(u(published, f"reports/{rid}/download/pdf/")).status_code in (403, 404)
+
+
+def test_target_position_after_actions():
+    r = rk.rate(ri(1, critical=True))  # Informal critical control, required 3
+    assert (r["likelihood"], r["risk"], r["level"]) == (4, 20, "Critical")
+    assert (r["target_likelihood"], r["target_risk"], r["target_level"]) == (2, 10, "Medium")
+    met = rk.rate(ri(4, critical=True))  # already above the required level: no change
+    assert met["target_likelihood"] == met["likelihood"] and met["target_level"] == met["level"]
+    flag = rk.rate(ri(1, critical=True, red_flag=True))
+    assert flag["target_level"] == "Critical"  # a red flag does not improve on paper
+    assert rk.rate(ri(None))["target_level"] is None
+
+
+def test_register_ships_the_matrix_levels(world, eng):
+    score_all(world.assessor, eng["id"])
+    reg = api(world.assessor).get(u(eng, "risk/")).json()
+    m = reg["matrix"]
+    assert len(m) == 25 and m["5-5"] == "Critical" and m["1-1"] == "Low" and m["4-4"] == "High"
+    assert all(r["target_risk"] <= r["risk"] for r in reg["rows"] if r["risk"] is not None)
