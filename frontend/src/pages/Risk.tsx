@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { useLoad } from "../api";
-import { Alert, Badge, EmptyState, Skeleton } from "../ui";
+import { Alert, Badge, EmptyState, Skeleton, isStaff } from "../ui";
 
 const LEVELS = ["Critical", "High", "Medium", "Low"] as const;
 const SHORT: Record<string, string> = { Critical: "Critical", High: "High", Medium: "Medium", Low: "Low", "Not assessed": "Not assessed", "N/A": "N/A" };
@@ -17,6 +17,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
   const [mx, setMx] = useState<string>(""); // "likelihood-impact" cell selected on the matrix
   const [dimF, setDimF] = useState<string>("");
   const [critOnly, setCritOnly] = useState(false);
+  const [all, setAll] = useState(false);
   const [appetite, setAppetite] = useState<number>(() => Number(localStorage.getItem("rk-appetite") ?? 6));
   const setApp = (v: number) => { setAppetite(v); localStorage.setItem("rk-appetite", String(v)); };
   const pos = (r: any): [number, number] | null => {
@@ -67,6 +68,20 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
       </section>
 
       <section className="card">
+        <h2>Where to act first</h2>
+        <ol className="top5">
+          {(reg.top as string[]).slice(0, 5).map((c) => byCell[c]).filter(Boolean).map((r: any) => (
+            <li key={r.code}>
+              <span className={`rk-pill ${cls(r.level)}`}>{r.level} · {r.risk}</span>
+              <div><strong>{r.domain_name}: {r.title}</strong><small className="muted"> {r.gap ? `${r.gap} level${r.gap > 1 ? "s" : ""} short of required` : "meets required level"} · {r.timeframe}</small>
+                {r.actions[0] && <div className="muted">Recommended: {r.actions[0].text}</div>}</div>
+            </li>
+          ))}
+        </ol>
+        {goReports && <button className="secondary no-print" onClick={goReports}>{isStaff() ? "Generate the risk report" : "Download the risk report"}</button>}
+      </section>
+
+      <section className="card">
         <div className="row spread">
           <h2>Risk matrix</h2>
           <div className="seg" role="group" aria-label="Which position to plot">
@@ -100,10 +115,10 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
             <span className="rk-axis x">Impact</span>
           </div>
           <aside className="rk-mx-side">
-            <label className="rk-field">Risk appetite: tolerate up to <b>{appetite}</b>
+            {isStaff() && <label className="rk-field">Risk appetite: tolerate up to <b>{appetite}</b>
               <input type="range" min={1} max={20} value={appetite} onChange={(e) => setApp(Number(e.target.value))} aria-label="Risk appetite score" />
               <small className="muted">Squares with a dashed edge score above this. Saved on this device only.</small>
-            </label>
+            </label>}
             <p className={outside.length ? "rk-out" : "muted"}><b>{outside.length}</b> of {pool.length} risk{pool.length === 1 ? "" : "s"} outside appetite</p>
             <label className="rk-field">Business area
               <select value={area} onChange={(e) => { setMx(""); setArea(e.target.value); }}><option value="">All areas</option>{areas.map(([c, a]) => <option key={c} value={c}>{a.name}</option>)}</select>
@@ -157,12 +172,12 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
           <h2>Problems, gaps and corrective actions {filtered && <span className="muted">· {shown.length} of {rows.length}</span>}</h2>
           <span className="row">
             {filtered && <button className="secondary" onClick={clear}>Show all</button>}
-            {goReports && <button className="secondary" onClick={goReports}>Generate the risk report</button>}
+            
           </span>
         </div>
         {shown.length === 0 && <p className="muted">Nothing matches that selection.</p>}
         <div className="rk-list">
-          {shown.map((r) => (
+          {(filtered || all ? shown : shown.slice(0, 10)).map((r) => (
             <article key={r.code} className={`rk-card ${cls(r.level)}`}>
               <header>
                 <span className={`rk-pill ${cls(r.level)}`}>{r.level}{r.risk != null ? ` · ${r.risk}` : ""}</span>
@@ -211,6 +226,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
             </article>
           ))}
         </div>
+        {!filtered && !all && shown.length > 10 && <button className="secondary no-print" onClick={() => setAll(true)}>Show all {shown.length} indicators</button>}
       </section>
     </>
   );

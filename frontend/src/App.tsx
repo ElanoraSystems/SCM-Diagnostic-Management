@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, useLoad } from "./api";
 import { Icon, IconName } from "./icons";
 import Dashboard from "./pages/Dashboard";
+import Actions from "./pages/Actions";
 import Risk from "./pages/Risk";
 import Delivery from "./pages/Delivery";
 import Engagements from "./pages/Engagements";
@@ -133,13 +134,13 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
   // Pages (routes) keep their old addresses so existing links work; stages group them in the order the work happens.
-  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", delivery: "Recommended actions", review: "Review and approval", reports: "Reports" };
+  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: isStaff() ? "Findings and working detail" : "Shared findings", review: "Review and approval", reports: "Reports" };
   const stages: [string, string, string[]][] = isStaff()
     ? [["gather", "1. Gather", ["questionnaire"]], ["assess", "2. Assess", ["workspace"]], ["findings", "3. Findings", ["dashboard", "risk"]],
-       ["advise", "4. Recommendations", ["delivery"]], ["report", "5. Report", ["review", "reports"]]]
+       ["advise", "4. Recommendations", ["actions", "delivery"]], ["report", "5. Report", ["review", "reports"]]]
     : Me.kind === "funder"
       ? [["findings", "Funding view", ["dashboard"]], ["report", "Reports", ["reports"]]]
-      : [["findings", "Findings", ["dashboard", "risk"]], ["advise", "Recommendations", ["delivery"]], ["report", "Reports", ["reports"]]];
+      : [["findings", "Findings", ["dashboard", "risk"]], ["advise", "Recommendations", ["actions", "delivery"]], ["report", "Reports", ["reports"]]];
   const tabs: [string, string][] = stages.flatMap(([, , ps]) => ps.map((k) => [k, pages[k]] as [string, string]));
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
   const stage = stages.find(([, , ps]) => ps.includes(active))!;
@@ -171,6 +172,7 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
         {active === "dashboard" && <Dashboard eng={e} />}
         {active === "risk" && <Risk eng={e} goReports={() => (window.location.hash = `/e/${id}/reports`)} />}
+        {active === "actions" && <Actions eng={e} />}
         {active === "delivery" && <Delivery eng={e} />}
         {active === "questionnaire" && <Invitations eng={e} />}
         {active === "review" && <Review eng={e} reloadEng={eng.reload} />}
