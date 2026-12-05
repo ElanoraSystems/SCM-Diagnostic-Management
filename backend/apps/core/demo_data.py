@@ -161,6 +161,9 @@ def seed_questionnaires(users, log=print):
     return done
 
 
+DEMO_NAMES = {sc["name"] for sc in SCENARIOS} | {"Demo Recyclers: baseline diagnostic"}
+
+
 def _scores(sc, rng):
     out = {}
     for d, row in TF01.items():

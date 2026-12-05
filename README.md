@@ -33,6 +33,15 @@ Back up with `manage.py backup_db` and prove restores with `manage.py verify_bac
 
 Local development needs none of this: `manage.py` keeps DEBUG on by default.
 
+### Demo data
+
+`python manage.py seed_demo` creates seven fictional clients (published to draft, plus a Rapid Screen) with scores, evidence,
+findings, interventions, reports and questionnaire submissions. It runs freely in development (`DJANGO_DEBUG=1`, password
+`demo-pass-2026` or `DEMO_PASSWORD`). On a deployment it needs `SEED_DEMO_DATA=1` and your own strong `DEMO_PASSWORD`, and it
+refuses if the database holds any engagement that is not demo data (`SEED_DEMO_DATA=force` overrides that for a disposable test database). Demo data cannot be deleted afterwards (approved snapshots
+are protected), so put it on a separate demo database, never next to real client records. The Blueprint runs it on start-up
+when `SEED_DEMO_DATA=1`; it is idempotent.
+
 ### Deploying on Render
 
 `render.yaml` is a Render Blueprint for the whole application:

@@ -63,6 +63,12 @@ services:
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
+      # optional demo portfolio of fictional clients (leave both blank on a real deployment; demo data cannot be
+      # removed once created, so use a separate demo database). Needs SEED_DEMO_DATA=1 and your own strong DEMO_PASSWORD.
+      - key: SEED_DEMO_DATA
+        sync: false
+      - key: DEMO_PASSWORD
+        sync: false
       # email for invitations, one-time codes and set-password links
       - key: DEFAULT_FROM_EMAIL
         sync: false
