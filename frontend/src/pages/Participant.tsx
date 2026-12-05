@@ -15,6 +15,9 @@ export type QuestionnaireIO = {
 const ICON: Record<string, string> = { yes: "✓", no: "✕", partly: "◐", sometimes: "◐", dk: "?", na: "–", own: "☺", help: "☺☺", not_yet: "🌱", never: "✕", always: "✓", unsure: "?", none: "∅", pns: "·" };
 const TONE: Record<string, string> = { yes: "pos", always: "pos", no: "neg", never: "neg", partly: "mid", sometimes: "mid" };
 
+const PART_TITLE: Record<string, string> = { A: "About you", B: "Your business", C: "This month's figures", D: "Papers and funding", E: "Your site", F: "Challenges and plans" };
+const plainSection = (s: string) => s.replace(/^[A-F]\d*\s+(\d{2}\s+)?/, "");
+
 /** Public portal: link + one-time code, no account. */
 export default function Participant({ token }: { token: string }) {
   const [ready, setReady] = useState(!!participantToken.get());
@@ -67,6 +70,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
   const [busy, setBusy] = useState(false);
   const [lang, setLang] = useState("");
   const [checks, setChecks] = useState<any>(null);
+  const [overview, setOverview] = useState(true); // landing screen after consent, and a way back from any question
 
   const load = (l?: string) =>
     io.load(l).then((v) => { setView(v); setAnswers(v.answers ?? {}); }).catch((e) => { if (e.status === 401 || e.status === 403) onExpired?.(); setError(errText(e.body ?? e.message)); });
@@ -94,7 +98,6 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     return <Consent assisted={assisted} view={view} busy={busy} error={error} onAgree={(c) => guard(() => io.consent(c).then(() => load(lang || undefined)))} />;
   }
 
-  const q = questions[idx];
   const missing = questions.filter((x) => !x.optional && !(x.id in answers));
   const save = async (qid?: string) => {
     const id = qid ?? q?.id;
@@ -125,13 +128,60 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     );
   }
 
+  if (overview) {
+    const parts: { part: string; sections: { name: string; first: number; firstOpen: number; total: number; done: number }[] }[] = [];
+    questions.forEach((x, i) => {
+      let pt = parts.find((y) => y.part === x.part);
+      if (!pt) parts.push((pt = { part: x.part, sections: [] }));
+      let sec = pt.sections.find((y) => y.name === x.section);
+      if (!sec) pt.sections.push((sec = { name: x.section, first: i, firstOpen: -1, total: 0, done: 0 }));
+      sec.total++;
+      if (x.id in answers) sec.done++;
+      else if (sec.firstOpen < 0) sec.firstOpen = i;
+    });
+    const done = questions.filter((x) => x.id in answers).length;
+    const next = questions.findIndex((x) => !(x.id in answers));
+    return (
+      <section className="card">
+        <h2>{done === 0 ? "What we will ask" : "Where you are"}</h2>
+        <p className="muted">{questions.length} questions in {parts.reduce((n, x) => n + x.sections.length, 0)} short sections. Your answers are saved as you go, so you can stop and come back with the same link. You can start with any section.</p>
+        <div className="track"><div className="fill blue" style={{ width: `${(done / Math.max(1, questions.length)) * 100}%` }} /></div>
+        <p className="muted">{done} of {questions.length} answered</p>
+        {parts.map((pt) => (
+          <div key={pt.part} className="ov-part">
+            <h3>{PART_TITLE[pt.part] ?? `Part ${pt.part}`}</h3>
+            <ul className="ov-list">
+              {pt.sections.map((sec) => {
+                const full = sec.done === sec.total;
+                return (
+                  <li key={sec.name}>
+                    <button className={`ov-row ${full ? "done" : ""}`} onClick={() => { setIdx(sec.firstOpen >= 0 ? sec.firstOpen : sec.first); setOverview(false); }}>
+                      <span className="ov-tick" aria-hidden>{full ? "✓" : sec.done ? "…" : "○"}</span>
+                      <span className="ov-name">{plainSection(sec.name)}</span>
+                      <span className="muted">{full ? "Done" : `${sec.done} of ${sec.total}`}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+        <div className="row between qnav">
+          <span />
+          <button className="bigbtn" onClick={() => { setIdx(next >= 0 ? next : 0); setOverview(false); }}>{done === 0 ? "Start" : next >= 0 ? "Continue" : "Review my answers"}</button>
+        </div>
+      </section>
+    );
+  }
+
+  const q = questions[idx];
   const sectionQs = questions.filter((x) => x.section === q.section);
   const cur = answers[q.id]?.value;
   return (
     <section className="card">
       <div className="row between">
-        <span className="muted">{q.section}</span>
-        <span className="muted">{idx + 1} of {questions.length}</span>
+        <span className="muted">{plainSection(q.section)}</span>
+        <span className="muted"><button className="link" onClick={async () => { if (await save()) setOverview(true); }}>All sections</button> · {idx + 1} of {questions.length}</span>
       </div>
       <div className="track"><div className="fill blue" style={{ width: `${((idx + 1) / questions.length) * 100}%` }} /></div>
       <h2 className="qtext">{q.text}{q.optional && <small className="muted"> (optional)</small>}</h2>
@@ -216,7 +266,7 @@ function Consent({ view, assisted, busy, error, onAgree }: { view: any; assisted
         <div><strong>Your answers are safe</strong><p>Your personal information is kept private and used only for this programme.</p></div>
         <div><strong>Help, not a promise</strong><p>Answering does not guarantee money, jobs or equipment.</p></div>
       </div>
-      <label className="inline big"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I agree to take part, after the purpose and privacy were explained.</label>
+      <label className="inline consent-line"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I agree to take part, after the purpose and privacy were explained.</label>
       {hasSpecial && (
         <label className="inline"><input type="checkbox" checked={special} onChange={(e) => setSpecial(e.target.checked)} /> I also agree to answer the optional question about a long-term condition. It is kept private and shown to funders only as group totals.</label>
       )}
