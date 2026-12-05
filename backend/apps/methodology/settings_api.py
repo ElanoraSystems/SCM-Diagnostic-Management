@@ -288,10 +288,11 @@ class ResourceOne(APIView):
         if v is not None:
             _need_editable(v)
         old_weight = getattr(obj, "weight", None)
-        _apply(name, spec, obj, request.data, v, creating=False)
-        _save(obj)
-        if name == "bands":
-            _check_bands_after(v)
+        with transaction.atomic():  # a change that breaks the zero-band rule is rolled back, not half-applied
+            _apply(name, spec, obj, request.data, v, creating=False)
+            _save(obj)
+            if name == "bands":
+                _check_bands_after(v)
         if name == "dimensions" and request.data.get("propagate_weight") and old_weight != obj.weight:
             Indicator.objects.filter(version=v, dimension=obj, weight=old_weight).update(weight=obj.weight)
         _sync_after(name, v)
@@ -306,10 +307,10 @@ class ResourceOne(APIView):
         try:
             with transaction.atomic():
                 obj.delete()
+                if name == "bands":
+                    _check_bands_after(v)  # raises, and so rolls the delete back, if no zero band would remain
         except ProtectedError:
             raise Conflict("This item is used by assessments and cannot be deleted. Switch it off (inactive) instead.")
-        if name == "bands":
-            _check_bands_after(v)
         AuditLog.record(request.user, "settings_delete", obj, {"area": name})
         return Response(status=204)
 
