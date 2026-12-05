@@ -85,7 +85,8 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
         res = domain_result(items)
         if res is not None:
             domains[d] = res
-            trace.append(f"{d}: score={res['score']} coverage={res['coverage']} ({res['scored']}/{res['applicable']})")
+            trace.append(f"{d}: score {'not assessed' if res['score'] is None else r1(res['score'])}, coverage {r1(res['coverage'] * 100)}% "
+                     f"({res['scored']} of {res['applicable']} indicators scored)")
     if not domains:
         return {"status": "not_assessed", "message": "No applicable indicators: no rating can be produced.",
                 "trace": trace}

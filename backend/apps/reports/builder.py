@@ -373,6 +373,15 @@ def risk_report(data, draft):
     return doc
 
 
+def trace_lines(data):
+    """The calculation trace in words: domain codes become plain names, and an empty trace is said, not left blank."""
+    out = []
+    for line in data["calc"].get("trace") or []:
+        code, sep, rest = line.partition(":")
+        out.append(f"{dname(code, data)}:{rest}" if sep and code in (data.get("domain_names") or {}) else line)
+    return out or ["No calculation steps were recorded for this snapshot (approved before the trace was extended). Re-approve to include them."]
+
+
 def annexure_into(doc, data, short=False):
     doc.h1("Annexures")
     doc.h2("Indicator scores")
@@ -384,9 +393,9 @@ def annexure_into(doc, data, short=False):
               [[x["id"], x["title"], x["kind"], x["grade"], "yes" if x["verified"] else "no", x["sha256"][:12]] for x in data["evidence"]])
     doc.h2("Approval history")
     doc.table(["When", "From", "To", "By", "Comment"], [[h["at"][:16], h["from"], h["to"], h["by"], h["comment"]] for h in data["history"]])
+    doc.h2("How the result was calculated")
+    doc.bullets(trace_lines(data))
     if not short:
-        doc.h2("Calculation trace")
-        doc.bullets(data["calc"].get("trace", []))
         doc.h2("Rule and register versions")
         doc.table(["Item", "Version / status"], [["Methodology", f"{data['methodology']['code']} ({data['methodology']['status']})"]] +
                   [[x["instrument"][:80], x["review_status"]] for x in data["legal_register"]])
