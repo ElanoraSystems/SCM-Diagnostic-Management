@@ -46,6 +46,121 @@ SCENARIOS = [
 ]
 
 
+# Participants per engagement. state: submitted | in_progress | invited | help (asked for an officer)
+PARTICIPANTS = {
+    "Acme Recyclers: buy-back centre diagnostic": [("Thandi Nkosi", "owner", "individual", "submitted", "self")],  # engagement is published: only Part A is stored
+    "Phakama Reclaimers Co-op: first diagnostic": [
+        ("Lerato Mokoena", "member", "individual", "submitted", "assisted"), ("Sipho Dlamini", "waste_picker", "individual", "submitted", "self"),
+        ("Nomsa Khumalo", "owner", "business", "submitted", "assisted"), ("Bongani Zulu", "member", "individual", "help", "self")],
+    "Soweto Glass Drop-off: baseline diagnostic": [
+        ("Palesa Molefe", "owner", "individual_business", "submitted", "self"), ("Themba Ndlovu", "worker", "individual", "in_progress", "self"),
+        ("Zanele Sithole", "worker", "individual", "invited", "self")],
+    "Ubuntu Plastics: rapid screen": [("Ruan Botha", "owner", "business", "submitted", "self")],
+    "Demo Recyclers: baseline diagnostic": [("Ayanda Mthembu", "owner", "business", "submitted", "self"),
+                                            ("Kagiso Mahlangu", "worker", "individual", "submitted", "self")],
+}
+YES_RANK = {"yes": 3, "partly": 2, "no": 1}
+
+
+def _answer(qn, rng, score_of, fte, balanced):
+    """A plausible answer for one question. Indicator questions follow the officer's score, a little optimistically,
+    so the assessor sees realistic self-report-versus-evidence differences."""
+    qid, t = qn["id"], qn["type"]
+    opts = [o[0] for o in qn.get("options") or []]
+    ind = qn.get("indicator")
+    if ind:
+        sc = score_of.get(ind)
+        pick = "dk" if sc is None else "yes" if sc >= 3 else "partly" if sc == 2 else "no"
+        if sc is not None and rng.random() < 0.3:  # optimism
+            pick = {"no": "partly", "partly": "yes"}.get(pick, pick)
+        return pick if pick in opts else rng.choice(opts), rng.random() < 0.2
+    if qid == "C.month":
+        return "2026-11-01", False
+    if qid.startswith("C1."):
+        _, m, f = qid.split(".")
+        if m not in ("pet", "cardboard", "glass"):
+            return None, False
+        base = {"pet": 4200, "cardboard": 6500, "glass": 3100}[m]
+        return {"received": base, "sold": int(base * 0.82), "sales": int(base * 0.82 * {"pet": 4.2, "cardboard": 1.6, "glass": 0.9}[m])}.get(f), True
+    c2 = {"C2.opening": 1000, "C2.received": 13800, "C2.sold": 11316, "C2.residue": 900, "C2.other_out": 100,
+          "C2.closing": 2484 if balanced else 1100}
+    if qid in c2:
+        return c2[qid], True
+    if qid == "C4.paid_total":
+        return 21000, False
+    if qid == "C4.paid_electronic":
+        return 6000, False
+    if qid == "C4.paid_cash":
+        return 15000, False
+    if qid == "C5.injuries_lost":
+        return rng.choice([0, 1, 2]), False
+    if qid == "C5.hours":
+        return 3200, False
+    if t == "scale":
+        return rng.choice(opts), False
+    if t == "choice":
+        return rng.choice(opts), False
+    if t == "multi":
+        return rng.sample(opts, min(len(opts), rng.randint(1, 2))), False
+    if t == "date":
+        return "2026-11-01", False
+    if t in ("number", "kg", "money"):
+        if "year" in qid:
+            return rng.randint(2012, 2024), False
+        if qid in ("B1.paid_perm",):
+            return fte, False
+        if t == "money":
+            return rng.choice([4500, 18000, 85000, 240000, 1200000]), True
+        if t == "kg":
+            return rng.choice([350, 1800, 9000]), True
+        return rng.randint(1, 8), False
+    return {"B2.D01.goal": "Get a registered site and a second baler.", "B2.D01.blocker": "No money for the licence application.",
+            "B1.registration": "2019/123456/07", "B1.site_address": "12 Industrial Road", "B1.municipality": "City of Johannesburg",
+            "B1.district": "Region F"}.get(qid, "Demo answer"), False
+
+
+def seed_questionnaires(users, log=print):
+    """Invitations in every state, answered the way real participants would. Skips engagements that already have any."""
+    from apps.questionnaire import services as q
+    from apps.questionnaire.models import ResponseSet
+
+    q.send_message = lambda *a, **k: None  # no emails or texts from seed data
+    done = 0
+    for name, people in PARTICIPANTS.items():
+        eng = Engagement.objects.filter(name=name).first()
+        if eng is None or eng.invitations.exists():
+            continue
+        rng = random.Random("q:" + name)
+        score_of = {r.indicator.code: r.score for r in eng.responses.select_related("indicator")}
+        for who, role, route, state, mode in people:
+            n = eng.invitations.count() + 1
+            # ponytail: invite() without the one-time code step; consent and answers go through the real services
+            inv, _ = q.invite(users["lee"], eng, {"channel": "email", "destination": f"demo.{eng.pk}.{n}@example.test", "route": route,
+                                                  "role": role, "name": who})
+            if state == "invited":
+                continue
+            rs = ResponseSet.objects.get_or_create(invitation=inv)[0]
+            rs.mode = mode
+            rs.save()
+            q.give_consent(inv, {"agreed": True, "special_info": False})
+            qs = [x for x in q.questions_for(inv) if not x.get("special")]
+            if state == "in_progress":
+                qs = qs[: len(qs) // 3]
+            payload = {}
+            for qn in qs:
+                v, est = _answer(qn, rng, score_of, eng.fte or 10, balanced=(eng.pk % 2 == 0))
+                if v is not None:
+                    payload[qn["id"]] = {"value": v, "estimate": est}
+            q.save_answers(inv, payload, by="officer" if mode == "assisted" else "self")
+            if state == "help":
+                q.request_help(inv)
+            if state == "submitted":
+                q.submit(inv)
+            done += 1
+        log(f"  {eng.reference:<22} questionnaires: {', '.join(f'{p[0]} ({p[3]})' for p in people)}")
+    return done
+
+
 def _scores(sc, rng):
     out = {}
     for d, row in TF01.items():
@@ -188,4 +303,7 @@ def _run_scenario(sc, users, scm, log):
 
 def seed_portfolio(users, scm, log=print):
     log("Portfolio engagements:")
-    return [e for e in (_run_scenario(sc, users, scm, log) for sc in SCENARIOS) if e]
+    made = [e for e in (_run_scenario(sc, users, scm, log) for sc in SCENARIOS) if e]
+    log("Questionnaire submissions:")
+    seed_questionnaires(users, log)
+    return made
