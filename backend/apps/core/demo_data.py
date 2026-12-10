@@ -169,7 +169,7 @@ def _seed_questionnaires(q, ResponseSet, users, log):
     return done
 
 
-DEMO_NAMES = {sc["name"] for sc in SCENARIOS} | {"Demo Recyclers: baseline diagnostic"}
+DEMO_NAMES = {sc["name"] for sc in SCENARIOS} | {"Demo Recyclers: baseline diagnostic", "Sample E-waste Recycler: paper-form baseline"}
 
 
 def _scores(sc, rng):
@@ -317,6 +317,10 @@ def seed_portfolio(users, scm, log=print):
     made = [e for e in (_run_scenario(sc, users, scm, log) for sc in SCENARIOS) if e]
     log("Questionnaire submissions:")
     seed_questionnaires(users, log)
+    log("Paper questionnaire (keyed in):")
+    from apps.core.demo_paper_form import seed_paper_form
+
+    seed_paper_form(users, scm, log)
     return made
 
 
