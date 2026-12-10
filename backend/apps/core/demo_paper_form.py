@@ -1,24 +1,24 @@
 """A real client's filled-in paper questionnaire (Waste to Work field form, edition 1.0), keyed in the way an officer
 would capture it in assisted mode. Development/demo data only.
 
-Privacy: the participant's name, cellphone, street address, registration number and business name are NOT copied here.
-Placeholders stand in for them. Only the answers are kept.
+Contains the participant's real identity details (name, cellphone, site, registration number, business name), copied
+from the form at the owner's request, who confirmed that consent is in place. Keep this repository private.
 
 How the paper conventions are keyed (this is the rule the officer follows):
   * "N/A" or "?" or a blank on a figure        -> no value, `unknown` flag on (the answer exists, the data does not)
   * a figure with the wrong kind of mark in it -> same as above (e.g. a tick in "days a week", a place name in m²)
   * a date written where a year is asked       -> the year
   * "Part G officer only" is never served to participants, so it is not part of this record.
-The form has no ticked consent box and no signature, so consent is recorded as "paper: to be confirmed"."""
+The form has no ticked consent box or signature; consent is recorded as given on paper, as confirmed by the owner."""
 
 from apps.assessments import services as s
 from apps.assessments.models import Engagement
 from apps.core.models import Organisation
 from apps.questionnaire import content
 
-ENGAGEMENT = "Sample E-waste Recycler: paper-form baseline"
-CLIENT = "Sample E-waste Recycler (Pty) Ltd"
-EMAIL = "paper.form.sample@example.test"
+ENGAGEMENT = "Matoboe E-waste Recycling: baseline diagnostic"
+CLIENT = "Matoboe E-waste Recycling (Pty) Ltd"
+PHONE = "0624968500"
 UNKNOWN = object()  # paper said N/A, ? or was blank / unusable
 
 
@@ -36,7 +36,8 @@ def _scale(prefix, rows):
 
 # ---------------------------------------------------------------------------------------------------- Part A
 A = {
-    "A1.name": "Sample participant", "A1.municipality": "Elias Motsoaledi", "A1.business": "Sample E-waste Recycling",
+    "A1.name": "Sebotso Mohlamonyane", "A1.phone": PHONE, "A1.area": "Groblersdal", "A1.municipality": "Elias Motsoaledi",
+    "A1.business": "Matoboe Waste Recycling",
     "A1.age_band": "25-35", "A1.language": "en",
     "A2.school": "g8_11", "A2.dependants": 4, "A2.waste_main": "yes", "A2.other_income": ["family"], "A2.bank": "yes",
     "A2.phone_type": "smart", "A2.whatsapp": "yes", "A2.data": "sometimes",
@@ -71,10 +72,11 @@ A.update(_scale("A8.safety", {"water": "yes", "toilet": "no", "wash": "no", "saf
 
 # ---------------------------------------------------------------------------------------------------- Part B
 B1 = {
-    "B1.enterprise": "Sample E-waste Recycling", "B1.entrepreneur": "Sample participant",
+    "B1.enterprise": "Matoboe E-waste Recycling", "B1.entrepreneur": "Sebotso",
     "B1.municipality": "Elias Motsoaledi", "B1.district": "Sekhukhune",
-    "B1.year_started": 2025,  # written as a full date; the year is what the form asks for
-    "B1.registration": UNKNOWN, "B1.site_address": UNKNOWN,  # withheld from the demo record
+    "B1.year_started": 2025,  # written as the date 12/12/2025; the form asks for the year
+    "B1.registration": "2025/959481/07",
+    "B1.site_address": "Groblersdal landfill site 179",  # the line runs off the form: the rest of the address is missing
     "B1.sites": UNKNOWN, "B1.owners": 1,  # "I am the owner"
     "B1.paid_perm": UNKNOWN, "B1.paid_part": UNKNOWN, "B1.unpaid": UNKNOWN, "B1.hours_week": UNKNOWN,
     "B1.suppliers": UNKNOWN, "B1.sales_year": UNKNOWN,
@@ -160,8 +162,8 @@ def seed_paper_form(users, scm, log=print):
     original = q.send_message
     q.send_message = lambda *a, **k: None  # no messages from seed data
     try:
-        inv, _ = q.invite(users["lee"], eng, {"channel": "email", "destination": EMAIL, "route": "individual_business",
-                                              "role": "owner", "name": "Sample participant"})
+        inv, _ = q.invite(users["lee"], eng, {"channel": "sms", "destination": PHONE, "route": "individual_business",
+                                              "role": "owner", "name": "Sebotso Mohlamonyane"})
     finally:
         q.send_message = original
     rs = ResponseSet.objects.get_or_create(invitation=inv)[0]
@@ -169,7 +171,7 @@ def seed_paper_form(users, scm, log=print):
     rs.save()
     q.give_consent(inv, {"agreed": True, "special_info": False})
     rs.refresh_from_db()
-    rs.consent = {**rs.consent, "how": "paper: to be confirmed (no box ticked or signature on the form)"}
+    rs.consent = {**rs.consent, "how": "paper (no box ticked or signature on the form; owner confirms consent is in place)"}
     rs.save(update_fields=["consent"])
     allowed = {x["id"] for x in q.questions_for(inv)}
     q.save_answers(inv, payload(allowed), by="officer")
