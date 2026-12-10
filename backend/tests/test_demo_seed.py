@@ -101,3 +101,29 @@ def test_bootstrap_says_why_demo_data_is_off(world, monkeypatch, capsys):
     monkeypatch.setenv("SEED_DEMO_DATA", "enabled")
     call_command("bootstrap")
     assert "not understood" in capsys.readouterr().out
+
+
+def test_paper_form_is_keyed_in_with_unknowns(world, monkeypatch):
+    from apps.core import demo_paper_form as pf
+    from apps.questionnaire.models import ResponseSet
+    monkeypatch.setenv("SEED_DEMO_DATA", "1")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    call_command("seed_demo")
+    eng = Engagement.objects.get(name=pf.ENGAGEMENT)
+    rs = ResponseSet.objects.get(invitation__engagement=eng)
+    assert rs.status == "submitted" and rs.mode == "assisted" and rs.consent["how"].startswith("paper")
+    ans = {a.question_id: a for a in rs.answers.all()}
+    assert ans["A5.month"].unknown and ans["A5.month"].value is None  # "N/A" -> no data, not an error
+    assert ans["C1.pet.received"].unknown and ans["E1.area"].unknown
+    assert ans["B2.D07-SA"].value == "no" and ans["B2.D05.equip.balers.need"].value == "4"
+    assert ans["A1.name"].value == pf.ID["name"] and ans["A1.phone"].value == pf.PHONE
+    from apps.delivery.models import MaterialFlow
+    assert not MaterialFlow.objects.filter(engagement=eng).exists()  # no monthly figures were given
+    eng.refresh_from_db()
+    assert eng.status == "approved" and eng.reports.count() == 3  # provisional assessment, draft reports, not published
+    assert eng.responses.get(indicator__code="D07-G").score is None  # "doesn't apply" is left unscored, not low
+    assert eng.responses.get(indicator__code="D03-G").score == 1 and eng.responses.get(indicator__code="D03-G").grade == "C"
+    assert eng.gates.get(gate__code="G6").status == "fail" and eng.gates.get(gate__code="G2").status == "pass"
+    n = Engagement.objects.count()
+    call_command("seed_demo")  # idempotent
+    assert Engagement.objects.count() == n and ResponseSet.objects.filter(invitation__engagement=eng).count() == 1
