@@ -169,8 +169,10 @@ def _seed_questionnaires(q, ResponseSet, users, log):
     return done
 
 
-DEMO_NAMES = {sc["name"] for sc in SCENARIOS} | {"Demo Recyclers: baseline diagnostic", "Sample E-waste Recycler: paper-form baseline",
-                                                                      "Matoboe E-waste Recycling: baseline diagnostic"}
+DEMO_NAMES = {sc["name"] for sc in SCENARIOS} | {"Demo Recyclers: baseline diagnostic", "Sample E-waste Recycler: paper-form baseline"}
+from apps.core.demo_paper_form import ENGAGEMENT as _PAPER_FORM_ENGAGEMENT  # noqa: E402
+
+DEMO_NAMES.add(_PAPER_FORM_ENGAGEMENT)
 
 
 def _scores(sc, rng):

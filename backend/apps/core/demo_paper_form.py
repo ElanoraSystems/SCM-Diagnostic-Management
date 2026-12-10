@@ -1,8 +1,10 @@
 """A real client's filled-in paper questionnaire (Waste to Work field form, edition 1.0), keyed in the way an officer
 would capture it in assisted mode. Development/demo data only.
 
-Contains the participant's real identity details (name, cellphone, site, registration number, business name), copied
-from the form at the owner's request, who confirmed that consent is in place. Keep this repository private.
+The participant's identity (name, cellphone, area, business, registration number, site) is NOT in this file or in git.
+It is read from a git-ignored JSON file, `backend/private/paper_form_identity.json` (or the path in
+PAPER_FORM_IDENTITY_FILE), with keys name, phone, area, business, enterprise, entrepreneur, registration, site_address.
+Without that file, placeholders are used.
 
 How the paper conventions are keyed (this is the rule the officer follows):
   * "N/A" or "?" or a blank on a figure        -> no value, `unknown` flag on (the answer exists, the data does not)
@@ -11,14 +13,31 @@ How the paper conventions are keyed (this is the rule the officer follows):
   * "Part G officer only" is never served to participants, so it is not part of this record.
 The form has no ticked consent box or signature; consent is recorded as given on paper, as confirmed by the owner."""
 
+import json
+import os
+from pathlib import Path
+
 from apps.assessments import services as s
 from apps.assessments.models import Engagement
 from apps.core.models import Organisation
 from apps.questionnaire import content
 
-ENGAGEMENT = "Matoboe E-waste Recycling: baseline diagnostic"
-CLIENT = "Matoboe E-waste Recycling (Pty) Ltd"
-PHONE = "0624968500"
+PLACEHOLDER = {"name": "Sample participant", "phone": "", "area": "", "business": "Sample E-waste Recycling",
+               "enterprise": "Sample E-waste Recycling", "entrepreneur": "Sample participant",
+               "registration": "", "site_address": ""}
+PRIVATE_FILE = Path(__file__).resolve().parents[2] / "private" / "paper_form_identity.json"
+
+
+def identity():
+    path = Path(os.environ.get("PAPER_FORM_IDENTITY_FILE") or PRIVATE_FILE)
+    return {**PLACEHOLDER, **(json.loads(path.read_text()) if path.is_file() else {})}
+
+
+ID = identity()
+ENGAGEMENT = f"{ID['enterprise']}: baseline diagnostic" if ID["enterprise"] != PLACEHOLDER["enterprise"] \
+    else "Sample E-waste Recycler: paper-form baseline"
+CLIENT = f"{ID['enterprise']} (Pty) Ltd" if ID["enterprise"] != PLACEHOLDER["enterprise"] else "Sample E-waste Recycler (Pty) Ltd"
+PHONE = ID["phone"] or "0820000000"
 UNKNOWN = object()  # paper said N/A, ? or was blank / unusable
 
 
@@ -36,8 +55,8 @@ def _scale(prefix, rows):
 
 # ---------------------------------------------------------------------------------------------------- Part A
 A = {
-    "A1.name": "Sebotso Mohlamonyane", "A1.phone": PHONE, "A1.area": "Groblersdal", "A1.municipality": "Elias Motsoaledi",
-    "A1.business": "Matoboe Waste Recycling",
+    "A1.name": ID["name"], "A1.phone": PHONE, "A1.area": ID["area"] or UNKNOWN, "A1.municipality": "Elias Motsoaledi",
+    "A1.business": ID["business"],
     "A1.age_band": "25-35", "A1.language": "en",
     "A2.school": "g8_11", "A2.dependants": 4, "A2.waste_main": "yes", "A2.other_income": ["family"], "A2.bank": "yes",
     "A2.phone_type": "smart", "A2.whatsapp": "yes", "A2.data": "sometimes",
@@ -72,11 +91,11 @@ A.update(_scale("A8.safety", {"water": "yes", "toilet": "no", "wash": "no", "saf
 
 # ---------------------------------------------------------------------------------------------------- Part B
 B1 = {
-    "B1.enterprise": "Matoboe E-waste Recycling", "B1.entrepreneur": "Sebotso",
+    "B1.enterprise": ID["enterprise"], "B1.entrepreneur": ID["entrepreneur"],
     "B1.municipality": "Elias Motsoaledi", "B1.district": "Sekhukhune",
     "B1.year_started": 2025,  # written as the date 12/12/2025; the form asks for the year
-    "B1.registration": "2025/959481/07",
-    "B1.site_address": "Groblersdal landfill site 179",  # the line runs off the form: the rest of the address is missing
+    "B1.registration": ID["registration"] or UNKNOWN,
+    "B1.site_address": ID["site_address"] or UNKNOWN,  # on the form the line runs off the page: the end is missing
     "B1.sites": UNKNOWN, "B1.owners": 1,  # "I am the owner"
     "B1.paid_perm": UNKNOWN, "B1.paid_part": UNKNOWN, "B1.unpaid": UNKNOWN, "B1.hours_week": UNKNOWN,
     "B1.suppliers": UNKNOWN, "B1.sales_year": UNKNOWN,
@@ -163,7 +182,7 @@ def seed_paper_form(users, scm, log=print):
     q.send_message = lambda *a, **k: None  # no messages from seed data
     try:
         inv, _ = q.invite(users["lee"], eng, {"channel": "sms", "destination": PHONE, "route": "individual_business",
-                                              "role": "owner", "name": "Sebotso Mohlamonyane"})
+                                              "role": "owner", "name": ID["name"]})
     finally:
         q.send_message = original
     rs = ResponseSet.objects.get_or_create(invitation=inv)[0]
@@ -177,4 +196,52 @@ def seed_paper_form(users, scm, log=print):
     q.save_answers(inv, payload(allowed), by="officer")
     q.submit(inv)
     log(f"  {eng.reference:<22} paper questionnaire keyed in: {ENGAGEMENT}")
+    assess_provisionally(users, eng, log)
     return eng
+
+
+# ---------------------------------------------------------------------------------------------------- assessment
+SCORE = {"yes": 3, "partly": 2, "no": 1}  # provisional, from the client's own answer; never above 3 without evidence
+GATES = {"G1": "pending", "G2": "pass", "G3": "pending", "G4": "pending", "G5": "pending", "G6": "fail",
+         "G7": "pass", "G8": "fail"}  # as ticked by the field officer in Part G of the paper form
+
+
+def assess_provisionally(users, eng, log=print):
+    """Provisional assessment from the client's own answers, then the review steps up to Approved, and draft reports.
+
+    Every score is Grade C ("credible interview evidence; provisional only") and says so. "Don't know" and
+    "Doesn't apply" answers are left unscored, so the risk view shows them as unknown rather than low. Gate results
+    are the officer's ticks from Part G. Nothing is published: the reports are marked as drafts."""
+    from apps.delivery import services as ds
+    from apps.reports import builder, render
+    from apps.reports.models import Report
+    from apps.reports.views import _store
+
+    ann, rev, lee = users["ann"], users["rev"], users["lee"]
+    for code in [i for i in (r.indicator.code for r in eng.responses.select_related("indicator"))]:
+        a = ANSWERS.get(f"B2.{code}")
+        if a in SCORE:
+            s.save_response(ann, eng, code, {
+                "score": SCORE[a], "grade": "C", "target": 3,
+                "rationale": f"Provisional: scored from the client's own answer ('{a}') on the paper questionnaire. "
+                             "Not yet verified against documents or a site visit."})
+        else:
+            s.save_response(ann, eng, code, {
+                "rationale": "Left unscored: the client answered "
+                             f"'{'don' + chr(39) + 't know' if a == DK else 'does not apply'}'. Verify on site."})
+    ev = s.add_evidence(ann, eng, {"title": "Officer evidence check: documents and site (paper form, Part G)", "grade": "B",
+                                   "kind": "observation", "source": "Field officer, paper questionnaire Part G"})
+    for code, status in GATES.items():
+        s.set_gate(ann, eng, code, {"status": status, "evidence": [ev.pk] if status == "pass" else []})
+    ds.recommend(lee, eng)
+    for to, actor in (("submitted", ann), ("technical_review", rev), ("approved", rev)):
+        s.transition(actor, eng, to)
+    eng.refresh_from_db()
+    snap = eng.snapshots.filter(superseded=False).latest("id")
+    for rtype in ("full", "risk", "owner"):
+        doc = builder.BUILDERS[rtype](snap.data, True)
+        r = Report(engagement=eng, snapshot=snap, type=rtype, generated_by=lee)
+        r.docx_path, r.docx_sha256 = _store(f"{eng.reference}-{rtype}.docx", render.to_docx(doc))
+        r.pdf_path, r.pdf_sha256 = _store(f"{eng.reference}-{rtype}.pdf", render.to_pdf(doc))
+        r.save()
+    log(f"  {eng.reference:<22} provisional assessment approved; draft reports generated")
