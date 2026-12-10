@@ -2,8 +2,8 @@
 would capture it in assisted mode. Development/demo data only.
 
 The participant's identity (name, cellphone, area, business, registration number, site) is NOT in this file or in git.
-It is read from a git-ignored JSON file, `backend/private/paper_form_identity.json` (or the path in
-PAPER_FORM_IDENTITY_FILE), with keys name, phone, area, business, enterprise, entrepreneur, registration, site_address.
+It is read from the PAPER_FORM_IDENTITY environment variable (JSON), else a git-ignored file,
+`backend/private/paper_form_identity.json` (or the path in PAPER_FORM_IDENTITY_FILE), with keys name, phone, area, business, enterprise, entrepreneur, registration, site_address.
 Without that file, placeholders are used.
 
 How the paper conventions are keyed (this is the rule the officer follows):
@@ -29,8 +29,12 @@ PRIVATE_FILE = Path(__file__).resolve().parents[2] / "private" / "paper_form_ide
 
 
 def identity():
+    """Placeholders, overridden by the JSON in PAPER_FORM_IDENTITY (an environment variable, for hosted demos), else by
+    the private file."""
+    raw = os.environ.get("PAPER_FORM_IDENTITY")
     path = Path(os.environ.get("PAPER_FORM_IDENTITY_FILE") or PRIVATE_FILE)
-    return {**PLACEHOLDER, **(json.loads(path.read_text()) if path.is_file() else {})}
+    given = json.loads(raw) if raw else json.loads(path.read_text()) if path.is_file() else {}
+    return {**PLACEHOLDER, **given}
 
 
 ID = identity()
