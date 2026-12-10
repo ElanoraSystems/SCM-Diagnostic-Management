@@ -46,6 +46,13 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
     const done = rows.filter((i) => byCode[i.code]?.score !== null && byCode[i.code]?.score !== undefined).length;
     return `${done}/${rows.length}`;
   };
+  const prefill = useAction();
+  const prefillable = (resp.data ?? []).filter((r) => r.participant_answer && r.score == null && !r.not_applicable && r.grade !== "D"
+    && ["yes", "partly", "no"].includes(String(r.participant_answer.answer))).length;
+  const runPrefill = () => {
+    if (!window.confirm(`Fill ${prefillable} unscored indicators from the participants' own answers (Yes = 3, Partly = 2, No = 1, Grade C)? Scores you have already entered are not changed.`)) return;
+    prefill.run(() => api(`engagements/${eng.id}/prefill-scores/`, { method: "POST" }).then(() => { resp.reload(); reloadEng(); }), "Provisional scores filled in");
+  };
   if (cat.error || resp.error) return <section className="card"><Alert>{cat.error || resp.error}</Alert></section>;
   if (!cat.data || !resp.data) return <section className="card"><Skeleton lines={5} /></section>;
   return (
@@ -59,6 +66,16 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
         </div>
       </div>
       {!editable && <Alert tone="info">This engagement is {eng.status.replace("_", " ")}; scores are read-only.</Alert>}
+      {editable && prefillable > 0 && (
+        <div className="basis">
+          <Icon name="info" size={18} />
+          <div>
+            <strong>{prefillable} indicators have a participant answer but no score yet.</strong>
+            <span className="muted"> Fill them in as provisional scores (Yes = 3, Partly = 2, No = 1, Grade C, self-reported). "Don't know" and "Doesn't apply" stay unscored. Review and change each one before you submit; nothing here has been verified.</span>
+            <div className="form-actions"><button onClick={runPrefill} disabled={prefill.busy}>Pre-fill provisional scores</button><Alert>{prefill.error}</Alert></div>
+          </div>
+        </div>
+      )}
       <details className="legend">
         <summary>How to read the areas and dimensions</summary>
         <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair. A code such as <strong>D01-C</strong> means area D01 judged on Capability; the six dimensions always appear in this order:</p>

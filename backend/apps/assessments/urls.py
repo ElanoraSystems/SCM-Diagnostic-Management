@@ -12,6 +12,7 @@ urlpatterns = [
     path(E + "responses/", v.Responses.as_view()),
     path(E + "responses/<str:code>/", v.ResponseOne.as_view()),
     path(E + "responses/<str:code>/approve-na/", v.ApproveNA.as_view()),
+    path(E + "prefill-scores/", v.PrefillScores.as_view()),
     path(E + "evidence/", v.EvidenceList.as_view()),
     path(E + "evidence/<int:eid>/download/", v.EvidenceDownload.as_view()),
     path(E + "evidence/<int:eid>/verify/", v.EvidenceVerify.as_view()),

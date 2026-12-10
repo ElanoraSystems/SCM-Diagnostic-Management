@@ -141,6 +141,11 @@ class ResponseOne(APIView):
         return R(resp_dict(s.save_response(request.user, eng, code, request.data)))
 
 
+class PrefillScores(APIView):
+    def post(self, request, pk):
+        return R(s.prefill_from_answers(request.user, load(request, pk, staff=True)))
+
+
 class ApproveNA(APIView):
     def post(self, request, pk, code):
         return R(resp_dict(s.approve_na(request.user, load(request, pk, staff=True), code)))

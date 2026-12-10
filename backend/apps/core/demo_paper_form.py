@@ -205,7 +205,6 @@ def seed_paper_form(users, scm, log=print):
 
 
 # ---------------------------------------------------------------------------------------------------- assessment
-SCORE = {"yes": 3, "partly": 2, "no": 1}  # provisional, from the client's own answer; never above 3 without evidence
 GATES = {"G1": "pending", "G2": "pass", "G3": "pending", "G4": "pending", "G5": "pending", "G6": "fail",
          "G7": "pass", "G8": "fail"}  # as ticked by the field officer in Part G of the paper form
 
@@ -222,17 +221,12 @@ def assess_provisionally(users, eng, log=print):
     from apps.reports.views import _store
 
     ann, rev, lee = users["ann"], users["rev"], users["lee"]
-    for code in [i for i in (r.indicator.code for r in eng.responses.select_related("indicator"))]:
-        a = ANSWERS.get(f"B2.{code}")
-        if a in SCORE:
+    s.prefill_from_answers(ann, eng)
+    for code, a in ((c, ANSWERS.get(f"B2.{c}")) for c in (r.indicator.code for r in eng.responses.select_related("indicator"))):
+        if a in (DK, NA):
             s.save_response(ann, eng, code, {
-                "score": SCORE[a], "grade": "C", "target": 3,
-                "rationale": f"Provisional: scored from the client's own answer ('{a}') on the paper questionnaire. "
-                             "Not yet verified against documents or a site visit."})
-        else:
-            s.save_response(ann, eng, code, {
-                "rationale": "Left unscored: the client answered "
-                             f"'{'don' + chr(39) + 't know' if a == DK else 'does not apply'}'. Verify on site."})
+                "rationale": f"Left unscored: the client answered '{'don' + chr(39) + 't know' if a == DK else 'does not apply'}'. "
+                             "Verify on site."})
     ev = s.add_evidence(ann, eng, {"title": "Officer evidence check: documents and site (paper form, Part G)", "grade": "B",
                                    "kind": "observation", "source": "Field officer, paper questionnaire Part G"})
     for code, status in GATES.items():

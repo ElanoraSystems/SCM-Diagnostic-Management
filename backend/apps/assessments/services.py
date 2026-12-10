@@ -253,6 +253,39 @@ def save_response(user, eng, code, data):
     return resp
 
 
+PREFILL_SCORE = {"yes": 3, "partly": 2, "no": 1}  # self-report only: never above 3 until evidence supports more
+
+
+@transaction.atomic
+def prefill_from_answers(user, eng):
+    """Provisional scores from what participants answered in the questionnaire.
+
+    Yes = 3, Partly = 2, No = 1, all Grade C ("credible interview evidence; provisional only"). An officer's own
+    score, a Not applicable mark, a Grade D (no usable evidence) and every Don't know / Doesn't apply answer are left
+    alone, so unknown stays unknown and is never turned into low. The officer reviews and changes each one."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    out = {"scored": 0, "kept": 0, "left_unscored": 0}
+    rows = (eng.responses.select_for_update().select_related("indicator")
+            .filter(indicator__active=True, participant_answer__isnull=False))
+    for r in rows:
+        answer = (r.participant_answer or {}).get("answer")
+        if r.score is not None or r.not_applicable or r.grade == "D":
+            out["kept"] += 1
+        elif answer not in PREFILL_SCORE:
+            out["left_unscored"] += 1
+        else:
+            r.score, r.grade, r.assessor = PREFILL_SCORE[answer], "C", user
+            if not r.rationale:
+                r.rationale = (f"Provisional: scored from the participant's own answer ('{answer}') in the questionnaire. "
+                               "Not yet verified against documents or a site visit.")
+            r.revision += 1
+            r.save()
+            out["scored"] += 1
+    AuditLog.record(user, "prefill_scores", eng, out)
+    return out
+
+
 def approve_na(user, eng, code):
     require_role(user, "engagement_lead")
     resp = get_object_or_404(Response, engagement=eng, indicator__code=code)
