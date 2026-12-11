@@ -97,6 +97,19 @@ export default function Dashboard({ eng }: { eng: any }) {
         </section>
       </div>
 
+      {d.data.programme_score && (
+        <section className="card">
+          <h2>Programme index</h2>
+          {d.data.programme_score.available ? (
+            <>
+              <p><strong>{d.data.programme_score.index}</strong> out of 100 · <Badge tone={d.data.programme_score.capped ? "amber" : "grey"}>{d.data.programme_score.class}</Badge></p>
+              <p className="muted">{d.data.programme_score.mix.maturity}% maturity index ({d.data.programme_score.maturity}) + {d.data.programme_score.mix.sites}% site index ({d.data.programme_score.site_index}: authorised {d.data.programme_score.site_parts.authorised}, trading {d.data.programme_score.site_parts.trading}, no barriers {d.data.programme_score.site_parts.barrier_free}). The maturity index is not altered.</p>
+              {d.data.programme_score.notes.map((n: string) => <p key={n} className="muted">{n}</p>)}
+            </>
+          ) : <p className="muted">Not yet available. {d.data.programme_score.reason}</p>}
+        </section>
+      )}
+
       <section className="card">
         <h2>Heatmap</h2>
         <p className="muted">Maturity 0–5 by domain and dimension. ▲ marks critical indicators; values are printed, never colour alone.</p>

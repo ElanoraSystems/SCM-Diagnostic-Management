@@ -315,11 +315,32 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def programme_score_section(doc, data):
+    ps = data.get("programme_score")
+    if not ps:
+        return
+    doc.h1("Programme index")
+    if not ps.get("available"):
+        doc.p("The programme index is not yet available. " + ps.get("reason", ""))
+        return
+    mix = ps["mix"]
+    doc.callout(f"Programme index {ps['index']} out of 100: {ps['class']}.", "bad" if ps["capped"] else "info", "Programme index")
+    doc.p(f"The index blends the maturity index ({mix['maturity']}%) with the site index ({mix['sites']}%). The maturity index itself is unchanged.")
+    sp = ps["site_parts"]
+    doc.table(["Part", "Value out of 100"],
+              [["Maturity index", str(ps["maturity"])], ["Site index", str(ps["site_index"])],
+               ["Sites holding every authorisation", str(sp["authorised"])], ["Sites trading", str(sp["trading"])],
+               ["Sites with no outstanding barrier", str(sp["barrier_free"])]])
+    for n in ps["notes"]:
+        doc.p(n)
+
+
 def site_register_section(doc, data):
     """Programme Edition: where the programme actually stands site by site. Absent for enterprise assessments."""
     r, rows = data.get("site_rollup"), data.get("programme_sites") or []
     if not r:
         return
+    programme_score_section(doc, data)
     doc.h1("Programme sites")
     doc.p(f"{r['total']} host sites are registered: {r['equipped']} equipped, {r['trading']} trading, {r['authorised']} holding every "
           f"authorisation they need, and {r['inspected']} inspected by the assessment team.")

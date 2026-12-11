@@ -71,7 +71,7 @@ def test_programme_assessment_scores_approves_and_reports_sites(world):
     data = Snapshot.objects.filter(engagement_id=e["id"]).latest("id").data
     assert data["calc"]["ehi"] is not None and data["site_rollup"]["total"] == 1
     heads = [b["text"] for b in builder.full_report(data, False).blocks if b["t"] in ("h1", "h2")]
-    assert "Programme sites" in heads
+    assert "Programme sites" in heads and "Programme index" in heads
     for build in (builder.risk_report, builder.technical_annexure):
         build(data, False)
 
@@ -91,3 +91,28 @@ def test_screens_load_for_a_programme_engagement(world):
     for tail in ("dashboard/", "risk/", "progress/", "responses/", "movement/", "gates/"):
         r = a.get(u(e, tail))
         assert r.status_code in (200, 404), (tail, r.status_code, r.content[:200])
+
+
+def test_programme_index_blends_maturity_and_sites_and_is_held_by_the_headline(world):
+    from apps.assessments import services as asvc
+    from apps.delivery import services as ds
+    e = mk(world).json()
+    a = api(world.assessor)
+    assert not api(world.assessor).get(u(e, "dashboard/")).json()["programme_score"]["available"]  # nothing yet
+    for ind in Indicator.objects.filter(version__code=e["methodology"]):
+        a.put(u(e, f"responses/{ind.code}/"), {"score": 3, "grade": "B", "target": 4, "rationale": "t"}, format="json")
+    assert not a.get(u(e, "dashboard/")).json()["programme_score"]["available"]  # no sites yet
+    a.post(u(e, "programme-sites/"), {"name": "A", "district": "D1", "activity": "trading", "saps_status": "granted",
+                                      "municipal_status": "granted", "waste_status": "granted", "inspected": True}, format="json")
+    a.post(u(e, "programme-sites/"), {"name": "B", "district": "D1", "activity": "planned", "barriers": ["permits"]}, format="json")
+    ps = a.get(u(e, "dashboard/")).json()["programme_score"]
+    assert ps["available"]
+    assert ps["site_parts"] == {"authorised": 50.0, "trading": 50.0, "barrier_free": 50.0} and ps["site_index"] == 50.0
+    expected = round(0.7 * ps["maturity"] + 0.3 * 50, 1)
+    assert ps["index"] == expected and ps["inspected_share"] == 50.0
+    eng = Engagement.objects.get(pk=e["id"])
+    calc = asvc.compute(eng)
+    calc = {**calc, "headline_display": "Vulnerable"}  # a capped headline holds the class down
+    held = ds.programme_score(eng, calc)
+    assert held["capped"] and held["class"] == "Vulnerable"
+    assert ds.programme_score(eng, {**calc, "headline_display": None})["available"] is False

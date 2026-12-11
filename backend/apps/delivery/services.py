@@ -14,7 +14,9 @@ from apps.core.models import AuditLog
 from apps.core.refs import next_ref
 from apps.core import validate as cv
 from apps.core.security import require_role
+from apps.engine import calc as calc_mod
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
+from apps.methodology.models import ClassificationBand
 
 from .models import (
     AuthoredRisk, EvidenceRequest, ProgrammeSite,
@@ -816,3 +818,43 @@ def site_rollup(eng):
             "districts": sorted(districts.values(), key=lambda r: r["district"]),
             "median_distance_km": sorted(far)[len(far) // 2] if far else None,
             "trading_without_authorisation": [x["name"] for x in sites if x["activity"] == "trading" and not x["authorised"]]}
+
+
+PROGRAMME_MIX = {"maturity": 70, "sites": 30}          # share of the programme index
+SITE_MIX = {"authorised": 40, "trading": 35, "barrier_free": 25}  # share of the site index; inspection is assurance, not performance
+
+
+def programme_score(eng, calc):
+    """Programme index: the maturity index blended with how far the host sites have actually got.
+    The maturity index is never altered: this is a separate, reported figure. Not produced until the maturity headline
+    is shown and at least one site is registered; the classification can never exceed the maturity headline."""
+    if not is_programme(eng):
+        return None
+    ro = site_rollup(eng)
+    ehi, headline = calc.get("ehi"), calc.get("headline_display")
+    if ro is None or ehi is None or not headline:
+        why = "Register the host sites." if ro is None else "The maturity headline is not yet available (coverage or critical indicators)."
+        return {"available": False, "reason": why}
+    sites = programme_sites(eng)
+    n = ro["total"]
+    parts = {"authorised": ro["authorised"] / n * 100, "trading": ro["trading"] / n * 100,
+             "barrier_free": sum(1 for x in sites if not x["barriers"]) / n * 100}
+    site_index = sum(parts[k] * w for k, w in SITE_MIX.items()) / sum(SITE_MIX.values())
+    maturity = float(ehi)
+    index = (maturity * PROGRAMME_MIX["maturity"] + site_index * PROGRAMME_MIX["sites"]) / sum(PROGRAMME_MIX.values())
+    bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc_mod.DEFAULT_BANDS
+    arithmetic = calc_mod.classify(index, bands)
+    klass = arithmetic
+    capped = calc_mod.band_rank(headline, bands) < calc_mod.band_rank(arithmetic, bands)
+    if capped:
+        klass = headline
+    inspected = ro["inspected"] / n * 100
+    notes = []
+    if capped:
+        notes.append(f"Held to {headline} by the maturity headline.")
+    if inspected < 50:
+        notes.append(f"Only {round(inspected)}% of sites were inspected by the assessment team; the site figures rest largely on what was reported.")
+    return {"available": True, "index": round(index, 1), "class": klass, "arithmetic_class": arithmetic, "capped": capped,
+            "maturity": round(maturity, 1), "site_index": round(site_index, 1),
+            "site_parts": {k: round(v, 1) for k, v in parts.items()}, "inspected_share": round(inspected, 1),
+            "mix": PROGRAMME_MIX, "site_mix": SITE_MIX, "notes": notes}

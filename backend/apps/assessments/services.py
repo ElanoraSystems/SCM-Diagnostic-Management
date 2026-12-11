@@ -435,6 +435,15 @@ def progress(eng):
     return rows
 
 
+def _programme_score(eng, res):
+    try:
+        from apps.delivery.services import programme_score
+
+        return programme_score(eng, res)
+    except ImportError:  # pragma: no cover
+        return None
+
+
 def dashboard(eng):
     res = compute(eng)
     heat = {}
@@ -443,7 +452,7 @@ def dashboard(eng):
             "code": r.indicator.code, "score": r.score, "grade": r.grade, "critical": r.indicator.critical,
             "target": r.target, "na": r.na_effective,
             "gap": None if r.score is None or r.target is None else max(0, r.target - r.score)}
-    out = {"calc": res, "heatmap": heat, "progress": progress(eng),
+    out = {"calc": res, "heatmap": heat, "programme_score": _programme_score(eng, res), "progress": progress(eng),
            "domain_names": {d.code: d.participant_name or d.name for d in Domain.objects.filter(version=eng.methodology)},
            "dimension_names": {d.code: d.name for d in Dimension.objects.filter(version=eng.methodology)}}
     try:
@@ -588,6 +597,9 @@ def build_snapshot_data(eng, final_blockers):
         from apps.delivery.services import snapshot_extras
 
         data.update(snapshot_extras(eng))
+        from apps.delivery.services import programme_score
+
+        data["programme_score"] = programme_score(eng, data["calc"])
     except ImportError:  # pragma: no cover
         pass
     return jsonable(data)
