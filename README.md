@@ -16,6 +16,8 @@ createdb scm_diagnostic
 .venv/bin/pytest
 ```
 
+The tests need PostgreSQL (the same engine as production). Point them at a server with `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` (the database role must be able to create a test database). CI runs the full suite and the migration checks against PostgreSQL 16 on Python 3.11 and 3.13.
+
 ## Production deployment
 
 ```bash
