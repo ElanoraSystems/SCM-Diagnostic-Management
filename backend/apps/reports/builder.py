@@ -315,6 +315,53 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def _rand(v):
+    v = float(v)
+    if abs(v) >= 1_000_000:
+        return f"R{v / 1_000_000:,.2f}m"
+    if abs(v) >= 10_000:
+        return f"R{v / 1000:,.0f}k"
+    return f"R{v:,.0f}"
+
+
+def spend_section(doc, data):
+    """Where the money went and what it cost per unit of result; absent when no spend was recorded."""
+    sp = data.get("spend")
+    if not sp:
+        return
+    ph, q = sp["phase"], sp["quality"]
+    doc.h1("Spend and unit costs")
+    bits = [f"{label} {_rand(ph[k])}" for k, label in (("budget", "approved budget"), ("spent", "spent"), ("committed", "committed"), ("uncommitted", "uncommitted"))
+            if float(ph[k])]
+    doc.p("Recorded money: " + "; ".join(bits) + "." + (f" Spent so far is {sp['burn_rate']:g}% of the approved budget." if sp.get("burn_rate") is not None else ""))
+    if sp["shares"] and float(ph["spent"]):
+        pal = [charts.NAVY, charts.BLUE, charts.SKY, charts.GREY, "#6aa56e", "#e0b84a", "#d9822b"]
+        doc.exhibit("Where the spend went", "Share of money spent by category; the amounts are in the table.")
+        doc.figure(charts.donut([(x["category"], float(x["amount"]), pal[i % len(pal)]) for i, x in enumerate(sp["shares"])], _rand(ph["spent"])))
+        doc.table(["Category", "Spent", "Share"], [[x["category"], _rand(x["amount"]), f"{x['share']:g}%" if x["share"] is not None else "—"] for x in sp["shares"]])
+    rows = [u for u in sp["unit_costs"] if u["costs"]]
+    if rows:
+        doc.h2("Unit costs")
+        names = sp["numerators"]
+        doc.table(["Per ..."] + names + ["Count", "Count from"],
+                  [[u["basis"] + (" (small base)" if u["small"] else "")] + [(_rand(u["costs"][n]) if n in u["costs"] else "—") for n in names] +
+                   [str(u["count"]), u["source"] or "Not stated"] for u in rows])
+        doc.note("A cost per unit divides the money by the count shown. Where the money also paid for system-level work, cost per unit is an upper bound on direct support, not a like-for-like benchmark.")
+    notes = []
+    if float(q["unverified_spent"]):
+        notes.append(f"{_rand(q['unverified_spent'])} of the spend is not yet backed by disbursement or bank records seen by the assessors.")
+    if float(q["assumed_spent"]):
+        notes.append(f"{_rand(q['assumed_spent'])} of the spend rests on an assumed split rather than a recorded amount.")
+    if q["without_source"]:
+        notes.append(f"{q['without_source']} of {q['lines']} lines name no source document.")
+    if q["foreign"]:
+        notes.append("Amounts in " + ", ".join(q["foreign"]) + " are converted to rand at the rate recorded on each line.")
+    if notes:
+        doc.h2("Limits on these figures")
+        for n in notes:
+            doc.p(n)
+
+
 def compliance_section(doc, data):
     """Per-site compliance tracker: each site's authorisations, what gates it, how it has moved, and what is stuck."""
     t = data.get("compliance")
@@ -557,6 +604,7 @@ def full_report(data, draft):
     movement_section(doc, data)
     site_register_section(doc, data)
     compliance_section(doc, data)
+    spend_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
     doc.h1("Material and cash flow")

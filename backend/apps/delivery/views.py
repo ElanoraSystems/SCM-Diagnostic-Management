@@ -16,7 +16,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 from . import services as s
 from .siteconfig import site_config
 from .models import (
-    AuthoredRisk, Checkpoint, RoadmapMeasure, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    AuthoredRisk, Checkpoint, RoadmapMeasure, SpendLine, UnitBasis, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
@@ -512,3 +512,47 @@ class SiteHistory(APIView):
     def get(self, request, pk, sid):
         eng = load(request, pk, staff=True)
         return R({"events": s.site_history(eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))})
+
+
+class Spend(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"lines": [s.line_dict(x) for x in eng.spend_lines.all()], "summary": s.spend_summary(eng), "bases": s.spend_bases(eng),
+                  "phases": [{"code": c, "label": n} for c, n in SpendLine.Phase.choices],
+                  "currencies": [{"code": c, "label": n} for c, n in SpendLine.CURRENCIES]})
+
+
+class SpendLines(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.line_dict(s.save_spend_line(request.user, eng, request.data)), status=201)
+
+
+class SpendLineOne(APIView):
+    def patch(self, request, pk, lid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(SpendLine, pk=lid, engagement=eng)
+        return R(s.line_dict(s.save_spend_line(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, lid):
+        eng = load(request, pk, staff=True)
+        s.delete_spend_line(request.user, eng, get_object_or_404(SpendLine, pk=lid, engagement=eng))
+        return R(status=204)
+
+
+class SpendBases(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.basis_dict(s.save_unit_basis(request.user, eng, request.data)), status=201)
+
+
+class SpendBasisOne(APIView):
+    def patch(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        b = get_object_or_404(UnitBasis, pk=bid, engagement=eng)
+        return R(s.basis_dict(s.save_unit_basis(request.user, eng, request.data, b)))
+
+    def delete(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        s.delete_unit_basis(request.user, eng, get_object_or_404(UnitBasis, pk=bid, engagement=eng))
+        return R(status=204)

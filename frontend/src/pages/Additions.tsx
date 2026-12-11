@@ -463,3 +463,93 @@ export function ComplianceTracker({ eng }: { eng: any }) {
     </section>
   );
 }
+
+const rand = (v: any) => {
+  const n = Number(v);
+  return Math.abs(n) >= 1_000_000 ? `R${(n / 1_000_000).toFixed(2)}m` : Math.abs(n) >= 10_000 ? `R${Math.round(n / 1000).toLocaleString()}k` : `R${Math.round(n).toLocaleString()}`;
+};
+
+/** Spend and unit costs: money by phase and category, the counts it is divided by, and how far the figures can be trusted. */
+export function Spend({ eng }: { eng: any }) {
+  const q = useLoad<any>(`engagements/${eng.id}/spend/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const [cur, setCur] = useState("ZAR");
+  const sm = q.data?.summary;
+  const lines: any[] = q.data?.lines ?? [];
+  const bases: any[] = q.data?.bases ?? [];
+  async function addLine(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const body: any = Object.fromEntries([...fd.entries()].filter(([, v]) => v !== ""));
+    body.verified = fd.get("verified") === "on";
+    body.assumed = fd.get("assumed") === "on";
+    await act.run(() => api(`engagements/${eng.id}/spend/lines/`, { method: "POST", body }).then(() => { form.reset(); setCur("ZAR"); q.reload(); }), "Line added");
+  }
+  async function addBasis(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const body: any = Object.fromEntries([...new FormData(form).entries()].filter(([, v]) => v !== ""));
+    body.count = Number(body.count);
+    await act.run(() => api(`engagements/${eng.id}/spend/bases/`, { method: "POST", body }).then(() => { form.reset(); q.reload(); }), "Count added");
+  }
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/spend/lines/${id}/`, { method: "PATCH", body }).then(q.reload), "Saved");
+  async function del(path: string, what: string) {
+    if (await confirmBox("Delete this?", what, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/spend/${path}`, { method: "DELETE" }).then(q.reload), "Deleted");
+  }
+  return (
+    <section className="card">
+      <h2>Spend and unit costs</h2>
+      <p className="muted">Enter money as it appears in the source documents. Foreign amounts are converted at the rate you record on the line. Unit costs divide by the counts below{eng.edition === "programme" ? " and by the site register" : ""}.</p>
+      <Alert>{q.error}</Alert>
+      {sm && (
+        <>
+          <p>{["budget", "spent", "committed", "uncommitted"].filter((k) => Number(sm.phase[k])).map((k) => <Badge key={k} tone="grey">{k}: {rand(sm.phase[k])}</Badge>)}{sm.burn_rate != null && <Badge tone="blue">{sm.burn_rate}% of budget spent</Badge>}</p>
+          {sm.shares.length > 0 && <Table head={["Spent by category", "Amount", "Share"]} rows={sm.shares.map((x: any) => [x.category, rand(x.amount), x.share != null ? `${x.share}%` : "—"])} />}
+          {sm.unit_costs.length > 0 && (
+            <Table head={["Per ...", ...sm.numerators, "Count", "Count from"]}
+              rows={sm.unit_costs.map((u: any) => [<span>{u.basis}{u.small ? <Badge tone="amber">small base</Badge> : null}</span>, ...sm.numerators.map((n: string) => (u.costs[n] ? rand(u.costs[n]) : "—")), u.count, u.source || "Not stated"])} />
+          )}
+          {Number(sm.quality.unverified_spent) > 0 && <Alert tone="amber">{rand(sm.quality.unverified_spent)} of the spend is not yet backed by records you have seen.</Alert>}
+          {Number(sm.quality.assumed_spent) > 0 && <Alert tone="amber">{rand(sm.quality.assumed_spent)} rests on an assumed split.</Alert>}
+        </>
+      )}
+      {editable && (
+        <form className="form-grid" onSubmit={addLine}>
+          <Field label="Phase"><select name="phase" defaultValue="spent">{(q.data?.phases ?? []).map((p: any) => <option key={p.code} value={p.code}>{p.label}</option>)}</select></Field>
+          <Field label="Category" hint="e.g. Activity, Indirect, M&E, Contingency"><input name="category" maxLength={80} list="spend-cats" /></Field>
+          <datalist id="spend-cats"><option value="Activity" /><option value="Indirect" /><option value="M&E and support" /><option value="Management fee" /><option value="Contingency" /></datalist>
+          <Field label="What"><input name="description" required maxLength={300} /></Field>
+          <Field label="Currency"><select name="currency" value={cur} onChange={(e) => setCur(e.target.value)}>{(q.data?.currencies ?? []).map((c: any) => <option key={c.code} value={c.code}>{c.label}</option>)}</select></Field>
+          <Field label="Amount"><input name="amount_original" type="number" step="0.01" min="0" required /></Field>
+          {cur !== "ZAR" && <Field label="Rand per unit" hint="The rate used, with its date in the note"><input name="fx_rate" type="number" step="0.0001" min="0" required /></Field>}
+          <Field label="Source document"><input name="source" maxLength={300} /></Field>
+          <Field label="Note"><input name="note" maxLength={300} /></Field>
+          <label className="inline"><input type="checkbox" name="verified" /> Backed by disbursement or bank records I have seen</label>
+          <label className="inline"><input type="checkbox" name="assumed" /> An assumed split, not a recorded amount</label>
+          <div className="form-actions span2"><button disabled={act.busy}>Add line</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      <Table empty="No spend recorded yet."
+        head={["Phase", "Category", "What", "Amount", "Rand", "Source", "Checks", ""]}
+        rows={lines.map((l) => [l.phase_label, l.category || "—", l.description,
+          l.currency === "ZAR" ? "—" : `${l.currency} ${Number(l.amount_original).toLocaleString()} @ ${l.fx_rate}`, rand(l.amount_zar), l.source || "—",
+          editable ? <span><label><input type="checkbox" checked={l.verified} onChange={(e) => patch(l.id, { verified: e.target.checked })} /> seen</label>{" "}<label><input type="checkbox" checked={l.assumed} onChange={(e) => patch(l.id, { assumed: e.target.checked })} /> assumed</label></span> : `${l.verified ? "seen" : "not seen"}${l.assumed ? ", assumed" : ""}`,
+          editable ? <button className="link" onClick={() => del(`lines/${l.id}/`, l.description)}>Delete</button> : ""])} />
+
+      <h3>Counts to divide by</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={addBasis}>
+          <Field label="Count of"><input name="name" required maxLength={120} placeholder="e.g. Self-reported new jobs" /></Field>
+          <Field label="Number"><input name="count" type="number" min={1} required /></Field>
+          <Field label="Where it comes from"><input name="source" maxLength={300} /></Field>
+          <div className="form-actions"><button disabled={act.busy}>Add count</button></div>
+        </form>
+      )}
+      <Table empty="No counts yet."
+        head={["Count of", "Number", "Source", ""]}
+        rows={bases.map((b) => [b.name, b.count, b.source || "—", b.auto ? <Badge tone="grey">from site register</Badge> : editable ? <button className="link" onClick={() => del(`bases/${b.id}/`, b.name)}>Delete</button> : ""])} />
+    </section>
+  );
+}

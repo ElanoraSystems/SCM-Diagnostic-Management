@@ -458,3 +458,46 @@ class SiteEvent(models.Model):
 
     class Meta:
         ordering = ["on", "id"]
+
+
+class SpendLine(models.Model):
+    """One line of programme or enterprise money: what was budgeted, spent, committed or left uncommitted, in the original
+    currency and in rand. Unit costs divide these by counts the assessor records (and by the site register)."""
+
+    class Phase(models.TextChoices):
+        BUDGET = "budget", "Approved budget"
+        SPENT = "spent", "Spent"
+        COMMITTED = "committed", "Committed, not yet spent"
+        UNCOMMITTED = "uncommitted", "Uncommitted"
+
+    CURRENCIES = (("ZAR", "Rand"), ("USD", "US dollar"), ("EUR", "Euro"), ("GBP", "Pound"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="spend_lines")
+    phase = models.CharField(max_length=12, choices=Phase.choices)
+    category = models.CharField(max_length=80, blank=True)  # e.g. Activity, Indirect, M&E, Contingency
+    description = models.CharField(max_length=300)
+    currency = models.CharField(max_length=3, choices=CURRENCIES, default="ZAR")
+    amount_original = models.DecimalField(max_digits=16, decimal_places=2)
+    fx_rate = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)  # rand per unit of currency
+    amount_zar = models.DecimalField(max_digits=16, decimal_places=2)
+    source = models.CharField(max_length=300, blank=True)  # the document or record it comes from
+    verified = models.BooleanField(default=False)          # backed by disbursement or bank records seen by the assessors
+    assumed = models.BooleanField(default=False)           # an estimated or assumed split rather than a recorded amount
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["phase", "category", "id"]
+
+
+class UnitBasis(models.Model):
+    """A count that costs are divided by (enterprises, jobs, operating sites ...), with where the count comes from."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="unit_bases")
+    name = models.CharField(max_length=120)
+    count = models.PositiveIntegerField()
+    source = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["id"]

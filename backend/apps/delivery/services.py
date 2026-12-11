@@ -20,7 +20,7 @@ from apps.methodology.models import ClassificationBand
 from .siteconfig import site_config
 
 from .models import (
-    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent,
+    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent, SpendLine, UnitBasis,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -613,7 +613,7 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
-            "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng),
+            "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -1182,3 +1182,138 @@ def compliance_tracker(eng, today=None):
 
 def site_history(eng, site):
     return [{"id": e.pk, "on": str(e.on), "note": e.note, "snapshot": e.snapshot} for e in site.events.all()]
+
+
+# ---------------------------------------------------------------- spend and unit costs
+MONEY_MAX = Decimal("999999999999.99")
+SMALL_BASE = 10
+
+
+def line_dict(x):
+    return {"id": x.pk, "phase": x.phase, "phase_label": x.get_phase_display(), "category": x.category, "description": x.description,
+            "currency": x.currency, "amount_original": str(x.amount_original), "fx_rate": None if x.fx_rate is None else str(x.fx_rate),
+            "amount_zar": str(x.amount_zar), "source": x.source, "verified": x.verified, "assumed": x.assumed, "note": x.note}
+
+
+def basis_dict(x):
+    return {"id": x.pk, "name": x.name, "count": x.count, "source": x.source, "note": x.note, "auto": False}
+
+
+def save_spend_line(user, eng, data, line=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    x = line or SpendLine(engagement=eng)
+    if line is None or "phase" in data:
+        x.phase = cv.choice(data.get("phase"), "phase", [c for c, _ in SpendLine.Phase.choices])
+    if line is None or "description" in data:
+        x.description = cv.text(data.get("description"), "description", 300, required=True)
+    for f, limit in (("category", 80), ("source", 300), ("note", 300)):
+        if f in data:
+            setattr(x, f, cv.text(data[f], f, limit))
+    if line is None or "currency" in data:
+        x.currency = cv.choice(data.get("currency", "ZAR"), "currency", [c for c, _ in SpendLine.CURRENCIES])
+    if line is None or "amount_original" in data:
+        amt = cv.decimal(data.get("amount_original"), "amount_original")
+        if amt is None or amt < 0 or amt > MONEY_MAX:
+            cv.fail("amount_original", "Enter an amount of zero or more.")
+        x.amount_original = amt.quantize(Decimal("0.01"))
+    if "fx_rate" in data:
+        fx = cv.decimal(data["fx_rate"], "fx_rate", hi=Decimal("999999"))
+        x.fx_rate = None if fx is None else fx.quantize(Decimal("0.0001"))
+    if x.currency == "ZAR":
+        x.fx_rate = None
+        x.amount_zar = x.amount_original
+    else:
+        if x.fx_rate is None or x.fx_rate <= 0:
+            cv.fail("fx_rate", "Give the exchange rate in rand per unit of the currency.")
+        x.amount_zar = (x.amount_original * x.fx_rate).quantize(Decimal("0.01"))
+        if x.amount_zar > MONEY_MAX:
+            cv.fail("amount_original", "That amount is too large once converted.")
+    for f in ("verified", "assumed"):
+        if f in data:
+            if not isinstance(data[f], bool):
+                cv.fail(f, "Send true or false.")
+            setattr(x, f, data[f])
+    x.save()
+    AuditLog.record(user, "spend_line", x, {"phase": x.phase, "amount_zar": str(x.amount_zar)})
+    return x
+
+
+def delete_spend_line(user, eng, x):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "spend_line_delete", x, {"description": x.description})
+    x.delete()
+
+
+def save_unit_basis(user, eng, data, b=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    b = b or UnitBasis(engagement=eng)
+    if b.pk is None or "name" in data:
+        b.name = cv.text(data.get("name"), "name", 120, required=True)
+    if b.pk is None or "count" in data:
+        n = cv.integer(data.get("count"), "count", 1, 10_000_000, blank_ok=False)
+        b.count = n
+    for f, limit in (("source", 300), ("note", 300)):
+        if f in data:
+            setattr(b, f, cv.text(data[f], f, limit))
+    b.save()
+    AuditLog.record(user, "unit_basis", b, {"name": b.name, "count": b.count})
+    return b
+
+
+def delete_unit_basis(user, eng, b):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "unit_basis_delete", b, {"name": b.name})
+    b.delete()
+
+
+def spend_bases(eng):
+    """Recorded counts plus, for a programme, the counts the site register already holds."""
+    out = [basis_dict(b) for b in eng.unit_bases.all()]
+    ro = site_rollup(eng) if is_programme(eng) else None
+    if ro:
+        for name, n in (("Host sites registered", ro["total"]), ("Sites equipped", ro["equipped"]),
+                        ("Sites trading", ro["trading"]), ("Sites holding every authorisation", ro["authorised"])):
+            if n:
+                out.append({"id": None, "name": name, "count": n, "source": "Site register", "note": "", "auto": True})
+    return out
+
+
+def spend_summary(eng):
+    lines = list(eng.spend_lines.all())
+    if not lines:
+        return None
+    zero = Decimal("0")
+    phase = {p: sum((x.amount_zar for x in lines if x.phase == p), zero) for p, _ in SpendLine.Phase.choices}
+    spent = [x for x in lines if x.phase == "spent"]
+    cats = {}
+    for x in spent:
+        cats[x.category or "Uncategorised"] = cats.get(x.category or "Uncategorised", zero) + x.amount_zar
+    shares = [{"category": k, "amount": str(v), "share": round(float(v / phase["spent"] * 100), 1) if phase["spent"] else None}
+              for k, v in sorted(cats.items(), key=lambda t: -t[1])]
+    bases = spend_bases(eng)
+    numerators = [("Spent", phase["spent"])]
+    if phase["uncommitted"]:
+        numerators.append(("Uncommitted", phase["uncommitted"]))
+    if phase["committed"]:
+        numerators.append(("Committed, not yet spent", phase["committed"]))
+    if len(cats) > 1:
+        for k, v in sorted(cats.items(), key=lambda t: -t[1])[:2]:
+            numerators.append((f"Spent on {k.lower()}", v))
+    units = []
+    for b in bases:
+        row = {"basis": b["name"], "count": b["count"], "source": b["source"], "small": b["count"] < SMALL_BASE, "costs": {}}
+        for label, amount in numerators:
+            if amount:
+                row["costs"][label] = str((amount / b["count"]).quantize(Decimal("1")))
+        units.append(row)
+    budget = phase["budget"]
+    return {"phase": {k: str(v) for k, v in phase.items()}, "burn_rate": round(float(phase["spent"] / budget * 100), 1) if budget else None,
+            "shares": shares, "bases": bases, "unit_costs": units, "numerators": [n for n, a in numerators if a],
+            "quality": {"lines": len(lines), "without_source": sum(1 for x in lines if not x.source),
+                        "unverified_spent": str(sum((x.amount_zar for x in spent if not x.verified), zero)),
+                        "assumed_spent": str(sum((x.amount_zar for x in spent if x.assumed), zero)),
+                        "foreign": sorted({x.currency for x in lines if x.currency != "ZAR"})}}
