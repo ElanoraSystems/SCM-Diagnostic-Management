@@ -382,8 +382,7 @@ def site_register_section(doc, data):
                     ". Operators should regularise these sites before the programme extends them further.", "bad", "Sites to regularise")
     a = r["auth_granted"]
     doc.table(["Authorisation", "Sites holding it or not requiring it"],
-              [["SAPS second-hand goods", f"{a['saps']} of {r['total']}"], ["Municipal", f"{a['municipal']} of {r['total']}"],
-               ["Waste", f"{a['waste']} of {r['total']}"]])
+              [[x["label"], f"{x['sites']} of {r['total']}"] for x in a])
     if r["barriers"]:
         doc.h2("What is holding sites back")
         doc.table(["Barrier", "Sites affected"], [[b["label"], str(b["sites"])] for b in r["barriers"]])

@@ -18,6 +18,9 @@ class MethodologyVersion(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     effective_from = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    # Programme Edition only: the authorisations a host site can hold and the barriers it can face, as
+    # {"authorisations": [{"code", "label"}], "barriers": [{"code", "label"}]}. Empty means the built-in defaults.
+    programme_config = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

@@ -32,7 +32,8 @@ def load_methodology(path=SEED, replace=False):
         existing.delete()
 
     v = MethodologyVersion.objects.create(
-        code=data["version"], status=data["status"], notes=data.get("notes", "")
+        code=data["version"], status=data["status"], notes=data.get("notes", ""),
+        programme_config=data.get("programme_config", {})
     )
     dims = {
         d["code"]: Dimension.objects.create(version=v, code=d["code"], name=d["name"], weight=Decimal(d["weight"]))

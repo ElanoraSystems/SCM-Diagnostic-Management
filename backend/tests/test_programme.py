@@ -34,13 +34,13 @@ def test_site_register_crud_validation_and_rollup(world):
     e = mk(world).json()
     a = api(world.assessor)
     r = a.post(u(e, "programme-sites/"), {"name": "Soweto hub", "district": "Johannesburg", "activity": "trading",
-                                          "saps_status": "granted", "municipal_status": "granted", "waste_status": "applied",
+                                          "authorisations": {"saps": {"status": "granted"}, "municipal": {"status": "granted"}, "waste": {"status": "applied"}},
                                           "barriers": ["permits"], "distance_to_buyer_km": 40, "inspected": True}, format="json")
     assert r.status_code == 201, r.content
     s1 = r.json()
     assert s1["authorised"] is False
     a.post(u(e, "programme-sites/"), {"name": "Tembisa hub", "district": "Ekurhuleni", "activity": "equipped",
-                                      "saps_status": "granted", "municipal_status": "not_required", "waste_status": "granted",
+                                      "authorisations": {"saps": {"status": "granted"}, "municipal": {"status": "not_required"}, "waste": {"status": "granted"}},
                                       "barriers": ["offtake", "transport"], "distance_to_buyer_km": 90}, format="json")
     assert a.post(u(e, "programme-sites/"), {"name": "x", "activity": "bogus"}, format="json").status_code == 400
     assert a.post(u(e, "programme-sites/"), {"name": "x", "barriers": ["nope"]}, format="json").status_code == 400
@@ -50,7 +50,7 @@ def test_site_register_crud_validation_and_rollup(world):
     assert (ro["total"], ro["equipped"], ro["trading"], ro["authorised"], ro["inspected"]) == (2, 2, 1, 1, 1)
     assert ro["trading_without_authorisation"] == ["Soweto hub"]
     assert {b["code"]: b["sites"] for b in ro["barriers"]}["permits"] == 1
-    assert a.patch(u(e, f"programme-sites/{s1['id']}/"), {"waste_status": "granted"}, format="json").json()["authorised"] is True
+    assert a.patch(u(e, f"programme-sites/{s1['id']}/"), {"authorisations": {"waste": {"status": "granted", "ref": "WML-1"}}}, format="json").json()["authorised"] is True
     assert a.delete(u(e, f"programme-sites/{s1['id']}/")).status_code == 204
 
 
@@ -102,8 +102,7 @@ def test_programme_index_blends_maturity_and_sites_and_is_held_by_the_headline(w
     for ind in Indicator.objects.filter(version__code=e["methodology"]):
         a.put(u(e, f"responses/{ind.code}/"), {"score": 3, "grade": "B", "target": 4, "rationale": "t"}, format="json")
     assert not a.get(u(e, "dashboard/")).json()["programme_score"]["available"]  # no sites yet
-    a.post(u(e, "programme-sites/"), {"name": "A", "district": "D1", "activity": "trading", "saps_status": "granted",
-                                      "municipal_status": "granted", "waste_status": "granted", "inspected": True}, format="json")
+    a.post(u(e, "programme-sites/"), {"name": "A", "district": "D1", "activity": "trading", "authorisations": {k: {"status": "granted"} for k in ("saps", "municipal", "waste")}, "inspected": True}, format="json")
     a.post(u(e, "programme-sites/"), {"name": "B", "district": "D1", "activity": "planned", "barriers": ["permits"]}, format="json")
     ps = a.get(u(e, "dashboard/")).json()["programme_score"]
     assert ps["available"]
@@ -116,3 +115,32 @@ def test_programme_index_blends_maturity_and_sites_and_is_held_by_the_headline(w
     held = ds.programme_score(eng, calc)
     assert held["capped"] and held["class"] == "Vulnerable"
     assert ds.programme_score(eng, {**calc, "headline_display": None})["available"] is False
+
+
+def test_authorisations_and_barriers_are_configurable_per_methodology_version(world):
+    e = mk(world).json()
+    a, adm = api(world.assessor), api(world.madmin)
+    vid = MethodologyVersion.objects.get(code=e["methodology"]).pk
+    assert a.post(u(e, "programme-sites/"), {"name": "S1", "authorisations": {"mining": {"status": "granted"}}}, format="json").status_code == 400
+    cfg = {"authorisations": [{"code": "mining", "label": "Mining right"}, {"code": "fire", "label": "Fire certificate"}],
+           "barriers": [{"code": "roads", "label": "No access road"}]}
+    assert api(world.assessor).patch(f"/api/settings/versions/{vid}/", {"programme_config": cfg}, format="json").status_code == 403
+    r = adm.patch(f"/api/settings/versions/{vid}/", {"programme_config": cfg}, format="json")
+    assert r.status_code == 200, r.content
+    body = a.get(u(e, "programme-sites/")).json()
+    assert [x["code"] for x in body["authorisations"]] == ["mining", "fire"] and body["barrier_options"][0]["code"] == "roads"
+    s1 = a.post(u(e, "programme-sites/"), {"name": "S1", "barriers": ["roads"],
+                                           "authorisations": {"mining": {"status": "granted", "ref": "M-1"}, "fire": {"status": "granted"}}},
+                format="json")
+    assert s1.status_code == 201, s1.content
+    assert s1.json()["authorised"] is True and s1.json()["authorisations"]["mining"]["ref"] == "M-1"
+    assert a.post(u(e, "programme-sites/"), {"name": "S2", "barriers": ["permits"]}, format="json").status_code == 400  # old barrier gone
+    assert [x["label"] for x in a.get(u(e, "programme-sites/")).json()["rollup"]["auth_granted"]] == ["Mining right", "Fire certificate"]
+    # a code still in use cannot be removed; malformed config is refused
+    bad = adm.patch(f"/api/settings/versions/{vid}/", {"programme_config": {"barriers": [{"code": "x", "label": "X"}]}}, format="json")
+    assert bad.status_code == 400 and "roads" in str(bad.json())
+    for junk in ({"authorisations": []}, {"authorisations": [{"code": "Bad Code", "label": "x"}]},
+                 {"barriers": [{"code": "a", "label": "x"}, {"code": "a", "label": "y"}]}):
+        assert adm.patch(f"/api/settings/versions/{vid}/", {"programme_config": junk}, format="json").status_code == 400
+    ent = api(world.madmin).get("/api/settings/versions/").json()
+    assert any(v["programme"] for v in ent) and any(not v["programme"] for v in ent)

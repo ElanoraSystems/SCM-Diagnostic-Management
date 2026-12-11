@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import DataEditor, { FieldDef } from "../DataEditor";
 import { api, invalidateLookups, useLoad } from "../api";
 import { Icon } from "../icons";
-import { Alert, Badge, PageHeader, STAGES, Table, Tabs, ask, can, toast, useAction } from "../ui";
+import { Alert, Badge, Field, PageHeader, STAGES, Table, Tabs, ask, can, toast, useAction } from "../ui";
 import { OrganisationsAndPeople } from "./Admin";
 
 const TABS: [string, string][] = [
@@ -86,7 +86,35 @@ function Versions({ versions, reload, error, admin, onPick }: { versions: any[];
           </span>,
         ])}
       />
+      {versions.filter((v) => v.programme).map((v) => <SiteSettings key={v.id} v={v} admin={admin} reload={reload} />)}
     </section>
+  );
+}
+
+const DEFAULT_BARRIERS = [["permits", "Authorisation or permit outstanding"], ["host_agreement", "No signed host-site agreement"], ["equipment", "Equipment missing or broken"], ["power_water", "No reliable power or water"], ["security", "Site security"], ["offtake", "No buyer or offtake route"], ["transport", "Transport or distance to buyer"], ["skills", "Operator skills or supervision gap"]].map(([code, label]) => ({ code, label }));
+const toLines = (items: any[]) => (items ?? []).map((x) => `${x.code} | ${x.label}`).join("\n");
+const fromLines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+  const [code, ...rest] = l.split("|");
+  return { code: code.trim(), label: rest.join("|").trim() };
+});
+
+/** Which authorisations a host site can hold and which barriers it can face, for one Programme Edition version. */
+function SiteSettings({ v, admin, reload }: { v: any; admin: boolean; reload: () => void }) {
+  const act = useAction();
+  const cfg = v.programme_config ?? {};
+  const [auth, setAuth] = useState(toLines(cfg.authorisations?.length ? cfg.authorisations : [{ code: "saps", label: "SAPS second-hand goods" }, { code: "municipal", label: "Municipal" }, { code: "waste", label: "Waste" }]));
+  const [bar, setBar] = useState(toLines(cfg.barriers?.length ? cfg.barriers : DEFAULT_BARRIERS));
+  const save = () => act.run(() => api(`settings/versions/${v.id}/`, { method: "PATCH", body: { programme_config: { authorisations: fromLines(auth), barriers: fromLines(bar) } } }).then(reload), "Site settings saved");
+  return (
+    <div className="card tight">
+      <h3>Site settings for {v.code}</h3>
+      <p className="muted">One per line as <code>code | label</code>. Codes are lower-case letters, digits or underscores. A code that sites already use cannot be removed.</p>
+      <div className="form-grid">
+        <Field label="Authorisations a site can hold"><textarea rows={5} value={auth} onChange={(e) => setAuth(e.target.value)} disabled={!admin || !v.editable} /></Field>
+        <Field label="Barriers a site can face"><textarea rows={5} value={bar} onChange={(e) => setBar(e.target.value)} disabled={!admin || !v.editable} /></Field>
+        <div className="form-actions span2">{admin && v.editable && <button onClick={save} disabled={act.busy}>Save site settings</button>}<Alert>{act.error}</Alert></div>
+      </div>
+    </div>
   );
 }
 

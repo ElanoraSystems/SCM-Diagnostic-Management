@@ -343,6 +343,7 @@ def _version_dict(v):
 
     return {"id": v.pk, "code": v.code, "status": v.status, "is_default": v.is_default, "notes": v.notes,
             "effective_from": v.effective_from, "editable": v.status in EDITABLE,
+            "programme": v.code.startswith("P"), "programme_config": v.programme_config or {},
             "engagements": Engagement.objects.filter(methodology=v).count(),
             "counts": {"indicators": Indicator.objects.filter(version=v).count(),
                        "questions": Question.objects.filter(version=v).count(),
@@ -352,7 +353,10 @@ def _version_dict(v):
 @transaction.atomic
 def clone_version(src, code, user):
     ActionTemplate = _action_template()
-    v = MethodologyVersion.objects.create(code=code, status="draft", notes=f"Copied from {src.code}")
+    if src.code.startswith("P") != code.startswith("P"):
+        raise ValidationError({"code": "A Programme Edition version code starts with P; an enterprise version's must not."})
+    v = MethodologyVersion.objects.create(code=code, status="draft", notes=f"Copied from {src.code}",
+                                          programme_config=src.programme_config)
     dim_map, dom_map = {}, {}
 
     def copy(qs, field, **fix):
@@ -403,6 +407,12 @@ class VersionOne(APIView):
             v.notes = str(request.data["notes"])
         if "effective_from" in request.data:
             v.effective_from = cv.day(request.data["effective_from"], "effective_from")
+        if "programme_config" in request.data:
+            from apps.delivery.siteconfig import clean_config
+
+            if not v.code.startswith("P"):
+                raise ValidationError({"programme_config": "Only a Programme Edition version has site settings."})
+            v.programme_config = clean_config(v, request.data["programme_config"])
         v.save()
         return Response(_version_dict(v))
 

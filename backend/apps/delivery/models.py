@@ -359,26 +359,17 @@ class ImportBatch(models.Model):
 
 class ProgrammeSite(models.Model):
     """One host site of a programme: where it is, what authorisations it holds, whether it is trading, and what blocks it.
-    Used by the Programme Edition; the roll-up feeds the programme report."""
+    Which authorisations and barriers exist is set per methodology version (delivery.siteconfig)."""
 
     AUTH = (("not_started", "Not started"), ("applied", "Applied"), ("granted", "Granted"), ("not_required", "Not required"))
     ACTIVITY = (("planned", "Planned"), ("equipped", "Equipped"), ("trading", "Trading"), ("paused", "Paused"), ("closed", "Closed"))
-    BARRIERS = (("permits", "Authorisation or permit outstanding"), ("host_agreement", "No signed host-site agreement"),
-                ("equipment", "Equipment missing or broken"), ("power_water", "No reliable power or water"),
-                ("security", "Site security"), ("offtake", "No buyer or offtake route"),
-                ("transport", "Transport or distance to buyer"), ("skills", "Operator skills or supervision gap"))
 
     engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="programme_sites")
     name = models.CharField(max_length=200)
     district = models.CharField(max_length=120, blank=True)
     municipality = models.CharField(max_length=120, blank=True)
     host_site = models.CharField(max_length=200, blank=True)
-    saps_status = models.CharField(max_length=12, choices=AUTH, default="not_started")
-    saps_ref = models.CharField(max_length=80, blank=True)
-    municipal_status = models.CharField(max_length=12, choices=AUTH, default="not_started")
-    municipal_ref = models.CharField(max_length=80, blank=True)
-    waste_status = models.CharField(max_length=12, choices=AUTH, default="not_started")
-    waste_ref = models.CharField(max_length=80, blank=True)
+    authorisations = models.JSONField(default=dict, blank=True)  # {code: {"status": ..., "ref": ...}}
     activity = models.CharField(max_length=10, choices=ACTIVITY, default="planned")
     barriers = models.JSONField(default=list, blank=True)
     distance_to_buyer_km = models.PositiveIntegerField(null=True, blank=True)

@@ -380,5 +380,55 @@
    "linked": "P03-G, PG1",
    "status": "In force"
   }
- ]
+ ],
+ "programme_config": {
+  "authorisations": [
+   {
+    "code": "saps",
+    "label": "SAPS second-hand goods"
+   },
+   {
+    "code": "municipal",
+    "label": "Municipal"
+   },
+   {
+    "code": "waste",
+    "label": "Waste"
+   }
+  ],
+  "barriers": [
+   {
+    "code": "permits",
+    "label": "Authorisation or permit outstanding"
+   },
+   {
+    "code": "host_agreement",
+    "label": "No signed host-site agreement"
+   },
+   {
+    "code": "equipment",
+    "label": "Equipment missing or broken"
+   },
+   {
+    "code": "power_water",
+    "label": "No reliable power or water"
+   },
+   {
+    "code": "security",
+    "label": "Site security"
+   },
+   {
+    "code": "offtake",
+    "label": "No buyer or offtake route"
+   },
+   {
+    "code": "transport",
+    "label": "Transport or distance to buyer"
+   },
+   {
+    "code": "skills",
+    "label": "Operator skills or supervision gap"
+   }
+  ]
+ }
 }

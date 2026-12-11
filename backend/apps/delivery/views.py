@@ -14,6 +14,7 @@ from apps.assessments.views import load
 from apps.core.security import is_staff, mask, require_role, require_staff
 
 from . import services as s
+from .siteconfig import site_config
 from .models import (
     AuthoredRisk, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
@@ -412,9 +413,10 @@ class Export(APIView):
 class ProgrammeSites(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
-        return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng),
-                  "authorisations": [{"code": c, "label": n} for c, n in s.AUTH_KEYS],
-                  "barrier_options": [{"code": c, "label": n} for c, n in ProgrammeSite.BARRIERS]})
+        cfg = site_config(eng.methodology)
+        return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng), "authorisations": cfg["authorisations"],
+                  "barrier_options": cfg["barriers"],
+                  "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
 
     def post(self, request, pk):
         eng = load(request, pk, staff=True)

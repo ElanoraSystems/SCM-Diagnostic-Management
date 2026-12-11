@@ -194,7 +194,8 @@ export function ProgrammeSites({ eng }: { eng: any }) {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const body: any = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "barriers" && k !== "inspected"));
+    const body: any = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && !k.startsWith("auth:") && k !== "barriers" && k !== "inspected"));
+    body.authorisations = Object.fromEntries(auths.map((a) => [a.code, { status: fd.get(`auth:${a.code}`) || "not_started" }]));
     body.barriers = fd.getAll("barriers");
     body.inspected = fd.get("inspected") === "on";
     if (body.distance_to_buyer_km !== undefined) body.distance_to_buyer_km = Number(body.distance_to_buyer_km);
@@ -225,7 +226,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
           <Field label="Host site"><input name="host_site" /></Field>
           {auths.map((a) => (
             <Field key={a.code} label={`${a.label} authorisation`}>
-              <select name={`${a.code}_status`} defaultValue="not_started">{Object.entries(AUTH_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              <select name={`auth:${a.code}`} defaultValue="not_started">{Object.entries(AUTH_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </Field>
           ))}
           <Field label="Activity"><select name="activity" defaultValue="planned">{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
@@ -242,7 +243,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
         rows={rows.map((r) => [
           <strong>{r.name}</strong>, r.district || "—",
           editable ? <select value={r.activity} onChange={(e) => patch(r.id, { activity: e.target.value })}>{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : ACTIVITY_LABEL[r.activity],
-          <span>{auths.map((a) => <div key={a.code}><small className="muted">{a.label}: </small>{AUTH_LABEL[r[`${a.code}_status`]]}</div>)}</span>,
+          <span>{auths.map((a) => <div key={a.code}><small className="muted">{a.label}: </small>{AUTH_LABEL[r.authorisations?.[a.code]?.status ?? "not_started"]}</div>)}</span>,
           r.barriers.length ? r.barriers.map((c: string) => <Badge key={c} tone="amber">{barrierOptions.find((b) => b.code === c)?.label ?? c}</Badge>) : "—",
           editable ? <input type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",

@@ -17,6 +17,7 @@ from apps.core.security import require_role
 from apps.engine import calc as calc_mod
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 from apps.methodology.models import ClassificationBand
+from .siteconfig import site_config
 
 from .models import (
     AuthoredRisk, EvidenceRequest, GovernanceItem, ProgrammeSite,
@@ -732,28 +733,31 @@ def commit_import(user, batch, resolution=""):
 
 
 # ---------------------------------------------------------------- programme site register
-SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("saps_ref", 80),
-             ("municipal_ref", 80), ("waste_ref", 80), ("notes", 4000))
-AUTH_KEYS = (("saps", "SAPS second-hand goods"), ("municipal", "Municipal"), ("waste", "Waste"))
+SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("notes", 4000))
+AUTH_DONE = ("granted", "not_required")
 
 
 def is_programme(eng):
     return eng.methodology.code.startswith("P")
 
 
-def site_dict(x):
+def site_dict(x, cfg=None):
+    cfg = cfg or site_config(x.engagement.methodology)
+    held = {}
+    for a in cfg["authorisations"]:
+        h = x.authorisations.get(a["code"]) or {}
+        held[a["code"]] = {"status": h.get("status", "not_started"), "ref": h.get("ref", "")}
     out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
-           "distance_to_buyer_km": x.distance_to_buyer_km}
+           "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held,
+           "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
     for f, _ in SITE_TEXT:
         out[f] = getattr(x, f)
-    for k, _ in AUTH_KEYS:
-        out[k + "_status"] = getattr(x, k + "_status")
-    out["authorised"] = all(getattr(x, k + "_status") in ("granted", "not_required") for k, _ in AUTH_KEYS)
     return out
 
 
 def programme_sites(eng):
-    return [site_dict(x) for x in eng.programme_sites.all()]
+    cfg = site_config(eng.methodology)
+    return [site_dict(x, cfg) for x in eng.programme_sites.all()]
 
 
 def save_site(user, eng, data, site=None):
@@ -761,20 +765,33 @@ def save_site(user, eng, data, site=None):
     asvc.ensure_editable(eng)
     if not is_programme(eng):
         cv.fail("engagement", "The site register belongs to a Programme Edition assessment.")
+    cfg = site_config(eng.methodology)
     x = site or ProgrammeSite(engagement=eng)
     if site is None or "name" in data:
         x.name = cv.text(data.get("name"), "name", 200, required=True)
     for f, limit in SITE_TEXT:
         if f != "name" and f in data:
             setattr(x, f, cv.text(data[f], f, limit))
-    for k, _ in AUTH_KEYS:
-        if k + "_status" in data:
-            setattr(x, k + "_status", cv.choice(data[k + "_status"], k + "_status", [c for c, _ in ProgrammeSite.AUTH]))
+    if "authorisations" in data:
+        incoming = data["authorisations"]
+        known = {a["code"] for a in cfg["authorisations"]}
+        if not isinstance(incoming, dict) or any(k not in known for k in incoming):
+            cv.fail("authorisations", "Use the authorisations set for this programme.")
+        merged = dict(x.authorisations or {})
+        for k, v in incoming.items():
+            v = v if isinstance(v, dict) else {"status": v}
+            cur = dict(merged.get(k) or {})
+            if "status" in v:
+                cur["status"] = cv.choice(v["status"], "authorisations", [c for c, _ in ProgrammeSite.AUTH])
+            if "ref" in v:
+                cur["ref"] = cv.text(v["ref"], "authorisations", 80)
+            merged[k] = cur
+        x.authorisations = merged
     if "activity" in data:
         x.activity = cv.choice(data["activity"], "activity", [c for c, _ in ProgrammeSite.ACTIVITY])
     if "barriers" in data:
         b = data["barriers"]
-        known = {c for c, _ in ProgrammeSite.BARRIERS}
+        known = {c["code"] for c in cfg["barriers"]}
         if not isinstance(b, list) or any(c not in known for c in b):
             cv.fail("barriers", "Choose from the listed barriers.")
         x.barriers = sorted(set(b))
@@ -801,7 +818,8 @@ def site_rollup(eng):
     sites = programme_sites(eng)
     if not sites:
         return None
-    labels = dict(ProgrammeSite.BARRIERS)
+    cfg = site_config(eng.methodology)
+    labels = {b["code"]: b["label"] for b in cfg["barriers"]}
     barrier = {c: sum(1 for x in sites if c in x["barriers"]) for c in labels}
     districts = {}
     for x in sites:
@@ -814,7 +832,9 @@ def site_rollup(eng):
     return {"total": len(sites), "equipped": sum(x["activity"] in ("equipped", "trading", "paused") for x in sites),
             "authorised": sum(x["authorised"] for x in sites), "trading": sum(x["activity"] == "trading" for x in sites),
             "inspected": sum(x["inspected"] for x in sites),
-            "auth_granted": {k: sum(x[k + "_status"] in ("granted", "not_required") for x in sites) for k, _ in AUTH_KEYS},
+            "auth_granted": [{"code": a["code"], "label": a["label"],
+                              "sites": sum(x["authorisations"][a["code"]]["status"] in AUTH_DONE for x in sites)}
+                             for a in cfg["authorisations"]],
             "barriers": [{"code": c, "label": labels[c], "sites": n} for c, n in sorted(barrier.items(), key=lambda t: -t[1]) if n],
             "districts": sorted(districts.values(), key=lambda r: r["district"]),
             "median_distance_km": sorted(far)[len(far) // 2] if far else None,
