@@ -2,7 +2,7 @@
 
 import datetime as dt
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import transaction
 from django.utils import timezone
@@ -862,6 +862,11 @@ def site_rollup(eng):
             "trading_without_authorisation": [x["name"] for x in sites if x["activity"] == "trading" and not x["authorised"]]}
 
 
+def _h1(x):
+    """One decimal place, half up, like the headline index (never Python's float rounding)."""
+    return float(Decimal(str(x)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
 PROGRAMME_MIX = {"maturity": 70, "sites": 30}          # share of the programme index
 SITE_MIX = {"authorised": 40, "trading": 35, "barrier_free": 25}  # share of the site index; inspection is assurance, not performance
 
@@ -896,9 +901,9 @@ def programme_score(eng, calc):
         notes.append(f"Held to {headline} by the maturity headline.")
     if inspected < 50:
         notes.append(f"Only {round(inspected)}% of sites were inspected by the assessment team; the site figures rest largely on what was reported.")
-    return {"available": True, "index": round(index, 1), "class": klass, "arithmetic_class": arithmetic, "capped": capped,
-            "maturity": round(maturity, 1), "site_index": round(site_index, 1),
-            "site_parts": {k: round(v, 1) for k, v in parts.items()}, "inspected_share": round(inspected, 1),
+    return {"available": True, "index": _h1(index), "class": klass, "arithmetic_class": arithmetic, "capped": capped,
+            "maturity": _h1(maturity), "site_index": _h1(site_index),
+            "site_parts": {k: _h1(v) for k, v in parts.items()}, "inspected_share": _h1(inspected),
             "mix": PROGRAMME_MIX, "site_mix": SITE_MIX, "notes": notes}
 
 
@@ -981,8 +986,8 @@ def _step(label, key, inds, moves, bands, base_ehi):
     out = calc_mod.project(inds, moves, bands=bands)
     if out is None:
         return {"key": key, "label": label, "available": False, "moves": len(moves)}
-    return {"key": key, "label": label, "available": True, "ehi": round(float(out["ehi"]), 1), "class": out["class"],
-            "delta": round(float(out["ehi"]) - base_ehi, 1), "moves": len(moves)}
+    return {"key": key, "label": label, "available": True, "ehi": _h1(out["ehi"]), "class": out["class"],
+            "delta": _h1(Decimal(str(_h1(out["ehi"]))) - Decimal(str(_h1(base_ehi)))), "moves": len(moves)}
 
 
 def checkpoint_dict(c):
@@ -1013,8 +1018,8 @@ def roadmap(eng):
         out["scenarios"] = []
         out["checkpoints"] = [{**checkpoint_dict(c), "projected": None, "interventions": 0} for c in cps]
         return out
-    b0 = float(base["ehi"])
-    steps = [{"key": "current", "label": "Today's assessment", "available": True, "ehi": round(b0, 1), "class": base["class"], "delta": 0.0, "moves": 0}]
+    b0 = base["ehi"]
+    steps = [{"key": "current", "label": "Today's assessment", "available": True, "ehi": _h1(b0), "class": base["class"], "delta": 0.0, "moves": 0}]
     p1 = [i for i in ivs if i.priority == "P1" or i.kind == "containment"]
     if p1:
         steps.append(_step("After the priority-1 actions", "p1", inds, _moves(eng, p1), bands, b0))
@@ -1025,7 +1030,7 @@ def roadmap(eng):
         steps.append(_step("Every gap to target closed", "end", inds, end, bands, b0))
     out["scenarios"] = steps
     ordered = sorted(bands, key=lambda t: t[0])
-    above = [(lo, name) for lo, name in ordered if float(lo) > b0]
+    above = [(lo, name) for lo, name in ordered if float(lo) > float(b0)]
     if above:
         lo, name = above[0]
         out["next_band"] = {"name": name, "lower": float(lo), "levels_needed": calc_mod.levels_to_reach(inds, float(lo), bands=bands)}
@@ -1292,7 +1297,7 @@ def spend_summary(eng):
     cats = {}
     for x in spent:
         cats[x.category or "Uncategorised"] = cats.get(x.category or "Uncategorised", zero) + x.amount_zar
-    shares = [{"category": k, "amount": str(v), "share": round(float(v / phase["spent"] * 100), 1) if phase["spent"] else None}
+    shares = [{"category": k, "amount": str(v), "share": _h1(v / phase["spent"] * 100) if phase["spent"] else None}
               for k, v in sorted(cats.items(), key=lambda t: -t[1])]
     bases = spend_bases(eng)
     numerators = [("Spent", phase["spent"])]
@@ -1311,7 +1316,7 @@ def spend_summary(eng):
                 row["costs"][label] = str((amount / b["count"]).quantize(Decimal("1")))
         units.append(row)
     budget = phase["budget"]
-    return {"phase": {k: str(v) for k, v in phase.items()}, "burn_rate": round(float(phase["spent"] / budget * 100), 1) if budget else None,
+    return {"phase": {k: str(v) for k, v in phase.items()}, "burn_rate": _h1(phase["spent"] / budget * 100) if budget else None,
             "shares": shares, "bases": bases, "unit_costs": units, "numerators": [n for n, a in numerators if a],
             "quality": {"lines": len(lines), "without_source": sum(1 for x in lines if not x.source),
                         "unverified_spent": str(sum((x.amount_zar for x in spent if not x.verified), zero)),
