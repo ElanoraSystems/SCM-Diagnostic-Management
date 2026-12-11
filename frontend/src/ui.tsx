@@ -19,10 +19,10 @@ export function toast(msg: string, tone: "success" | "error" | "info" = "success
 }
 /** Replaces window.prompt: resolves with the text, or null when cancelled. */
 export function ask(title: string, o: { message?: string; placeholder?: string; confirm?: string; multiline?: boolean; required?: boolean } = {}): Promise<string | null> {
-  return new Promise((resolve) => dialogListener?.({ id: ++seq, kind: "ask", title, confirm: "Continue", required: true, ...o, resolve }) ?? resolve(null));
+  return new Promise((resolve) => { if (dialogListener) dialogListener({ id: ++seq, kind: "ask", title, confirm: "Continue", required: true, ...o, resolve }); else resolve(null); });
 }
 export function confirmBox(title: string, message: string, confirm = "Confirm", danger = false): Promise<boolean> {
-  return new Promise((resolve) => dialogListener?.({ id: ++seq, kind: "confirm", title, message, confirm, danger, resolve }) ?? resolve(false));
+  return new Promise((resolve) => { if (dialogListener) dialogListener({ id: ++seq, kind: "confirm", title, message, confirm, danger, resolve }); else resolve(false); });
 }
 
 export function Overlays() {

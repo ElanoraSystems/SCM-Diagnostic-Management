@@ -431,18 +431,18 @@ export function ComplianceTracker({ eng }: { eng: any }) {
           {t.operating_unauthorised.length > 0 && <Alert tone="amber">Trading without every authorisation: {t.operating_unauthorised.join(", ")}.</Alert>}
           {t.stuck.length > 0 && <Alert tone="amber">Blocked {t.stuck_days}+ days on the same blocker: {t.stuck.join(", ")}.</Alert>}
           {t.expiring.length > 0 && <Alert tone="amber">Expired or expiring within 90 days: {t.expiring.map((e: any) => `${e.site} (${e.label}, ${e.expires})`).join("; ")}.</Alert>}
-          <Table empty="No sites registered yet."
+          <div className="scroll"><Table empty="No sites registered yet."
             head={["Site", ...t.authorisations.map((a: any) => a.label), "Gating issue", "Primary blocker", "Movement", "Next step", ""]}
             rows={t.rows.map((r: any) => [
               <span><strong>{r.name}</strong>{r.district ? <small className="muted"> · {r.district}</small> : null}</span>,
               ...t.authorisations.map((a: any) => editable ? (
-                <select value={r.authorisations[a.code].status} onChange={(e) => patch(r.id, { authorisations: { [a.code]: { status: e.target.value } } })}>
+                <select style={{ minWidth: 130 }} value={r.authorisations[a.code].status} onChange={(e) => patch(r.id, { authorisations: { [a.code]: { status: e.target.value } } })}>
                   {states.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
                 </select>
               ) : (states.find((o) => o.code === r.authorisations[a.code].status)?.label ?? "—")),
-              editable ? <input defaultValue={r.gating_issue} onBlur={(e) => e.target.value !== r.gating_issue && patch(r.id, { gating_issue: e.target.value })} /> : (r.gating_issue || "—"),
+              editable ? <input style={{ minWidth: 160 }} defaultValue={r.gating_issue} onBlur={(e) => e.target.value !== r.gating_issue && patch(r.id, { gating_issue: e.target.value })} /> : (r.gating_issue || "—"),
               editable ? (
-                <select value={r.primary_blocker} onChange={(e) => patch(r.id, { primary_blocker: e.target.value })}>
+                <select style={{ minWidth: 170 }} value={r.primary_blocker} onChange={(e) => patch(r.id, { primary_blocker: e.target.value })}>
                   <option value="">None</option>{barriers.map((b) => <option key={b.code} value={b.code}>{b.label}</option>)}
                 </select>
               ) : (r.primary_blocker_label || "—"),
@@ -452,11 +452,11 @@ export function ComplianceTracker({ eng }: { eng: any }) {
                 {editable && <button className="link" onClick={() => logUpdate(r)}>Log update</button>}
                 <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide history" : `History (${r.readings})`}</button>
               </span>,
-            ])} />
+            ])} /></div>
           {open && (
             <Table empty="No readings yet." head={["Date", "Activity", "Blocker", "Authorisations", "Note"]}
-              rows={(hist.data?.events ?? []).map((e: any) => [e.on, e.snapshot.activity, e.snapshot.blocker || "—",
-                Object.entries<string>(e.snapshot.authorisations ?? {}).map(([k, v]) => `${k}: ${v}`).join(", "), e.note || "—"])} />
+              rows={(hist.data?.events ?? []).map((e: any) => [e.on, ACTIVITY_LABEL[e.snapshot.activity] ?? e.snapshot.activity, barriers.find((b) => b.code === e.snapshot.blocker)?.label || "—",
+                Object.entries<string>(e.snapshot.authorisations ?? {}).map(([k, v]) => `${t.authorisations.find((a: any) => a.code === k)?.label ?? k}: ${states.find((o) => o.code === v)?.label ?? v}`).join(", "), e.note || "—"])} />
           )}
         </>
       )}
