@@ -70,3 +70,14 @@ def test_trajectory_reaches_snapshot_and_report(world, eng):
     heads = [b["text"] for b in builder.full_report(data, False).blocks if b["t"] in ("h1", "h2")]
     assert "Recovery trajectory and roadmap" in heads and "Checkpoints" in heads
     builder.full_report({k: v for k, v in data.items() if k != "roadmap"}, False)  # older snapshots still render
+
+
+def test_priority_is_set_when_approving_a_manual_intervention(world, eng):
+    a, lead = api(world.assessor), api(world.lead)
+    iv = a.post(u(eng, "interventions/"), {"action": "Install weighbridge", "vcam_stage": 3, "indicator_code": "D05-E"}, format="json").json()
+    d = u(eng, f"interventions/{iv['id']}/decide/")
+    no = lead.post(d, {"status": "approved"}, format="json")
+    assert no.status_code == 400 and "priority" in no.json()
+    assert lead.post(d, {"status": "approved", "priority": "P9"}, format="json").status_code == 400
+    ok = lead.post(d, {"status": "approved", "priority": "P2"}, format="json")
+    assert ok.status_code == 200 and ok.json()["priority"] == "P2"

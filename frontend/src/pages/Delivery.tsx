@@ -187,10 +187,11 @@ function InterventionRow({ eng, i, editable, reload }: any) {
       ...(stage !== i.vcam_stage ? { vcam_stage: stage, vcam_reason: reason } : {}),
       ...Object.fromEntries(IPS.map(([k]) => [`ips_${k}`, v[`ips_${k}`] === "" ? null : v[`ips_${k}`]])),
     } }).then(reload), "Saved");
+  const [prio, setPrio] = useState<string>(i.priority || "");
   const decide = async (status: string) => {
     const r = status === "rejected" ? await ask("Why reject this recommendation?", { message: "Your reason is kept with the audit record.", multiline: true, confirm: "Reject" }) : "";
     if (r === null) return;
-    return act.run(() => api(`${url}decide/`, { body: { status, reason: r } }).then(reload), status === "approved" ? "Recommendation approved" : "Recommendation rejected");
+    return act.run(() => api(`${url}decide/`, { body: { status, reason: r, ...(status === "approved" && prio ? { priority: prio } : {}) } }).then(reload), status === "approved" ? "Recommendation approved" : "Recommendation rejected");
   };
   const ro = !editable || i.status !== "proposed";
   const ref = useRef<HTMLDivElement>(null);
@@ -235,7 +236,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
       {!ro && (
         <div className="row">
           <button onClick={save} disabled={act.busy}>Save</button>
-          {can("engagement_lead", "reviewer") && <><button className="secondary" onClick={() => decide("approved")}>Approve</button><button className="secondary" onClick={() => decide("rejected")}>Reject</button></>}
+          {can("engagement_lead", "reviewer") && <><select aria-label="Priority on approval" value={prio} onChange={(e) => setPrio(e.target.value)}><option value="">{i.override_p1 ? "Priority: P1 (containment)" : "Priority…"}</option>{["P1", "P2", "P3", "P4"].map((p) => <option key={p}>{p}</option>)}</select><button className="secondary" onClick={() => decide("approved")}>Approve</button><button className="secondary" onClick={() => decide("rejected")}>Reject</button></>}
         </div>
       )}
       <span className="muted">{act.note}</span>

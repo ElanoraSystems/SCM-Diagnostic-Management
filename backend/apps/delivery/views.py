@@ -211,7 +211,7 @@ class InterventionDecide(APIView):
     def post(self, request, pk, iid):
         eng = load(request, pk, staff=True)
         iv = get_object_or_404(Intervention, pk=iid, engagement=eng)
-        return R(iv_dict(s.decide(request.user, iv, request.data.get("status"), request.data.get("reason", ""))))
+        return R(iv_dict(s.decide(request.user, iv, request.data.get("status"), request.data.get("reason", ""), request.data.get("priority"))))
 
 
 class KPIs(APIView):

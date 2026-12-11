@@ -243,7 +243,7 @@ def sequencing_blockers(iv):
 
 
 @transaction.atomic
-def decide(user, iv, status, reason=""):
+def decide(user, iv, status, reason="", priority=None):
     require_role(user, "engagement_lead", "reviewer")
     if status not in ("approved", "rejected"):
         raise ValidationError("Decision must be approved or rejected.")
@@ -253,9 +253,16 @@ def decide(user, iv, status, reason=""):
         found = sequencing_blockers(iv)
         if found:
             raise ValidationError({"blockers": found})
+    if status == "approved":
+        if priority not in (None, ""):
+            if priority not in ("P1", "P2", "P3", "P4"):
+                raise ValidationError({"priority": "Priority must be P1, P2, P3 or P4."})
+            iv.priority = priority
+        if not iv.priority and not iv.override_p1:
+            raise ValidationError({"priority": "Set a priority (P1 to P4) when approving, or score the intervention so one is derived."})
     iv.status, iv.decision_reason, iv.decided_by = status, reason, user
     iv.save()
-    AuditLog.record(user, f"intervention_{status}", iv, {"reason": reason})
+    AuditLog.record(user, f"intervention_{status}", iv, {"reason": reason, "priority": iv.priority})
     return iv
 
 
