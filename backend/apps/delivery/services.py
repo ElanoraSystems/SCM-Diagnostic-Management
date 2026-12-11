@@ -12,10 +12,12 @@ from apps.assessments import services as asvc
 from apps.assessments.models import Engagement, Evidence, Response, Status
 from apps.core.models import AuditLog
 from apps.core.refs import next_ref
+from apps.core import validate as cv
 from apps.core.security import require_role
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 
 from .models import (
+    AuthoredRisk, EvidenceRequest,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -456,6 +458,125 @@ def impact_scorecard(eng):
     }
 
 
+# ---------------------------------------------------------------- authored risks and evidence requests
+def _level(score):
+    from apps.engine.risk import level_of
+
+    return level_of(score)
+
+
+def risk_dict(r, today=None):
+    today = today or timezone.localdate()
+    score = r.likelihood * r.impact
+    return {"id": r.pk, "title": r.title, "description": r.description, "indicator_code": r.indicator_code,
+            "likelihood": r.likelihood, "impact": r.impact, "score": score, "level": _level(score),
+            "mitigation": r.mitigation, "containment": r.containment, "owner": r.owner,
+            "due_date": str(r.due_date or ""), "status": r.status,
+            "overdue": bool(r.due_date and r.due_date < today and r.status != "closed")}
+
+
+def authored_risks(eng):
+    rows = [risk_dict(r) for r in eng.authored_risks.all()]
+    return sorted(rows, key=lambda x: (x["status"] == "closed", -x["score"], x["title"]))
+
+
+@transaction.atomic
+def save_risk(user, eng, data, risk=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    r = risk or AuthoredRisk(engagement=eng, created_by=user)
+    if risk is None or "title" in data:
+        r.title = cv.text(data.get("title"), "title", 200, required=True)
+    for f, limit in (("description", 4000), ("mitigation", 4000), ("containment", 4000), ("owner", 200)):
+        if f in data:
+            setattr(r, f, cv.text(data[f], f, limit))
+    if "indicator_code" in data:
+        code = cv.text(data["indicator_code"], "indicator_code", 10)
+        if code and not eng.responses.filter(indicator__code=code).exists():
+            cv.fail("indicator_code", "That indicator is not part of this assessment.")
+        r.indicator_code = code
+    for f in ("likelihood", "impact"):
+        if risk is None or f in data:
+            setattr(r, f, cv.integer(data.get(f), f, 1, 5, blank_ok=False))
+    if "due_date" in data:
+        r.due_date = cv.day(data["due_date"], "due_date")
+    if "status" in data:
+        r.status = cv.choice(data["status"], "status", [c for c, _ in AuthoredRisk.State.choices])
+    r.save()
+    AuditLog.record(user, "authored_risk", r, {"title": r.title, "score": r.likelihood * r.impact})
+    return r
+
+
+def delete_risk(user, eng, risk):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "authored_risk_delete", risk, {"title": risk.title})
+    risk.delete()
+
+
+def request_dict(q, open_codes=None):
+    """`open_codes` = indicators in this assessment that are unscored or rest on weak evidence (the ones a request can settle)."""
+    unlocks = [c for c in q.indicator_codes if open_codes is not None and c in open_codes]
+    return {"id": q.pk, "description": q.description, "indicator_codes": q.indicator_codes, "requested_from": q.requested_from,
+            "due_date": str(q.due_date or ""), "status": q.status, "note": q.note, "evidence_id": q.evidence_id,
+            "unlocks": unlocks,
+            "overdue": bool(q.due_date and q.due_date < timezone.localdate() and q.status == "open")}
+
+
+def open_indicator_codes(eng):
+    """Indicators still unscored, or scored on Grade C: the ones more evidence would firm up."""
+    out = set()
+    for r in eng.responses.filter(indicator__active=True).select_related("indicator"):
+        if r.na_effective:
+            continue
+        if r.score is None or r.grade == "D" or r.grade == "C":
+            out.add(r.indicator.code)
+    return out
+
+
+def evidence_requests(eng):
+    codes = open_indicator_codes(eng)
+    return [request_dict(q, codes) for q in eng.evidence_requests.all()]
+
+
+@transaction.atomic
+def save_evidence_request(user, eng, data, req=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    q = req or EvidenceRequest(engagement=eng, created_by=user)
+    if req is None or "description" in data:
+        q.description = cv.text(data.get("description"), "description", 300, required=True)
+    for f, limit in (("requested_from", 200), ("note", 2000)):
+        if f in data:
+            setattr(q, f, cv.text(data[f], f, limit))
+    if "indicator_codes" in data:
+        codes = data["indicator_codes"]
+        if not isinstance(codes, list):
+            cv.fail("indicator_codes", "Send a list of indicator codes.")
+        codes = [cv.text(c, "indicator_codes", 10) for c in codes]
+        known = set(eng.responses.values_list("indicator__code", flat=True))
+        bad = [c for c in codes if c not in known]
+        if bad:
+            cv.fail("indicator_codes", f"Not part of this assessment: {', '.join(bad)}.")
+        q.indicator_codes = codes
+    if "due_date" in data:
+        q.due_date = cv.day(data["due_date"], "due_date")
+    if "status" in data:
+        q.status = cv.choice(data["status"], "status", [c for c, _ in EvidenceRequest.State.choices])
+    if "evidence_id" in data:
+        q.evidence = Evidence.objects.filter(engagement=eng, pk=data["evidence_id"]).first() if data["evidence_id"] else None
+    q.save()
+    AuditLog.record(user, "evidence_request", q, {"description": q.description, "status": q.status})
+    return q
+
+
+def delete_evidence_request(user, eng, req):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "evidence_request_delete", req, {"description": req.description})
+    req.delete()
+
+
 def snapshot_extras(eng):
     findings = []
     for f in eng.findings.prefetch_related("causes", "responses", "interventions"):
@@ -478,6 +599,7 @@ def snapshot_extras(eng):
     from .riskregister import register
 
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
+            "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}

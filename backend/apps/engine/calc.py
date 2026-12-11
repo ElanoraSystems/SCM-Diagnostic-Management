@@ -74,7 +74,7 @@ def domain_result(inds):
     return {"score": score, "coverage": cov, "applicable": len(app), "scored": len(sc)}
 
 
-def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODES, gate_status=None):
+def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODES, gate_status=None, _sensitivity=True):
     """Full enterprise calculation. `gate_status` maps gate code -> pass|conditional|fail|pending."""
     trace = []
     by_domain = {}
@@ -138,7 +138,7 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
 
     fri = None
     fri_pool = {i.code: i for i in inds}
-    if all(c in fri_pool and fri_pool[c].scored for c in fri_codes):
+    if fri_codes and all(c in fri_pool and fri_pool[c].scored for c in fri_codes):
         fri = D(100) * sum(fri_pool[c].score for c in fri_codes) / (D(5) * len(fri_codes))
     fri_status = fri_readiness(fri, gate_status or {}, bool(open_gaps))
     trace.append(f"Maturity gap to targets: {sum(gaps.values())} level(s) across {len(gaps)} indicator(s) with a target")
@@ -152,7 +152,54 @@ def calculate(inds, domain_weights=None, bands=DEFAULT_BANDS, fri_codes=FRI_CODE
         "rating_status": None if suppressed else ("final_eligible" if final_eligible else "provisional"),
         "gaps": gaps, "gap_by_domain": gap_by_domain, "total_gap": sum(gaps.values()),
         "fri": fri, "fri_status": fri_status, "trace": trace,
+        "provisional_critical_gaps": provisional_critical_gaps(inds),
+        "profile": maturity_profile(inds),
+        "sensitivity": sensitivity(inds, domain_weights, bands) if _sensitivity else None,
     }
+
+
+def provisional_critical_gaps(inds):
+    """Critical indicators scored 0 or 1 on Grade C evidence. They do not trigger the cap (that needs Grade A or B), but
+    a reader must still see them: self-declared evidence of a critical weakness is a warning, not good news."""
+    return sorted(i.code for i in inds if i.critical and not i.na and i.scored and i.score <= 1 and i.grade not in OK_GRADES)
+
+
+def maturity_profile(inds):
+    """How many scored indicators sit at each maturity level, and the mean level per dimension."""
+    sc = [i for i in inds if i.scored]
+    counts = {n: sum(1 for i in sc if i.score == n) for n in range(6)}
+    means = {}
+    for dim in sorted({i.dimension for i in sc}):
+        xs = [i.score for i in sc if i.dimension == dim]
+        means[dim] = D(sum(xs)) / D(len(xs))
+    return {"scored": len(sc), "levels": counts, "dimension_means": means}
+
+
+def sensitivity(inds, domain_weights=None, bands=DEFAULT_BANDS):
+    """Could the indicators that are not yet scored change the verdict? Re-calculate with every applicable unscored
+    indicator set to each level 0-5 (as Grade B, so the test is not blunted by grade rules). The classification is
+    arithmetic only: caps and suppression are separate rules and are not part of this test."""
+    open_ = [i for i in inds if not i.na and not i.scored]
+    if not open_:
+        return None
+    scenarios = []
+    for level in range(6):
+        trial = [Ind(code=i.code, domain=i.domain, dimension=i.dimension, weight=i.weight, critical=i.critical,
+                     score=level if (not i.na and not i.scored) else i.score, grade="B" if (not i.na and not i.scored) else i.grade,
+                     na=i.na, target=i.target, red_flag=i.red_flag) for i in inds]
+        res = calculate(trial, domain_weights, bands, fri_codes=[], _sensitivity=False)
+        if res["status"] != "ok" or res["ehi"] is None:
+            return None
+        scenarios.append({"level": level, "ehi": res["ehi"], "class": res["arithmetic_class"]})
+    base = calculate(inds, domain_weights, bands, fri_codes=[], _sensitivity=False)
+    classes = {x["class"] for x in scenarios}
+    weight_total = sum(i.weight for i in inds if not i.na)
+    return {"unscored": sorted(i.code for i in open_), "weight_share": sum(i.weight for i in open_) / weight_total if weight_total else None,
+            "baseline": base["ehi"], "baseline_class": base["arithmetic_class"], "scenarios": scenarios,
+            # Below 80% coverage the headline is suppressed anyway; a what-if over most of the weight says nothing useful.
+            "meaningful": bool(weight_total) and (sum(i.weight for i in open_) / weight_total) <= D("0.2"),
+            "holds": len(classes) == 1 and base["arithmetic_class"] in classes,
+            "range": [min(x["ehi"] for x in scenarios), max(x["ehi"] for x in scenarios)]}
 
 
 def fri_readiness(fri, gate_status, critical_gap_open):

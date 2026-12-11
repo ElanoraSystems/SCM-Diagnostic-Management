@@ -224,6 +224,14 @@ class Dashboard(APIView):
         return R(data)
 
 
+class Movement(APIView):
+    """What changed since the previous approved assessment (staff only)."""
+
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"movement": s.jsonable(s.movement(eng))})
+
+
 class Blockers(APIView):
     def get(self, request, pk):
         return R(s.blockers(load(request, pk, staff=True)))

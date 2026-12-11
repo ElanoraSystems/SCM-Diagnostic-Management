@@ -20,6 +20,7 @@ urlpatterns = [
     path(E + "gates/<str:code>/", v.GateOne.as_view()),
     path(E + "calculate/", v.Calculate.as_view()),
     path(E + "dashboard/", v.Dashboard.as_view()),
+    path(E + "movement/", v.Movement.as_view()),
     path(E + "blockers/", v.Blockers.as_view()),
     path(E + "transition/", v.Transition.as_view()),
     path(E + "events/", v.Events.as_view()),

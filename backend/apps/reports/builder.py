@@ -264,6 +264,96 @@ def funder_brief(data, draft):
     return doc
 
 
+
+def robustness(doc, data):
+    """Could the indicators not yet scored change the verdict? Reads the sensitivity test stored in the snapshot."""
+    c = data["calc"]
+    sv = c.get("sensitivity")
+    pcg = c.get("provisional_critical_gaps") or []
+    if not sv and not pcg:
+        return
+    doc.h1("How firm is this rating?")
+    if sv and not sv.get("meaningful", True):
+        doc.p(f"{len(sv['unscored'])} indicators (about {f(float(sv['weight_share'] or 0) * 100)}% of the weight) are not yet scored, too many for a what-if test to mean anything. "
+              "The classification is suppressed until at least 80% of the weight is scored.")
+    elif sv:
+        share = float(sv["weight_share"] or 0) * 100
+        lo, hi = float(sv["range"][0]), float(sv["range"][1])
+        n = len(sv["unscored"])
+        verdict = (f"The classification ({sv['baseline_class']}) does not change however the remaining evidence turns out."
+                   if sv["holds"] else "The classification could change depending on how the remaining indicators score, so treat it as provisional.")
+        doc.callout(f"{n} indicator{'s' if n != 1 else ''} (about {f(share)}% of the weight) are not yet scored. If they all scored between level 0 "
+                    f"and level 5, the index would sit between {f(lo)} and {f(hi)}. {verdict}", "good" if sv["holds"] else "warn", "Sensitivity test")
+        doc.table(["If every unscored indicator scored", "Index would be", "Classification"],
+                  [[f"Level {x['level']}", f(x["ehi"]), x["class"]] for x in sv["scenarios"]])
+        doc.note("Not yet scored: " + ", ".join(sv["unscored"][:12]) + (f" and {len(sv['unscored']) - 12} more" if len(sv["unscored"]) > 12 else "") + ". Arithmetic only: caps for open critical gaps are a separate rule.")
+    if pcg:
+        doc.callout("Critical indicators scored 0 or 1 on Grade C (self-declared) evidence: " + ", ".join(pcg) +
+                    ". They do not yet trigger the cap, which needs Grade A or B evidence, but they should be confirmed first.", "warn", "Provisional critical gaps")
+
+
+def movement_section(doc, data):
+    m = data.get("movement")
+    if not m:
+        return
+    b = m["baseline"]
+    doc.h1("What has changed since the previous assessment")
+    d = m.get("delta")
+    word = "unchanged" if d == 0 else (f"up {f(abs(d))} points" if d and d > 0 else f"down {f(abs(d))} points" if d else "not comparable")
+    doc.callout(f"The Enterprise Health Index moved from {f(m['ehi_before'])} to {f(m['ehi_now'])}: {word}. Compared with {b['label'].lower()} ({b['reference']}).",
+                "good" if d and d > 0 else "bad" if d and d < 0 else "info", "Movement")
+    sm = m["summary"]
+    doc.p(f"{sm['up']} indicator{'s' if sm['up'] != 1 else ''} improved, {sm['down']} fell, {sm['newly_scored']} were scored for the first time"
+          + (f", and {sm['grade_changed']} changed evidence grade" if sm["grade_changed"] else "") + ".")
+    doc.table(["Business area", "Before", "Now", "Change"],
+              [[dname(x["code"], data), f(x["before"]) if x["before"] is not None else "—", f(x["now"]) if x["now"] is not None else "—",
+                ("—" if x["delta"] is None else f"{x['delta']:+.1f}")] for x in m["domains"]])
+    if m["changes"]:
+        doc.h2("Indicators that moved")
+        doc.table(["Indicator", "Before", "Now", "Movement", "Evidence grade"],
+                  [[x["code"] + (" ▲" if x["critical"] else ""), "—" if x["before"] is None else x["before"], "—" if x["now"] is None else x["now"],
+                    x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
+
+
+def authored_risks_section(doc, data):
+    rows = data.get("authored_risks") or []
+    if not rows:
+        return
+    doc.h1("Risks added by the assessment team")
+    doc.p("These risks were recorded by the assessors from findings that a maturity score alone does not show. They are rated the same way: likelihood x impact, each 1 to 5.")
+    doc.table(["Risk", "Rating", "What to do now", "Owner", "Due", "Status"],
+              [[r["title"] + (f" ({r['indicator_code']})" if r["indicator_code"] else ""), f"{r['level']} ({r['likelihood']} x {r['impact']} = {r['score']})",
+                r["containment"] or r["mitigation"] or "To be agreed", r["owner"] or "Client to confirm",
+                (r["due_date"] + (" (overdue)" if r.get("overdue") else "")) if r["due_date"] else "To be agreed", r["status"].replace("mitigating", "being mitigated")]
+               for r in rows])
+
+
+def evidence_requests_section(doc, data, heading="Evidence still required"):
+    rows = [r for r in (data.get("evidence_requests") or [])]
+    if not rows:
+        return
+    doc.h2(heading)
+    doc.p("What is still needed to firm up the rating, who should supply it, and which indicators it would settle.")
+    doc.table(["Needed", "From", "Due", "Would settle", "Status"],
+              [[r["description"], r["requested_from"] or "To be agreed", r["due_date"] or "To be agreed",
+                ", ".join(r["indicator_codes"]) or "—", {"open": "Outstanding", "received": "Received", "waived": "Not needed"}[r["status"]]] for r in rows])
+
+
+def assumptions_section(doc, data):
+    c = data["calc"]
+    doc.h2("Assumptions and limitations")
+    items = ["Scores are maturity levels 0 to 5 against written anchors. Evidence is graded A to D; Grade D means no usable evidence and is never scored as zero.",
+             "An area's score covers only the indicators actually scored; the share of the area assessed is its coverage. Coverage under 80%, or an unassessed critical indicator, suppresses the headline classification.",
+             "Critical indicators scored 0 or 1 on Grade A or B evidence cap the classification at Vulnerable; the index itself is never altered by the cap.",
+             "Likelihood and impact in the risk register come from the maturity score and the indicator's weight; risks added by assessors are the assessors' judgement.",
+             "Priorities use the Intervention Priority Score from seven weighted criteria; owners and dates are suggestions until the client confirms them."]
+    if c.get("rating_status") == "provisional":
+        items.append("This rating is provisional: some indicators lack Grade A or B evidence or a score.")
+    for lim in data.get("limitations") or []:
+        items.append(lim)
+    doc.bullets(items)
+
+
 def full_report(data, draft):
     doc = Doc("Full Diagnostic Report", data["engagement"]["client"], data, draft)
     c, e = data["calc"], data["engagement"]
@@ -301,6 +391,8 @@ def full_report(data, draft):
     doc.figure(charts.heatmap(heat_rows(heat, data), list(DIM_NAMES)))
     doc.exhibit("The gap to approved targets is concentrated in a few domains", "Gap = target minus score, never below zero.")
     doc.figure(charts.gap_chart(c.get("gap_by_domain", {})))
+    robustness(doc, data)
+    movement_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:
@@ -427,6 +519,7 @@ def risk_report(data, draft):
                 r["today"] or "No description", f"{r['score']} > {r['required']} ({r['gap']} level{'s' if r['gap'] != 1 else ''})"]
                for n, r in enumerate(top, 1)] or [["", "No rated risks", "", "", ""]])
 
+    authored_risks_section(doc, data)
     doc.h1("Corrective action plan")
     doc.p("These are recommendations from SCM for your business to carry out. They are grouped by how soon they should start; "
           "the owner and timeframe are suggestions for you to confirm." +
@@ -487,10 +580,12 @@ def annexure_into(doc, data, short=False):
     doc.h2("Evidence register")
     doc.table(["ID", "Title", "Kind", "Grade", "Verified", "SHA-256 (start)"],
               [[x["id"], x["title"], x["kind"], x["grade"], "yes" if x["verified"] else "no", x["sha256"][:12]] for x in data["evidence"]])
+    evidence_requests_section(doc, data)
     doc.h2("Approval history")
     doc.table(["When", "From", "To", "By", "Comment"], [[h["at"][:16], h["from"], h["to"], h["by"], h["comment"]] for h in data["history"]])
     doc.h2("How the result was calculated")
     doc.bullets(trace_lines(data))
+    assumptions_section(doc, data)
     if not short:
         doc.h2("Rule and register versions")
         doc.table(["Item", "Version / status"], [["Methodology", f"{data['methodology']['code']} ({data['methodology']['status']})"]] +

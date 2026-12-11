@@ -15,7 +15,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 
 from . import services as s
 from .models import (
-    Beneficiary, DevelopmentPlan, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    AuthoredRisk, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     MaterialFlow, PlanAction, RootCause,
 )
 
@@ -124,6 +124,50 @@ class Risk(APIView):
             for row in reg["rows"]:
                 row["actions"] = [a for a in row["actions"] if a.get("source") == "system" or a.get("status") == "approved"]
         return R(reg)
+
+
+class AuthoredRisks(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"risks": s.authored_risks(eng)})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.risk_dict(s.save_risk(request.user, eng, request.data)), status=201)
+
+
+class AuthoredRiskOne(APIView):
+    def patch(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        r = get_object_or_404(AuthoredRisk, pk=rid, engagement=eng)
+        return R(s.risk_dict(s.save_risk(request.user, eng, request.data, r)))
+
+    def delete(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        s.delete_risk(request.user, eng, get_object_or_404(AuthoredRisk, pk=rid, engagement=eng))
+        return R(status=204)
+
+
+class EvidenceRequests(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"requests": s.evidence_requests(eng)})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.request_dict(s.save_evidence_request(request.user, eng, request.data), s.open_indicator_codes(eng)), status=201)
+
+
+class EvidenceRequestOne(APIView):
+    def patch(self, request, pk, qid):
+        eng = load(request, pk, staff=True)
+        q = get_object_or_404(EvidenceRequest, pk=qid, engagement=eng)
+        return R(s.request_dict(s.save_evidence_request(request.user, eng, request.data, q), s.open_indicator_codes(eng)))
+
+    def delete(self, request, pk, qid):
+        eng = load(request, pk, staff=True)
+        s.delete_evidence_request(request.user, eng, get_object_or_404(EvidenceRequest, pk=qid, engagement=eng))
+        return R(status=204)
 
 
 class Recommend(APIView):

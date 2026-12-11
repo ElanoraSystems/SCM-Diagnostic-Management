@@ -1,6 +1,7 @@
 import { round1, useLoad } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
+import { Movement, Robustness } from "./Additions";
 
 const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
 const bandOf = (s: number) => (s >= 90 ? "Transformational" : s >= 80 ? "Advanced" : s >= 60 ? "Established" : s >= 40 ? "Developing" : s >= 20 ? "Vulnerable" : "Critical");
@@ -116,6 +117,8 @@ export default function Dashboard({ eng }: { eng: any }) {
           </table>
         </div>
       </section>
+
+      {isStaff() && c.tier !== 1 && <><Robustness calc={c} /><Movement eng={eng} /></>}
 
       {isStaff() && (
         <section className="card">

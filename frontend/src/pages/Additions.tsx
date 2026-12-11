@@ -1,0 +1,178 @@
+import { FormEvent, useState } from "react";
+
+import { api, round1, useLoad } from "../api";
+import { Alert, Badge, Field, Table, can, confirmBox, useAction } from "../ui";
+
+const LEVEL_TONE: Record<string, string> = { Critical: "red", High: "red", Medium: "amber", Low: "green" };
+const editableNow = (eng: any) => ["draft", "returned"].includes(eng.status) && can("assessor", "engagement_lead");
+
+/** Could the indicators not yet scored change the verdict? Plus the shape of the scores and any critical gaps resting on Grade C. */
+export function Robustness({ calc }: { calc: any }) {
+  const sv = calc.sensitivity;
+  const pcg: string[] = calc.provisional_critical_gaps ?? [];
+  const prof = calc.profile;
+  if (!sv && !pcg.length && !prof) return null;
+  const maxN = Math.max(1, ...Object.values<number>(prof?.levels ?? { 0: 1 }));
+  return (
+    <section className="card">
+      <h2>How firm is this rating?</h2>
+      {sv && sv.meaningful === false ? (
+        <p className="muted">{sv.unscored.length} indicators ({round1(Number(sv.weight_share) * 100)}% of the weight) are not yet scored: too many for a what-if test to mean anything. The classification stays suppressed until 80% of the weight is scored.</p>
+      ) : sv ? (
+        <>
+          <Alert tone={sv.holds ? "info" : "amber"}>
+            {sv.unscored.length} indicator{sv.unscored.length === 1 ? "" : "s"} ({round1(Number(sv.weight_share) * 100)}% of the weight) not yet scored: {sv.unscored.slice(0, 12).join(", ")}{sv.unscored.length > 12 ? ` and ${sv.unscored.length - 12} more` : ""}.{" "}
+            {sv.holds ? `Whatever they turn out to score, the classification stays ${sv.baseline_class}.` : "The classification could change depending on how they score, so treat it as provisional."}
+          </Alert>
+          <Table head={["If every unscored indicator scored", "Index would be", "Classification"]}
+            rows={sv.scenarios.map((x: any) => [`Level ${x.level}`, round1(x.ehi), <Badge tone={x.class === sv.baseline_class ? "grey" : "amber"}>{x.class}</Badge>])} />
+          <p className="muted">Arithmetic only: the cap for open critical gaps is a separate rule.</p>
+        </>
+      ) : <p className="muted">Every applicable indicator is scored, so there is nothing left to test.</p>}
+      {pcg.length > 0 && <Alert tone="amber">Critical indicators scored 0 or 1 on Grade C (self-declared) evidence: {pcg.join(", ")}. They do not trigger the cap until Grade A or B evidence confirms them, so get that evidence first.</Alert>}
+      {prof && (
+        <div className="grid2">
+          <div>
+            <h3>Scored indicators by maturity level ({prof.scored})</h3>
+            {Object.entries<number>(prof.levels).map(([l, n]) => (
+              <div key={l} className="bar"><span className="barlabel">Level {l}</span><div className="track"><div className="fill" style={{ width: `${(n / maxN) * 100}%` }} /></div><span className="barvalue">{n}</span></div>
+            ))}
+          </div>
+          <div>
+            <h3>Average level by dimension</h3>
+            {Object.entries<any>(prof.dimension_means).map(([d, v]) => (
+              <div key={d} className="bar"><span className="barlabel">{d}</span><div className="track"><div className="fill" style={{ width: `${(Number(v) / 5) * 100}%` }} /></div><span className="barvalue">{round1(v)}</span></div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What changed since the previous approved assessment (an earlier round for the same enterprise, else an earlier revision). */
+export function Movement({ eng }: { eng: any }) {
+  const m = useLoad<any>(`engagements/${eng.id}/movement/`);
+  const mv = m.data?.movement;
+  if (!mv) return null;
+  const d = mv.delta;
+  return (
+    <section className="card">
+      <h2>Change since the previous assessment</h2>
+      <p className="muted">Compared with {mv.baseline.label.toLowerCase()} ({mv.baseline.reference}), approved {mv.baseline.at.slice(0, 10)}.</p>
+      <p className="big">{round1(mv.ehi_before)} → {round1(mv.ehi_now)} {d === null ? "" : <Badge tone={d > 0 ? "green" : d < 0 ? "red" : "grey"}>{d > 0 ? "+" : ""}{d}</Badge>}</p>
+      <p>{mv.summary.up} improved · {mv.summary.down} fell · {mv.summary.newly_scored} newly scored{mv.summary.grade_changed ? ` · ${mv.summary.grade_changed} changed evidence grade` : ""}</p>
+      <Table head={["Business area", "Before", "Now", "Change"]}
+        rows={mv.domains.map((x: any) => [x.name, x.before === null ? "—" : round1(x.before), x.now === null ? "—" : round1(x.now),
+          x.delta === null ? "—" : <Badge tone={x.delta > 0 ? "green" : x.delta < 0 ? "red" : "grey"}>{x.delta > 0 ? "+" : ""}{x.delta}</Badge>])} />
+      {mv.changes.length > 0 && (
+        <details><summary>{mv.changes.length} indicators moved</summary>
+          <Table head={["Indicator", "Before", "Now", "Movement", "Grade"]}
+            rows={mv.changes.map((c: any) => [`${c.code}${c.critical ? " ▲" : ""} ${c.title}`, c.before ?? "—", c.now ?? "—", c.direction, `${c.grade_before || "—"} → ${c.grade_now || "—"}`])} />
+        </details>
+      )}
+    </section>
+  );
+}
+
+/** Risks the assessors record by hand, rated like the indicator risks (likelihood x impact). */
+export function AuthoredRisks({ eng }: { eng: any }) {
+  const list = useLoad<any>(`engagements/${eng.id}/authored-risks/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const rows: any[] = list.data?.risks ?? [];
+  async function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = Object.fromEntries(new FormData(form).entries());
+    await act.run(() => api(`engagements/${eng.id}/authored-risks/`, { method: "POST", body: { ...f, likelihood: Number(f.likelihood), impact: Number(f.impact) } }).then(() => { form.reset(); list.reload(); }), "Risk added");
+  }
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/authored-risks/${id}/`, { method: "PATCH", body }).then(list.reload), "Saved");
+  async function remove(r: any) {
+    if (await confirmBox("Delete this risk?", r.title, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/authored-risks/${r.id}/`, { method: "DELETE" }).then(list.reload), "Deleted");
+  }
+  if (!editable && !rows.length) return null;
+  return (
+    <section className="card">
+      <h2>Risks added by the assessment team</h2>
+      <p className="muted">For exposures a maturity score does not show: a legal liability, a missing decision forum, a data-protection breach. Rated likelihood × impact, each 1 to 5.</p>
+      <Alert>{list.error}</Alert>
+      {editable && (
+        <form className="form-grid" onSubmit={add}>
+          <Field label="Risk"><input name="title" required maxLength={200} /></Field>
+          <Field label="Likelihood (1–5)"><input name="likelihood" type="number" min={1} max={5} defaultValue={3} required /></Field>
+          <Field label="Impact (1–5)"><input name="impact" type="number" min={1} max={5} defaultValue={3} required /></Field>
+          <Field label="Related indicator" hint="Optional, e.g. D02-G"><input name="indicator_code" /></Field>
+          <Field label="Do now (containment)"><input name="containment" /></Field>
+          <Field label="Mitigation"><input name="mitigation" /></Field>
+          <Field label="Owner"><input name="owner" /></Field>
+          <Field label="Due"><input name="due_date" type="date" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add risk</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      <Table empty="No risks added yet."
+        head={["Risk", "Rating", "Do now / mitigation", "Owner", "Due", "Status", ""]}
+        rows={rows.map((r) => [
+          <span><strong>{r.title}</strong>{r.indicator_code ? <small className="muted"> · {r.indicator_code}</small> : null}{r.description ? <div className="muted">{r.description}</div> : null}</span>,
+          <Badge tone={LEVEL_TONE[r.level]}>{r.level} · {r.likelihood}×{r.impact}={r.score}</Badge>,
+          r.containment || r.mitigation || "—", r.owner || "—",
+          r.due_date ? <span>{r.due_date}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span> : "—",
+          editable ? (
+            <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+              <option value="open">Open</option><option value="mitigating">Being mitigated</option><option value="closed">Closed</option>
+            </select>
+          ) : r.status,
+          editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
+        ])} />
+    </section>
+  );
+}
+
+/** Documents or records still needed: from whom, by when, and which indicators they would firm up. */
+export function EvidenceRequests({ eng }: { eng: any }) {
+  const list = useLoad<any>(`engagements/${eng.id}/evidence-requests/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const rows: any[] = list.data?.requests ?? [];
+  async function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = Object.fromEntries(new FormData(form).entries());
+    const codes = String(f.indicator_codes || "").split(",").map((s) => s.trim()).filter(Boolean);
+    await act.run(() => api(`engagements/${eng.id}/evidence-requests/`, { method: "POST", body: { ...f, indicator_codes: codes } }).then(() => { form.reset(); list.reload(); }), "Request added");
+  }
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/evidence-requests/${id}/`, { method: "PATCH", body }).then(list.reload), "Saved");
+  async function remove(r: any) {
+    if (await confirmBox("Delete this request?", r.description, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/evidence-requests/${r.id}/`, { method: "DELETE" }).then(list.reload), "Deleted");
+  }
+  const open = rows.filter((r) => r.status === "open").length;
+  return (
+    <section className="card">
+      <h2>Evidence still required {open > 0 && <Badge tone="amber">{open} outstanding</Badge>}</h2>
+      <p className="muted">What is needed to firm up the rating, who should supply it, and which indicators it would settle. These appear in the report annexure.</p>
+      <Alert>{list.error}</Alert>
+      {editable && (
+        <form className="form-grid" onSubmit={add}>
+          <Field label="What is needed"><input name="description" required maxLength={300} /></Field>
+          <Field label="From whom"><input name="requested_from" /></Field>
+          <Field label="Due"><input name="due_date" type="date" /></Field>
+          <Field label="Would settle" hint="Indicator codes, e.g. D03-G, D03-E"><input name="indicator_codes" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add request</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      <Table empty="Nothing outstanding."
+        head={["Needed", "From", "Due", "Would settle", "Status", ""]}
+        rows={rows.map((r) => [
+          r.description, r.requested_from || "—",
+          r.due_date ? <span>{r.due_date}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span> : "—",
+          r.indicator_codes.length ? r.indicator_codes.map((c: string) => <Badge key={c} tone={r.unlocks.includes(c) ? "amber" : "grey"}>{c}</Badge>) : "—",
+          editable ? (
+            <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+              <option value="open">Outstanding</option><option value="received">Received</option><option value="waived">Not needed</option>
+            </select>
+          ) : r.status,
+          editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
+        ])} />
+    </section>
+  );
+}

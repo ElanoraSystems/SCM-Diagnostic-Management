@@ -154,6 +154,56 @@ class Intervention(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class AuthoredRisk(models.Model):
+    """A risk the assessment team records by hand (a legal exposure, a missing forum, a data-protection breach): not every
+    risk shows up as a low maturity score. Rated like the indicator risks: likelihood x impact, each 1-5."""
+
+    class State(models.TextChoices):
+        OPEN = "open", "Open"
+        MITIGATING = "mitigating", "Being mitigated"
+        CLOSED = "closed", "Closed"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="authored_risks")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    indicator_code = models.CharField(max_length=10, blank=True)
+    likelihood = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    impact = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    mitigation = models.TextField(blank=True)
+    containment = models.TextField(blank=True)  # what to do immediately, before the full mitigation
+    owner = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=State.choices, default=State.OPEN)
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class EvidenceRequest(models.Model):
+    """A document or record still needed, who must supply it, by when, and which indicators it would settle."""
+
+    class State(models.TextChoices):
+        OPEN = "open", "Outstanding"
+        RECEIVED = "received", "Received"
+        WAIVED = "waived", "Not needed"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="evidence_requests")
+    description = models.CharField(max_length=300)
+    indicator_codes = models.JSONField(default=list, blank=True)
+    requested_from = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
+    note = models.TextField(blank=True)
+    evidence = models.ForeignKey(Evidence, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["status", "due_date", "id"]
+
+
 class KPIObservation(models.Model):
     engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="kpis")
     kpi = models.CharField(max_length=40)
