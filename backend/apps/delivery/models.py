@@ -388,3 +388,34 @@ class ProgrammeSite(models.Model):
 
     class Meta:
         ordering = ["district", "name"]
+
+
+class GovernanceItem(models.Model):
+    """The governance pack: what the programme design promised against what the evidence shows, the decisions the client
+    must take, and the rhythm of oversight. One register, four kinds, so a pack reads as one document."""
+
+    KINDS = (("deliverable", "Planned deliverable"), ("design_risk", "Design risk against evidence"),
+             ("decision", "Decision for the client"), ("cadence", "Governance cadence"))
+    STATUSES = {
+        "deliverable": (("not_evidenced", "Not evidenced"), ("draft", "Draft"), ("partly", "Partly delivered"), ("delivered", "Delivered")),
+        "design_risk": (("not_in_place", "Not in place"), ("partly", "Partly in place"), ("in_place", "In place"),
+                        ("unverified", "Unverified"), ("warning", "Warning sign"), ("materialised", "Materialised")),
+        "decision": (("pending", "Awaiting decision"), ("approved", "Approved"), ("amended", "Approved with amendment"), ("deferred", "Deferred")),
+        "cadence": (("not_started", "Not started"), ("active", "Active")),
+    }
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="governance_items")
+    kind = models.CharField(max_length=12, choices=KINDS)
+    title = models.CharField(max_length=300)
+    detail = models.TextField(blank=True)        # mitigation promised / activity / what the decision commits
+    evidence_note = models.TextField(blank=True)  # what the evidence shows
+    reference = models.CharField(max_length=80, blank=True)  # planned rating, linked indicators or gates, frequency
+    owner = models.CharField(max_length=200, blank=True)     # forum or person
+    status = models.CharField(max_length=14)
+    due_date = models.DateField(null=True, blank=True)
+    decided_on = models.DateField(null=True, blank=True)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["kind", "order", "id"]

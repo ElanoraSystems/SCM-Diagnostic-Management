@@ -16,7 +16,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 from . import services as s
 from .models import (
     AuthoredRisk, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
-    MaterialFlow, PlanAction, ProgrammeSite, RootCause,
+    GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
 
@@ -430,4 +430,27 @@ class ProgrammeSiteOne(APIView):
     def delete(self, request, pk, sid):
         eng = load(request, pk, staff=True)
         s.delete_site(request.user, eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))
+        return R(status=204)
+
+
+class Governance(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({**s.governance_pack(eng), "kinds": [{"code": c, "label": n} for c, n in GovernanceItem.KINDS],
+                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()}})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.gov_dict(s.save_governance_item(request.user, eng, request.data)), status=201)
+
+
+class GovernanceOne(APIView):
+    def patch(self, request, pk, gid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(GovernanceItem, pk=gid, engagement=eng)
+        return R(s.gov_dict(s.save_governance_item(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, gid):
+        eng = load(request, pk, staff=True)
+        s.delete_governance_item(request.user, eng, get_object_or_404(GovernanceItem, pk=gid, engagement=eng))
         return R(status=204)

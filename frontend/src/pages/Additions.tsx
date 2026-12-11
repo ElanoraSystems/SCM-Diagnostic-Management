@@ -250,3 +250,78 @@ export function ProgrammeSites({ eng }: { eng: any }) {
     </section>
   );
 }
+
+const GOV_TITLES: Record<string, [string, string]> = {
+  design_risk: ["Design risks against the evidence", "Each risk the programme design foresaw, the mitigation it promised, and what the evidence now shows."],
+  deliverable: ["Planned deliverables", "What the programme design said would be produced, and whether evidence of it has been supplied."],
+  cadence: ["Governance cadence", "The rhythm of oversight: how often, which forum, what happens."],
+  decision: ["Decisions for the client", "Printed as a decision sheet in the report. The outcome and date are recorded when taken."],
+};
+
+/** The governance pack: design versus evidence, deliverables, cadence and the decision sheet. */
+export function Governance({ eng }: { eng: any }) {
+  const list = useLoad<any>(`engagements/${eng.id}/governance/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const [kind, setKind] = useState("design_risk");
+  const statuses: Record<string, any[]> = list.data?.statuses ?? {};
+  async function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const f = Object.fromEntries([...new FormData(form).entries()].filter(([, v]) => v !== ""));
+    await act.run(() => api(`engagements/${eng.id}/governance/`, { method: "POST", body: { ...f, kind } }).then(() => { form.reset(); list.reload(); }), "Added");
+  }
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/governance/${id}/`, { method: "PATCH", body }).then(list.reload), "Saved");
+  async function remove(r: any) {
+    if (await confirmBox("Delete this item?", r.title, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/governance/${r.id}/`, { method: "DELETE" }).then(list.reload), "Deleted");
+  }
+  const labels: Record<string, [string, string, string]> = {
+    design_risk: ["Risk", "Planned rating (e.g. High)", "Mitigation promised"],
+    deliverable: ["Deliverable", "Reference", "What it should contain"],
+    cadence: ["Activity", "How often (e.g. Monthly)", "Detail"],
+    decision: ["Decision", "Links to (indicators or gates)", "What it commits"],
+  };
+  const l = labels[kind];
+  return (
+    <section className="card">
+      <h2>Governance pack</h2>
+      <p className="muted">Goes into the full report as one section. Items stay in the order they were added.</p>
+      <Alert>{list.error}</Alert>
+      {editable && (
+        <form className="form-grid" onSubmit={add}>
+          <Field label="Add a"><select value={kind} onChange={(e) => setKind(e.target.value)}>{(list.data?.kinds ?? []).map((k: any) => <option key={k.code} value={k.code}>{k.label}</option>)}</select></Field>
+          <Field label={l[0]}><input name="title" required maxLength={300} /></Field>
+          <Field label={l[1]}><input name="reference" maxLength={80} /></Field>
+          <Field label={l[2]}><input name="detail" /></Field>
+          {kind === "design_risk" || kind === "deliverable" ? <Field label="What the evidence shows"><input name="evidence_note" /></Field> : null}
+          {kind === "cadence" ? <Field label="Forum or owner"><input name="owner" /></Field> : null}
+          {kind === "decision" ? <Field label="Due"><input name="due_date" type="date" /></Field> : null}
+          <div className="form-actions span2"><button disabled={act.busy}>Add</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      {Object.keys(GOV_TITLES).map((k) => {
+        const rows: any[] = list.data?.[k] ?? [];
+        const sm = list.data?.summary?.[k];
+        return (
+          <div key={k}>
+            <h3>{GOV_TITLES[k][0]} {sm?.total ? <Badge tone="grey">{sm.settled} of {sm.total} settled</Badge> : null}</h3>
+            <p className="muted">{GOV_TITLES[k][1]}</p>
+            <Table empty="None recorded."
+              head={["Item", k === "cadence" ? "How often · forum" : k === "decision" ? "Links to" : "Rating", "Detail", "Evidence", "Status", ""]}
+              rows={rows.map((r) => [
+                <strong>{r.title}</strong>,
+                k === "cadence" ? [r.reference, r.owner].filter(Boolean).join(" · ") || "—" : r.reference || "—",
+                r.detail || "—", r.evidence_note || "—",
+                editable ? (
+                  <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+                    {(statuses[k] ?? []).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+                  </select>
+                ) : <span>{r.status_label}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span>,
+                editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
+              ])} />
+          </div>
+        );
+      })}
+    </section>
+  );
+}

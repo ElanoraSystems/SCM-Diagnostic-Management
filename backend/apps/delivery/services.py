@@ -19,7 +19,7 @@ from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 from apps.methodology.models import ClassificationBand
 
 from .models import (
-    AuthoredRisk, EvidenceRequest, ProgrammeSite,
+    AuthoredRisk, EvidenceRequest, GovernanceItem, ProgrammeSite,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -607,6 +607,7 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
+            "governance": governance_pack(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -858,3 +859,63 @@ def programme_score(eng, calc):
             "maturity": round(maturity, 1), "site_index": round(site_index, 1),
             "site_parts": {k: round(v, 1) for k, v in parts.items()}, "inspected_share": round(inspected, 1),
             "mix": PROGRAMME_MIX, "site_mix": SITE_MIX, "notes": notes}
+
+
+# ---------------------------------------------------------------- governance pack
+GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started"}
+GOV_TEXT = (("detail", 4000), ("evidence_note", 4000), ("reference", 80), ("owner", 200))
+GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"}}
+
+
+def gov_dict(x, today=None):
+    today = today or timezone.localdate()
+    labels = dict(GovernanceItem.STATUSES[x.kind])
+    return {"id": x.pk, "kind": x.kind, "title": x.title, "detail": x.detail, "evidence_note": x.evidence_note,
+            "reference": x.reference, "owner": x.owner, "status": x.status, "status_label": labels.get(x.status, x.status),
+            "due_date": str(x.due_date or ""), "decided_on": str(x.decided_on or ""), "order": x.order,
+            "overdue": bool(x.due_date and x.due_date < today and x.status not in GOV_GOOD[x.kind] and x.status != "deferred")}
+
+
+def governance_pack(eng):
+    """Items grouped by kind with counts. Empty kinds are kept so the screen and report can say 'none recorded'."""
+    out = {k: [] for k, _ in GovernanceItem.KINDS}
+    for x in eng.governance_items.all():
+        out[x.kind].append(gov_dict(x))
+    summary = {k: {"total": len(v), "settled": sum(i["status"] in GOV_GOOD[k] for i in v)} for k, v in out.items()}
+    return {**out, "summary": summary}
+
+
+@transaction.atomic
+def save_governance_item(user, eng, data, item=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if item is None:
+        kind = cv.choice(data.get("kind"), "kind", [c for c, _ in GovernanceItem.KINDS])
+        item = GovernanceItem(engagement=eng, kind=kind, status=GOV_FIRST[kind],
+                              order=eng.governance_items.filter(kind=kind).count())
+    elif "kind" in data and data["kind"] != item.kind:
+        cv.fail("kind", "The kind of an item cannot change.")
+    if item.pk is None or "title" in data:
+        item.title = cv.text(data.get("title"), "title", 300, required=True)
+    for f, limit in GOV_TEXT:
+        if f in data:
+            setattr(item, f, cv.text(data[f], f, limit))
+    if "status" in data:
+        item.status = cv.choice(data["status"], "status", [c for c, _ in GovernanceItem.STATUSES[item.kind]])
+        if item.kind == "decision":
+            item.decided_on = timezone.localdate() if item.status != "pending" else None
+    for f in ("due_date", "decided_on"):
+        if f in data:
+            setattr(item, f, cv.day(data[f], f))
+    if "order" in data:
+        item.order = cv.integer(data["order"], "order", 0, 10000, blank_ok=False)
+    item.save()
+    AuditLog.record(user, "governance_item", item, {"kind": item.kind, "title": item.title, "status": item.status})
+    return item
+
+
+def delete_governance_item(user, eng, item):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "governance_item_delete", item, {"kind": item.kind, "title": item.title})
+    item.delete()

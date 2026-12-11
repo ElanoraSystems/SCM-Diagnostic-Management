@@ -315,6 +315,39 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def governance_section(doc, data):
+    """The governance pack: design versus evidence, planned deliverables, cadence, and the decision sheet to sign."""
+    g = data.get("governance")
+    if not g or not any(g.get(k) for k in ("deliverable", "design_risk", "decision", "cadence")):
+        return
+    doc.h1("Governance pack")
+    sm = g["summary"]
+    doc.p("What the design promised against what the evidence shows, the rhythm of oversight, and the decisions the client is asked to take. "
+          f"{sm['design_risk']['settled']} of {sm['design_risk']['total']} design risks have their mitigation in place; "
+          f"{sm['deliverable']['settled']} of {sm['deliverable']['total']} planned deliverables are evidenced as delivered; "
+          f"{sm['decision']['settled']} of {sm['decision']['total']} decisions are taken.")
+    if g["design_risk"]:
+        doc.h2("Design risks against the evidence")
+        doc.table(["Risk", "Planned rating", "Mitigation promised", "What the evidence shows", "Status"],
+                  [[x["title"], x["reference"] or "—", x["detail"] or "—", x["evidence_note"] or "—", x["status_label"]] for x in g["design_risk"]])
+    if g["deliverable"]:
+        doc.h2("Planned deliverables")
+        doc.table(["#", "Deliverable", "Evidence supplied", "Status"],
+                  [[str(i), x["title"], x["evidence_note"] or "None supplied", x["status_label"]] for i, x in enumerate(g["deliverable"], 1)])
+    if g["cadence"]:
+        doc.h2("Governance cadence")
+        doc.table(["How often", "Forum", "What happens", "Status"],
+                  [[x["reference"] or "—", x["owner"] or "—", x["title"] + (": " + x["detail"] if x["detail"] else ""), x["status_label"]] for x in g["cadence"]])
+    if g["decision"]:
+        doc.h2("Decision sheet")
+        doc.p("For completion at the review meeting. Each decision links to the indicators or gates it affects, so its effect on the rating can be traced.")
+        doc.table(["#", "Decision", "Links to", "Outcome", "Decided"],
+                  [[str(i), x["title"] + (": " + x["detail"] if x["detail"] else ""), x["reference"] or "—",
+                    x["status_label"] if x["status"] != "pending" else "☐ Approve  ☐ Amend  ☐ Defer", x["decided_on"] or "—"]
+                   for i, x in enumerate(g["decision"], 1)])
+        doc.p("Name and designation: ____________________    Signature: ____________________    Date: ____________")
+
+
 def programme_score_section(doc, data):
     ps = data.get("programme_score")
     if not ps:
@@ -443,6 +476,7 @@ def full_report(data, draft):
     robustness(doc, data)
     movement_section(doc, data)
     site_register_section(doc, data)
+    governance_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:
