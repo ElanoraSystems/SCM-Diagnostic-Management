@@ -315,6 +315,50 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def qualitative_section(doc, data):
+    """Qualitative diagnostic: the evidence base, which sources carry each theme, how the themes test the numbers, contradictions."""
+    ql = data.get("qualitative")
+    if not ql or not (ql["themes"] or ql["triangulation"] or ql["contradictions"]):
+        return
+    doc.h1("Qualitative diagnostic")
+    src, th = ql["sources"], ql["themes"]
+    doc.p("The numbers say what is happening; the narrative evidence says why. Each theme emerged from the material and is counted as robust when at least "
+          f"{ql['robust_needed']} of the {len(src)} sources carry it ({round(ql['robust_share'] * 100)}%). Quotations are short and attributed by role only."
+          + (f" {ql['robust']} of {len(th)} themes are robust." if th else ""))
+    if src:
+        doc.h2("Evidence base")
+        doc.table(["Source", "Kind", "Date", "Entries"], [[x["name"], x["kind_label"], x["dated"] or "—", str(x["entries"]) if x["entries"] is not None else "—"] for x in src])
+    if th and src:
+        doc.exhibit("Which sources carry each theme", "✓ means the theme appears in that source. A theme carried by too few sources is not yet robust.")
+        doc.table(["Theme"] + [x["name"] for x in src] + ["Sources", "Robust"],
+                  [[f"{t['code']} {t['title']}"] + ["✓" if x["id"] in t["sources"] else "" for x in src] +
+                   [f"{t['carried_by']}/{len(src)}", "Yes" if t["robust"] else "No"] for t in th])
+    quoted = [t for t in th if t["quotes"]]
+    if quoted:
+        doc.h2("In their words")
+        for t in quoted:
+            doc.p(f"{t['code']} {t['title']}")
+            for q in t["quotes"][:3]:
+                doc.p("“" + q["text"] + "”" + (f" — {q['attributed_to']}" if q["attributed_to"] else ""))
+    tri = ql["triangulation"]
+    if tri:
+        v = ql["verdicts"]
+        doc.h2("How the narrative tests the numbers")
+        doc.p(f"The narrative evidence confirms {v['confirms']}, explains {v['explains']} and qualifies {v['qualifies']} findings"
+              + (f"; it contradicts {v['contradicts']}." if v["contradicts"] else "; it contradicts none."))
+        doc.table(["Finding", "Themes", "Verdict", "What the narrative adds"],
+                  [[x["finding"] + (f" ({', '.join(x['indicator_codes'])})" if x["indicator_codes"] else ""), ", ".join(x["theme_codes"]) or "—",
+                    x["verdict_label"], x["adds"] or "—"] for x in tri])
+    cn = ql["contradictions"]
+    if cn:
+        doc.h2("Contradictions and blind spots")
+        doc.p(f"{len(cn)} places where what was said and what the record shows diverge; {ql['unresolved']} still to resolve.")
+        doc.table(["Topic", "What was said", "What the record shows", "Reading", "Status"],
+                  [[c["topic"], c["said"] + (f" ({c['said_source']})" if c["said_source"] else ""),
+                    c["record"] + (f" ({c['record_source']})" if c["record_source"] else ""), c["reading"] or "—",
+                    "Resolved" if c["resolved"] else "To resolve"] for c in cn])
+
+
 def market_section(doc, data):
     """Market mapping: distance to buyers, supply, break-even. Absent when no sites are registered."""
     m = data.get("market")
@@ -654,6 +698,7 @@ def full_report(data, draft):
     compliance_section(doc, data)
     spend_section(doc, data)
     market_section(doc, data)
+    qualitative_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
     doc.h1("Material and cash flow")

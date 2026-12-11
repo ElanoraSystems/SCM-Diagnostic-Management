@@ -13,9 +13,11 @@ from apps.assessments.models import Engagement, Status
 from apps.assessments.views import load
 from apps.core.security import is_staff, mask, require_role, require_staff
 
+from . import qual
 from . import services as s
 from .siteconfig import site_config
 from .models import (
+    Contradiction, QualQuote, QualSource, QualTheme, Triangulation,
     AuthoredRisk, Checkpoint, RoadmapMeasure, SpendLine, UnitBasis, Buyer, MarketModel, SupplyArea, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
@@ -603,4 +605,59 @@ class SupplyAreaOne(APIView):
     def delete(self, request, pk, aid):
         eng = load(request, pk, staff=True)
         s.delete_supply_area(request.user, eng, get_object_or_404(SupplyArea, pk=aid, engagement=eng))
+        return R(status=204)
+
+
+class Qualitative(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"pack": qual.qual_pack(eng), "kinds": [{"code": c, "label": n} for c, n in QualSource.KINDS],
+                  "verdict_options": [{"code": c, "label": n} for c, n in Triangulation.VERDICTS]})
+
+    def put(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"robust_share": str(qual.save_settings(request.user, eng, request.data).robust_share)})
+
+
+def _crud(model, save, delete, dictf, name):
+    """Create / patch / delete views for one qualitative record kind, always scoped to the engagement in the URL."""
+    class Many(APIView):
+        def post(self, request, pk):
+            eng = load(request, pk, staff=True)
+            return R(dictf(save(request.user, eng, request.data)), status=201)
+
+    class One(APIView):
+        def patch(self, request, pk, rid):
+            eng = load(request, pk, staff=True)
+            return R(dictf(save(request.user, eng, request.data, get_object_or_404(model, pk=rid, engagement=eng))))
+
+        def delete(self, request, pk, rid):
+            eng = load(request, pk, staff=True)
+            delete(request.user, eng, get_object_or_404(model, pk=rid, engagement=eng))
+            return R(status=204)
+
+    Many.__name__, One.__name__ = f"{name}Many", f"{name}One"
+    return Many, One
+
+
+def _theme_dict(t):
+    return {"id": t.pk, "code": t.code, "title": t.title, "description": t.description, "sources": t.sources}
+
+
+QualSources, QualSourceOne = _crud(QualSource, qual.save_source, qual.delete_source, qual.source_dict, "QualSource")
+QualThemes, QualThemeOne = _crud(QualTheme, qual.save_theme, qual.delete_theme, _theme_dict, "QualTheme")
+Triangulations, TriangulationOne = _crud(Triangulation, qual.save_triangulation, qual.delete_triangulation, qual.triangulation_dict, "Triangulation")
+Contradictions, ContradictionOne = _crud(Contradiction, qual.save_contradiction, qual.delete_contradiction, qual.contradiction_dict, "Contradiction")
+
+
+class QualQuotes(APIView):
+    def post(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        return R(qual.quote_dict(qual.save_quote(request.user, eng, get_object_or_404(QualTheme, pk=rid, engagement=eng), request.data)), status=201)
+
+
+class QualQuoteOne(APIView):
+    def delete(self, request, pk, rid, qid):
+        eng = load(request, pk, staff=True)
+        qual.delete_quote(request.user, eng, get_object_or_404(QualQuote, pk=qid, theme__pk=rid, theme__engagement=eng))
         return R(status=204)

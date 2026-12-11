@@ -18,6 +18,7 @@ from apps.engine import calc as calc_mod
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 from apps.methodology.models import ClassificationBand
 from .market import clean_model, market_map, model_dict
+from .qual import qual_pack
 from .siteconfig import site_config
 
 from .models import (
@@ -615,6 +616,7 @@ def snapshot_extras(eng):
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
+            "qualitative": qual_pack(eng),
             "market": market_map(eng) if is_programme(eng) else None,
             "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},

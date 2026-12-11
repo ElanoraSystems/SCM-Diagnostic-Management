@@ -656,3 +656,114 @@ export function MarketMap({ eng }: { eng: any }) {
     </section>
   );
 }
+
+const VERDICT_TONE: Record<string, string> = { confirms: "green", explains: "blue", qualifies: "amber", contradicts: "red" };
+
+/** Qualitative themes: sources, the themes coded from them, how they test the numbers, and contradictions. Coding is the assessors' own. */
+export function QualitativeThemes({ eng }: { eng: any }) {
+  const r = useLoad<any>(`engagements/${eng.id}/qualitative/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const pack = r.data?.pack;
+  const sources: any[] = pack?.sources ?? [];
+  const themes: any[] = pack?.themes ?? [];
+  const run = (path: string, method: string, body: any, ok: string, f?: HTMLFormElement) =>
+    act.run(() => api(`engagements/${eng.id}/qualitative/${path}`, { method, body }).then(() => { f?.reset(); r.reload(); }), ok);
+  const add = (path: string, ok: string, conv?: (b: any, fd: FormData) => any) => (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = e.currentTarget, fd = new FormData(f);
+    const body = Object.fromEntries([...fd.entries()].filter(([, v]) => v !== ""));
+    run(path, "POST", conv ? conv(body, fd) : body, ok, f);
+  };
+  async function del(path: string, what: string) {
+    if (await confirmBox("Delete this?", what, "Delete", true)) run(path, "DELETE", undefined, "Deleted");
+  }
+  const toggle = (t: any, sid: number) => run(`themes/${t.id}/`, "PATCH", { sources: t.sources.includes(sid) ? t.sources.filter((i: number) => i !== sid) : [...t.sources, sid] }, "Saved");
+  return (
+    <section className="card">
+      <h2>Qualitative themes</h2>
+      <p className="muted">Record the narrative sources, then the themes you coded from them and which sources carry each. A theme is robust when enough sources carry it. Attribute quotations by role only: no names or contact details.</p>
+      <Alert>{r.error || act.error}</Alert>
+      {pack && <p><Badge tone="grey">{themes.length} themes</Badge> <Badge tone="green">{pack.robust} robust (need {pack.robust_needed} of {sources.length} sources)</Badge> {pack.unresolved > 0 && <Badge tone="amber">{pack.unresolved} contradictions to resolve</Badge>}</p>}
+
+      <h3>Sources</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={add("sources/", "Source added", (b) => (b.entries ? { ...b, entries: Number(b.entries) } : b))}>
+          <Field label="Source"><input name="name" required maxLength={200} placeholder="e.g. Monitoring report, March" /></Field>
+          <Field label="Kind"><select name="kind" defaultValue="report">{(r.data?.kinds ?? []).map((k: any) => <option key={k.code} value={k.code}>{k.label}</option>)}</select></Field>
+          <Field label="Date"><input name="dated" maxLength={40} /></Field>
+          <Field label="Entries" hint="Interviews held, site entries, responses"><input name="entries" type="number" min={0} /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add source</button></div>
+        </form>
+      )}
+      <Table empty="No sources yet." head={["Source", "Kind", "Date", "Entries", ""]}
+        rows={sources.map((s) => [<strong>{s.name}</strong>, s.kind_label, s.dated || "—", s.entries ?? "—", editable ? <button className="link" onClick={() => del(`sources/${s.id}/`, s.name)}>Delete</button> : ""])} />
+
+      <h3>Themes</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={add("themes/", "Theme added")}>
+          <Field label="Theme"><input name="title" required maxLength={200} /></Field>
+          <Field label="Description"><input name="description" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add theme</button></div>
+        </form>
+      )}
+      {themes.length > 0 && sources.length > 0 && (
+        <div className="scroll">
+          <Table head={["Theme", ...sources.map((s) => s.name), "Sources", "Robust", ""]}
+            rows={themes.map((t) => [<span><strong>{t.code}</strong> {t.title}</span>,
+              ...sources.map((s) => <input type="checkbox" disabled={!editable} checked={t.sources.includes(s.id)} onChange={() => toggle(t, s.id)} aria-label={`${t.code} in ${s.name}`} />),
+              `${t.carried_by}/${sources.length}`, <Badge tone={t.robust ? "green" : "grey"}>{t.robust ? "Robust" : "Not yet"}</Badge>,
+              editable ? <button className="link" onClick={() => del(`themes/${t.id}/`, t.title)}>Delete</button> : ""])} />
+        </div>
+      )}
+      {themes.map((t) => (
+        <div key={t.id}>
+          <p><strong>{t.code}</strong> quotations {t.quotes.map((q: any) => (
+            <span key={q.id} className="muted"> “{q.text}”{q.attributed_to ? ` — ${q.attributed_to}` : ""}{editable && <button className="link" onClick={() => del(`themes/${t.id}/quotes/${q.id}/`, q.text)}> remove</button>}</span>
+          ))}</p>
+          {editable && (
+            <form className="form-grid" onSubmit={add(`themes/${t.id}/quotes/`, "Quotation added")}>
+              <Field label={`Quotation for ${t.code}`}><input name="text" required maxLength={400} /></Field>
+              <Field label="Attributed to (role)"><input name="attributed_to" maxLength={120} /></Field>
+              <Field label="Source"><select name="source" defaultValue=""><option value="">—</option>{sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+              <div className="form-actions"><button disabled={act.busy}>Add quotation</button></div>
+            </form>
+          )}
+        </div>
+      ))}
+
+      <h3>How the narrative tests the numbers</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={add("triangulation/", "Finding added", (b, fd) => ({ ...b, themes: fd.getAll("themes").map(Number),
+          indicator_codes: String(b.indicator_codes || "").split(",").map((x) => x.trim()).filter(Boolean) }))}>
+          <Field label="Finding from the numbers"><input name="finding" required maxLength={400} /></Field>
+          <Field label="Verdict"><select name="verdict" defaultValue="explains">{(r.data?.verdict_options ?? []).map((v: any) => <option key={v.code} value={v.code}>{v.label}</option>)}</select></Field>
+          <Field label="Indicators" hint="Optional, e.g. P10-G, P05-E"><input name="indicator_codes" /></Field>
+          <Field label="What the narrative adds"><input name="adds" /></Field>
+          <div className="span2 check-grid">{themes.map((t) => <label key={t.id} className="check-chip"><input type="checkbox" name="themes" value={t.id} /> <span>{t.code} {t.title}</span></label>)}</div>
+          <div className="form-actions span2"><button disabled={act.busy}>Add finding</button></div>
+        </form>
+      )}
+      <Table empty="Nothing tested yet." head={["Finding", "Themes", "Verdict", "What the narrative adds", ""]}
+        rows={(pack?.triangulation ?? []).map((x: any) => [x.finding, x.theme_codes.join(", ") || "—", <Badge tone={VERDICT_TONE[x.verdict]}>{x.verdict_label}</Badge>, x.adds || "—",
+          editable ? <button className="link" onClick={() => del(`triangulation/${x.id}/`, x.finding)}>Delete</button> : ""])} />
+
+      <h3>Contradictions and blind spots</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={add("contradictions/", "Contradiction logged")}>
+          <Field label="Topic"><input name="topic" required maxLength={200} /></Field>
+          <Field label="What was said"><input name="said" required /></Field>
+          <Field label="Said by (source)"><input name="said_source" maxLength={200} /></Field>
+          <Field label="What the record shows"><input name="record" required /></Field>
+          <Field label="Record source"><input name="record_source" maxLength={200} /></Field>
+          <Field label="Reading"><input name="reading" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Log contradiction</button></div>
+        </form>
+      )}
+      <Table empty="None logged." head={["Topic", "Said", "Record shows", "Reading", "Resolved", ""]}
+        rows={(pack?.contradictions ?? []).map((c: any) => [<strong>{c.topic}</strong>, c.said, c.record, c.reading || "—",
+          editable ? <input type="checkbox" checked={c.resolved} onChange={(e) => run(`contradictions/${c.id}/`, "PATCH", { resolved: e.target.checked }, "Saved")} /> : (c.resolved ? "Yes" : "No"),
+          editable ? <button className="link" onClick={() => del(`contradictions/${c.id}/`, c.topic)}>Delete</button> : ""])} />
+    </section>
+  );
+}

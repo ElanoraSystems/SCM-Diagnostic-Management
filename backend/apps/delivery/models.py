@@ -553,3 +553,86 @@ class MarketModel(models.Model):
     operating_cost_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     price_source = models.CharField(max_length=300, blank=True)
     note = models.TextField(blank=True)
+
+
+class QualSource(models.Model):
+    """One body of narrative evidence: a set of interviews, a monitoring report, a site-visit round, a survey, a document."""
+
+    KINDS = (("interviews", "Interviews"), ("report", "Report"), ("site_visit", "Site visits"), ("survey", "Survey"),
+             ("document", "Document"), ("other", "Other"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="qual_sources")
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12, choices=KINDS, default="report")
+    dated = models.CharField(max_length=40, blank=True)  # free text: "Mar 2026", "Apr to Jul 2026"
+    entries = models.PositiveIntegerField(null=True, blank=True)  # interviews held, site entries, responses ...
+    note = models.CharField(max_length=300, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualTheme(models.Model):
+    """A theme that emerged from the material. `sources` lists the ids of the QualSources that carry it."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="qual_themes")
+    code = models.CharField(max_length=6)  # T1, T2 ...
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    sources = models.JSONField(default=list, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualQuote(models.Model):
+    """A short quotation supporting a theme, attributed by role only; never a name or contact detail."""
+
+    theme = models.ForeignKey(QualTheme, on_delete=models.CASCADE, related_name="quotes")
+    source = models.ForeignKey(QualSource, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    text = models.CharField(max_length=400)
+    attributed_to = models.CharField(max_length=120, blank=True)  # a role: "Municipal official", "Beneficiary, district X"
+
+    class Meta:
+        ordering = ["id"]
+
+
+class Triangulation(models.Model):
+    """A quantitative finding tested against the themes: do they confirm it, explain it, qualify it, or contradict it?"""
+
+    VERDICTS = (("confirms", "Confirms"), ("explains", "Explains"), ("qualifies", "Qualifies"), ("contradicts", "Contradicts"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="triangulations")
+    finding = models.CharField(max_length=400)
+    themes = models.JSONField(default=list, blank=True)  # QualTheme ids
+    indicator_codes = models.JSONField(default=list, blank=True)
+    verdict = models.CharField(max_length=12, choices=VERDICTS)
+    adds = models.TextField(blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class Contradiction(models.Model):
+    """What was said against what the field record shows, and how the assessors read the gap."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="contradictions")
+    topic = models.CharField(max_length=200)
+    said = models.TextField()
+    said_source = models.CharField(max_length=200, blank=True)
+    record = models.TextField()
+    record_source = models.CharField(max_length=200, blank=True)
+    reading = models.TextField(blank=True)
+    resolved = models.BooleanField(default=False)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualSettings(models.Model):
+    engagement = models.OneToOneField(Engagement, on_delete=models.CASCADE, related_name="qual_settings")
+    robust_share = models.DecimalField(max_digits=4, decimal_places=2, default=0.7)  # share of sources that must carry a theme
