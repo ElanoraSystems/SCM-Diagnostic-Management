@@ -315,6 +315,41 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def compliance_section(doc, data):
+    """Per-site compliance tracker: each site's authorisations, what gates it, how it has moved, and what is stuck."""
+    t = data.get("compliance")
+    if not t or not t.get("rows"):
+        return
+    short = {"granted": "Granted", "not_required": "Not required", "applied": "Applied", "not_started": "Not started",
+             "unknown": "Not documented", "refused": "Refused", "expired": "Expired"}
+    traj = {"progressed": "Progressed", "no_movement": "No movement", "regressed": "Regressed", "unknown": "First reading"}
+    acts = {"planned": "Planned", "equipped": "Equipped", "trading": "Trading", "paused": "Paused", "closed": "Closed"}
+    doc.h1("Site compliance tracker")
+    c = t["trajectory"]
+    doc.p("Each site follows its own sequence of authorisations, so the tracker records where each one stands, what is holding up the next step, "
+          f"and how the position has moved between readings. Of {len(t['rows'])} sites: {c['progressed']} progressed, {c['no_movement']} did not move, "
+          f"{c['regressed']} went backwards and {c['unknown']} have only one reading so far.")
+    if t["operating_unauthorised"]:
+        doc.callout("Trading without every authorisation: " + ", ".join(t["operating_unauthorised"]) + ".", "bad", "Operating without authorisation")
+    if t["stuck"]:
+        doc.callout(f"Blocked for {t['stuck_days']} days or more with the same primary blocker: " + ", ".join(t["stuck"]) + ".", "bad", "Stuck cases")
+    if t["expiring"]:
+        doc.p("Authorisations expired or expiring within 90 days: " + "; ".join(
+            f"{e['site']} ({e['label']}, {e['expires']}{', expired' if e['days'] < 0 else ''})" for e in t["expiring"]) + ".")
+    heads = ["Site"] + [a["label"] for a in t["authorisations"]] + ["Gating issue", "Primary blocker", "Movement", "Status"]
+    doc.table(heads, [[r["name"] + (f" ({r['district']})" if r["district"] else "")] +
+                      [short.get(r["authorisations"][a["code"]]["status"], "—") for a in t["authorisations"]] +
+                      [r["gating_issue"] or "—", r["primary_blocker_label"] or "—", traj[r["trajectory"]], acts.get(r["activity"], r["activity"])]
+                      for r in t["rows"]])
+    if t["blockers"]:
+        doc.h2("What is blocking sites")
+        doc.table(["Primary blocker", "Sites"], [[b["label"], str(b["sites"])] for b in t["blockers"]])
+    nxt = [r for r in t["rows"] if r["next_step"]]
+    if nxt:
+        doc.h2("Next step at each site")
+        doc.table(["Site", "Next authorisation", "Held up by"], [[r["name"], r["next_step"], r["gating_issue"] or r["primary_blocker_label"] or "—"] for r in nxt])
+
+
 def roadmap_section(doc, data):
     """Recovery trajectory (what-if index after each tranche of work) and the dated roadmap. Absent when there is nothing to show."""
     import datetime as dt
@@ -521,6 +556,7 @@ def full_report(data, draft):
     robustness(doc, data)
     movement_section(doc, data)
     site_register_section(doc, data)
+    compliance_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
     doc.h1("Material and cash flow")

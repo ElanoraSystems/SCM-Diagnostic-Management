@@ -18,6 +18,8 @@ urlpatterns = [
     path(E + "roadmap/measures/<int:mid>/", v.RoadmapMeasureOne.as_view()),
     path(E + "governance/", v.Governance.as_view()),
     path(E + "governance/<int:gid>/", v.GovernanceOne.as_view()),
+    path(E + "compliance/", v.Compliance.as_view()),
+    path(E + "programme-sites/<int:sid>/history/", v.SiteHistory.as_view()),
     path(E + "programme-sites/", v.ProgrammeSites.as_view()),
     path(E + "programme-sites/<int:sid>/", v.ProgrammeSiteOne.as_view()),
     path(E + "authored-risks/", v.AuthoredRisks.as_view()),

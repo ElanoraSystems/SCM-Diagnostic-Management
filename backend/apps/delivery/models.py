@@ -362,7 +362,8 @@ class ProgrammeSite(models.Model):
     """One host site of a programme: where it is, what authorisations it holds, whether it is trading, and what blocks it.
     Which authorisations and barriers exist is set per methodology version (delivery.siteconfig)."""
 
-    AUTH = (("not_started", "Not started"), ("applied", "Applied"), ("granted", "Granted"), ("not_required", "Not required"))
+    AUTH = (("not_started", "Not started"), ("applied", "Applied"), ("granted", "Granted"), ("not_required", "Not required"),
+            ("unknown", "Not documented"), ("refused", "Refused"), ("expired", "Expired"))
     ACTIVITY = (("planned", "Planned"), ("equipped", "Equipped"), ("trading", "Trading"), ("paused", "Paused"), ("closed", "Closed"))
 
     engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="programme_sites")
@@ -373,6 +374,9 @@ class ProgrammeSite(models.Model):
     authorisations = models.JSONField(default=dict, blank=True)  # {code: {"status": ..., "ref": ...}}
     activity = models.CharField(max_length=10, choices=ACTIVITY, default="planned")
     barriers = models.JSONField(default=list, blank=True)
+    gating_issue = models.TextField(blank=True)       # what is stopping the next step, from the latest evidence
+    primary_blocker = models.CharField(max_length=24, blank=True)  # one of the programme's barrier codes
+    sequence = models.JSONField(default=list, blank=True)  # this site's own order of authorisations (codes)
     distance_to_buyer_km = models.PositiveIntegerField(null=True, blank=True)
     inspected = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
@@ -439,3 +443,18 @@ class RoadmapMeasure(models.Model):
 
     class Meta:
         ordering = ["order", "id"]
+
+
+class SiteEvent(models.Model):
+    """A dated reading of one site's compliance position, written whenever the tracked fields change or an update is
+    logged. Movement and 'stuck' cases come from comparing these over time, never from overwriting history."""
+
+    site = models.ForeignKey(ProgrammeSite, on_delete=models.CASCADE, related_name="events")
+    on = models.DateField()
+    note = models.TextField(blank=True)
+    snapshot = models.JSONField(default=dict)  # {"authorisations": {code: status}, "blocker": code, "activity": str, "gating": str}
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["on", "id"]

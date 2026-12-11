@@ -498,3 +498,17 @@ class RoadmapMeasureOne(APIView):
         eng = load(request, pk, staff=True)
         s.delete_measure(request.user, eng, get_object_or_404(RoadmapMeasure, pk=mid, engagement=eng))
         return R(status=204)
+
+
+class Compliance(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        cfg = site_config(eng.methodology)
+        return R({"tracker": s.compliance_tracker(eng), "barrier_options": cfg["barriers"],
+                  "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
+
+
+class SiteHistory(APIView):
+    def get(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        return R({"events": s.site_history(eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))})

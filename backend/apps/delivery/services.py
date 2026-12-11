@@ -20,7 +20,7 @@ from apps.methodology.models import ClassificationBand
 from .siteconfig import site_config
 
 from .models import (
-    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure,
+    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -613,7 +613,7 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
-            "governance": governance_pack(eng), "roadmap": roadmap(eng),
+            "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -738,7 +738,7 @@ def commit_import(user, batch, resolution=""):
 
 
 # ---------------------------------------------------------------- programme site register
-SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("notes", 4000))
+SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("notes", 4000), ("gating_issue", 4000))
 AUTH_DONE = ("granted", "not_required")
 
 
@@ -751,9 +751,10 @@ def site_dict(x, cfg=None):
     held = {}
     for a in cfg["authorisations"]:
         h = x.authorisations.get(a["code"]) or {}
-        held[a["code"]] = {"status": h.get("status", "not_started"), "ref": h.get("ref", "")}
+        held[a["code"]] = {"status": h.get("status", "not_started"), "ref": h.get("ref", ""), "expires": h.get("expires", "")}
     out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
-           "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held,
+           "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held, "gating_issue": x.gating_issue,
+           "primary_blocker": x.primary_blocker, "sequence": x.sequence,
            "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
     for f, _ in SITE_TEXT:
         out[f] = getattr(x, f)
@@ -790,6 +791,9 @@ def save_site(user, eng, data, site=None):
                 cur["status"] = cv.choice(v["status"], "authorisations", [c for c, _ in ProgrammeSite.AUTH])
             if "ref" in v:
                 cur["ref"] = cv.text(v["ref"], "authorisations", 80)
+            if "expires" in v:
+                e = cv.day(v["expires"], "authorisations")
+                cur["expires"] = str(e) if e else ""
             merged[k] = cur
         x.authorisations = merged
     if "activity" in data:
@@ -800,6 +804,17 @@ def save_site(user, eng, data, site=None):
         if not isinstance(b, list) or any(c not in known for c in b):
             cv.fail("barriers", "Choose from the listed barriers.")
         x.barriers = sorted(set(b))
+    if "primary_blocker" in data:
+        pb = data["primary_blocker"] or ""
+        if pb and pb not in {c["code"] for c in cfg["barriers"]}:
+            cv.fail("primary_blocker", "Choose one of the programme's barriers.")
+        x.primary_blocker = pb
+    if "sequence" in data:
+        sq = data["sequence"]
+        known = {a["code"] for a in cfg["authorisations"]}
+        if not isinstance(sq, list) or any(c not in known for c in sq) or len(set(sq)) != len(sq):
+            cv.fail("sequence", "List each of the programme's authorisations at most once.")
+        x.sequence = sq
     if "distance_to_buyer_km" in data:
         x.distance_to_buyer_km = cv.integer(data["distance_to_buyer_km"], "distance_to_buyer_km", 0, 5000)
     if "inspected" in data:
@@ -807,6 +822,7 @@ def save_site(user, eng, data, site=None):
             cv.fail("inspected", "Send true or false.")
         x.inspected = data["inspected"]
     x.save()
+    log_site_event(user, x, data)
     AuditLog.record(user, "programme_site", x, {"name": x.name})
     return x
 
@@ -1075,3 +1091,94 @@ def delete_measure(user, eng, m):
     asvc.ensure_editable(eng)
     AuditLog.record(user, "roadmap_measure_delete", m, {"name": m.name})
     m.delete()
+
+
+# ---------------------------------------------------------------- per-site compliance tracker
+STUCK_DAYS = 120
+EXPIRY_WARN_DAYS = 90
+AUTH_RANK = {"unknown": 0, "not_started": 0, "applied": 1, "granted": 2, "not_required": 2, "refused": -1, "expired": -1}
+ACT_RANK = {"planned": 0, "equipped": 1, "trading": 2, "paused": 1, "closed": -1}
+
+
+def _snapshot(x):
+    return {"authorisations": {k: (v or {}).get("status", "not_started") for k, v in (x.authorisations or {}).items()},
+            "blocker": x.primary_blocker, "activity": x.activity, "gating": x.gating_issue}
+
+
+def log_site_event(user, x, data):
+    """Write a dated reading when anything the tracker watches changes, or when an update note is given."""
+    snap, last = _snapshot(x), x.events.order_by("-on", "-id").first()
+    note = cv.text(data.get("update_note", ""), "update_note", 2000) if "update_note" in data else ""
+    on = cv.day(data.get("as_at"), "as_at") if data.get("as_at") else timezone.localdate()
+    if last is not None and last.snapshot == snap and not note:
+        return None
+    return SiteEvent.objects.create(site=x, on=on, note=note, snapshot=snap, created_by=user)
+
+
+def _score(snap, codes):
+    auth = snap.get("authorisations", {})
+    return sum(AUTH_RANK.get(auth.get(c, "not_started"), 0) for c in codes) + ACT_RANK.get(snap.get("activity", "planned"), 0)
+
+
+def _trajectory(events, codes):
+    if len(events) < 2:
+        return "unknown"
+    a, b = _score(events[0].snapshot, codes), _score(events[-1].snapshot, codes)
+    return "progressed" if b > a else "regressed" if b < a else "no_movement"
+
+
+def _days_in_blocker(events, today):
+    """How long the site's current primary blocker has been recorded without a break."""
+    if not events or not events[-1].snapshot.get("blocker"):
+        return 0
+    cur, since = events[-1].snapshot["blocker"], events[-1].on
+    for e in reversed(events):
+        if e.snapshot.get("blocker") != cur:
+            break
+        since = e.on
+    return (today - since).days
+
+
+def compliance_tracker(eng, today=None):
+    if not is_programme(eng):
+        return None
+    today = today or timezone.localdate()
+    cfg = site_config(eng.methodology)
+    codes = [a["code"] for a in cfg["authorisations"]]
+    labels = {b["code"]: b["label"] for b in cfg["barriers"]}
+    alabel = {a["code"]: a["label"] for a in cfg["authorisations"]}
+    rows = []
+    for x in eng.programme_sites.prefetch_related("events"):
+        d = site_dict(x, cfg)
+        events = list(x.events.all())
+        done = {c for c, h in d["authorisations"].items() if h["status"] in AUTH_DONE}
+        order = [c for c in (x.sequence or []) if c in alabel] + [c for c in codes if c not in (x.sequence or [])]
+        nxt = next((c for c in order if c not in done), None)
+        expiring = []
+        for c, h in d["authorisations"].items():
+            if h["expires"] and h["status"] == "granted":
+                days = (dt.date.fromisoformat(h["expires"]) - today).days
+                if days <= EXPIRY_WARN_DAYS:
+                    expiring.append({"code": c, "label": alabel.get(c, c), "expires": h["expires"], "days": days})
+        days = _days_in_blocker(events, today)
+        rows.append({"id": x.pk, "name": x.name, "district": x.district, "activity": x.activity, "authorisations": d["authorisations"],
+                     "authorised": d["authorised"], "gating_issue": x.gating_issue, "primary_blocker": x.primary_blocker,
+                     "primary_blocker_label": labels.get(x.primary_blocker, ""), "next_step": alabel.get(nxt, "") if nxt else "",
+                     "trajectory": _trajectory(events, codes), "readings": len(events), "days_in_blocker": days,
+                     "stuck": bool(x.primary_blocker and not d["authorised"] and days >= STUCK_DAYS),
+                     "expiring": expiring, "operating_unauthorised": x.activity == "trading" and not d["authorised"],
+                     "last_reading": str(events[-1].on) if events else ""})
+    counts = {k: sum(r["trajectory"] == k for r in rows) for k in ("progressed", "no_movement", "regressed", "unknown")}
+    blockers = {}
+    for r in rows:
+        if r["primary_blocker"] and not r["authorised"]:
+            blockers[r["primary_blocker_label"]] = blockers.get(r["primary_blocker_label"], 0) + 1
+    return {"authorisations": cfg["authorisations"], "rows": rows, "trajectory": counts, "stuck_days": STUCK_DAYS,
+            "stuck": [r["name"] for r in rows if r["stuck"]],
+            "expiring": [{"site": r["name"], **e} for r in rows for e in r["expiring"]],
+            "blockers": sorted(({"label": k, "sites": v} for k, v in blockers.items()), key=lambda t: -t["sites"]),
+            "operating_unauthorised": [r["name"] for r in rows if r["operating_unauthorised"]]}
+
+
+def site_history(eng, site):
+    return [{"id": e.pk, "on": str(e.on), "note": e.note, "snapshot": e.snapshot} for e in site.events.all()]

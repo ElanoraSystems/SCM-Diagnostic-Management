@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 
 import { api, round1, useLoad } from "../api";
-import { Alert, Badge, Field, Table, can, confirmBox, useAction } from "../ui";
+import { Alert, Badge, Field, Table, ask, can, confirmBox, useAction } from "../ui";
 
 const LEVEL_TONE: Record<string, string> = { Critical: "red", High: "red", Medium: "amber", Low: "green" };
 const editableNow = (eng: any) => ["draft", "returned"].includes(eng.status) && can("assessor", "engagement_lead");
@@ -178,7 +178,7 @@ export function EvidenceRequests({ eng }: { eng: any }) {
 }
 
 
-const AUTH_LABEL: Record<string, string> = { not_started: "Not started", applied: "Applied", granted: "Granted", not_required: "Not required" };
+const AUTH_LABEL: Record<string, string> = { not_started: "Not started", applied: "Applied", granted: "Granted", not_required: "Not required", unknown: "Not documented", refused: "Refused", expired: "Expired" };
 const ACTIVITY_LABEL: Record<string, string> = { planned: "Planned", equipped: "Equipped", trading: "Trading", paused: "Paused", closed: "Closed" };
 
 /** Programme Edition: every host site, what it is authorised to do, whether it is trading and what blocks it. */
@@ -397,6 +397,69 @@ export function Roadmap({ eng }: { eng: any }) {
         head={["Measure", "Today", ...cps.map((c) => c.title), ""]}
         rows={(d?.measures ?? []).map((m: any) => [<strong>{m.name}</strong>, m.baseline || "—", ...cps.map((c) => m.targets?.[String(c.id)] || "—"),
           editable ? <button className="link" onClick={() => del(`measures/${m.id}/`, m.name)}>Delete</button> : ""])} />
+    </section>
+  );
+}
+
+const TRAJ_LABEL: Record<string, string> = { progressed: "Progressed", no_movement: "No movement", regressed: "Regressed", unknown: "First reading" };
+const TRAJ_TONE: Record<string, string> = { progressed: "green", no_movement: "grey", regressed: "red", unknown: "grey" };
+
+/** Per-site compliance tracker: each site's own authorisations, what gates the next step, and how it has moved between readings. */
+export function ComplianceTracker({ eng }: { eng: any }) {
+  const q = useLoad<any>(`engagements/${eng.id}/compliance/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const [open, setOpen] = useState<number | null>(null);
+  const hist = useLoad<any>(open ? `engagements/${eng.id}/programme-sites/${open}/history/` : null, [open]);
+  const t = q.data?.tracker;
+  const states: any[] = q.data?.authorisation_states ?? [];
+  const barriers: any[] = q.data?.barrier_options ?? [];
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/programme-sites/${id}/`, { method: "PATCH", body }).then(() => { q.reload(); if (open === id) hist.reload(); }), "Saved");
+  async function logUpdate(r: any) {
+    const note = await ask(`Log an update for ${r.name}`, { message: "What changed, or what the latest evidence shows. Today's position is recorded as a dated reading.", placeholder: "e.g. SAPS inspected; permit printed but not released", confirm: "Log update" });
+    if (note) patch(r.id, { update_note: note });
+  }
+  if (q.data && !t) return <section className="card"><h2>Site compliance tracker</h2><p className="muted">The tracker belongs to Programme Edition assessments.</p></section>;
+  return (
+    <section className="card">
+      <h2>Site compliance tracker</h2>
+      <p className="muted">Each change of status, blocker or activity is stored as a dated reading, so movement between readings is measured, never overwritten. Add sites on the Sites tab.</p>
+      <Alert>{q.error || act.error}</Alert>
+      {t && (
+        <>
+          <p>{Object.entries<number>(t.trajectory).map(([k, n]) => <Badge key={k} tone={TRAJ_TONE[k]}>{TRAJ_LABEL[k]}: {n}</Badge>)}</p>
+          {t.operating_unauthorised.length > 0 && <Alert tone="amber">Trading without every authorisation: {t.operating_unauthorised.join(", ")}.</Alert>}
+          {t.stuck.length > 0 && <Alert tone="amber">Blocked {t.stuck_days}+ days on the same blocker: {t.stuck.join(", ")}.</Alert>}
+          {t.expiring.length > 0 && <Alert tone="amber">Expired or expiring within 90 days: {t.expiring.map((e: any) => `${e.site} (${e.label}, ${e.expires})`).join("; ")}.</Alert>}
+          <Table empty="No sites registered yet."
+            head={["Site", ...t.authorisations.map((a: any) => a.label), "Gating issue", "Primary blocker", "Movement", "Next step", ""]}
+            rows={t.rows.map((r: any) => [
+              <span><strong>{r.name}</strong>{r.district ? <small className="muted"> · {r.district}</small> : null}</span>,
+              ...t.authorisations.map((a: any) => editable ? (
+                <select value={r.authorisations[a.code].status} onChange={(e) => patch(r.id, { authorisations: { [a.code]: { status: e.target.value } } })}>
+                  {states.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+                </select>
+              ) : (states.find((o) => o.code === r.authorisations[a.code].status)?.label ?? "—")),
+              editable ? <input defaultValue={r.gating_issue} onBlur={(e) => e.target.value !== r.gating_issue && patch(r.id, { gating_issue: e.target.value })} /> : (r.gating_issue || "—"),
+              editable ? (
+                <select value={r.primary_blocker} onChange={(e) => patch(r.id, { primary_blocker: e.target.value })}>
+                  <option value="">None</option>{barriers.map((b) => <option key={b.code} value={b.code}>{b.label}</option>)}
+                </select>
+              ) : (r.primary_blocker_label || "—"),
+              <span><Badge tone={TRAJ_TONE[r.trajectory]}>{TRAJ_LABEL[r.trajectory]}</Badge>{r.stuck ? <Badge tone="red">stuck {r.days_in_blocker} d</Badge> : null}</span>,
+              r.next_step || "—",
+              <span className="cell-actions">
+                {editable && <button className="link" onClick={() => logUpdate(r)}>Log update</button>}
+                <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide history" : `History (${r.readings})`}</button>
+              </span>,
+            ])} />
+          {open && (
+            <Table empty="No readings yet." head={["Date", "Activity", "Blocker", "Authorisations", "Note"]}
+              rows={(hist.data?.events ?? []).map((e: any) => [e.on, e.snapshot.activity, e.snapshot.blocker || "—",
+                Object.entries<string>(e.snapshot.authorisations ?? {}).map(([k, v]) => `${k}: ${v}`).join(", "), e.note || "—"])} />
+          )}
+        </>
+      )}
     </section>
   );
 }
