@@ -21,7 +21,7 @@ def eng_dict(e):
             "sector": e.sector, "size_class": e.size_class, "size_provisional": e.size_provisional,
             "fte": e.fte, "turnover_zar": e.turnover_zar, "funding_requested_zar": e.funding_requested_zar,
             "period_start": e.period_start, "period_end": e.period_end, "scope": e.scope, "profile": e.profile,
-            "status": e.status, "revision": e.revision, "methodology": e.methodology.code,
+            "status": e.status, "revision": e.revision, "methodology": e.methodology.code, "edition": "programme" if e.methodology.code.startswith("P") else "enterprise",
             "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
             "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled}
 

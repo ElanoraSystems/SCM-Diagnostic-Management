@@ -16,7 +16,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 from . import services as s
 from .models import (
     AuthoredRisk, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
-    MaterialFlow, PlanAction, RootCause,
+    MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
 
@@ -407,3 +407,27 @@ class Export(APIView):
         for r in sorted(eng.responses.select_related("indicator"), key=lambda r: indicator_sort_key(r.indicator.code)):
             w.writerow([r.indicator.code, r.score, r.grade, r.target] + ([r.rationale] if is_staff(request.user) else []))
         return resp
+
+
+class ProgrammeSites(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng),
+                  "authorisations": [{"code": c, "label": n} for c, n in s.AUTH_KEYS],
+                  "barrier_options": [{"code": c, "label": n} for c, n in ProgrammeSite.BARRIERS]})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.site_dict(s.save_site(request.user, eng, request.data)), status=201)
+
+
+class ProgrammeSiteOne(APIView):
+    def patch(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(ProgrammeSite, pk=sid, engagement=eng)
+        return R(s.site_dict(s.save_site(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        s.delete_site(request.user, eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))
+        return R(status=204)

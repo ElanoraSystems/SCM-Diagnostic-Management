@@ -17,6 +17,7 @@ from .models import (
 )
 
 SEED = Path(__file__).parent / "seed" / "methodology_v2_0.json"
+PROGRAMME_SEED = Path(__file__).parent / "seed" / "methodology_programme_v1_0.json"
 FTE_LIMITS = {"micro": 10, "small": 50, "medium": 250}  # spec Exhibit 2
 
 

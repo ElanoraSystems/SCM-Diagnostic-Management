@@ -4,7 +4,7 @@ import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
 import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
-import { EvidenceRequests } from "./Additions";
+import { EvidenceRequests, ProgrammeSites } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
@@ -12,10 +12,11 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
   const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
   return (
     <>
-      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"]]} active={tab} onChange={setTab} /></div>
+      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"], ...(eng.edition === "programme" ? [["sites", "Sites"] as [string, string]] : [])]} active={tab} onChange={setTab} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
       {tab === "gates" && <Gates eng={eng} />}
+      {tab === "sites" && <ProgrammeSites eng={eng} />}
     </>
   );
 }

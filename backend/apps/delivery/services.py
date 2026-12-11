@@ -17,7 +17,7 @@ from apps.core.security import require_role
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 
 from .models import (
-    AuthoredRisk, EvidenceRequest,
+    AuthoredRisk, EvidenceRequest, ProgrammeSite,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -213,6 +213,8 @@ def sequencing_blockers(iv):
     if iv.override_p1 or iv.kind == "containment":
         return []
     eng, out = iv.engagement, []
+    if eng.methodology.code.startswith("P"):
+        return out  # the Programme Edition has no enterprise D-code sequencing rules
     r = {x.indicator.code: x for x in eng.responses.filter(indicator__code__in=["D04-C", "D07-E"])
          .select_related("indicator").prefetch_related("evidence")}
     if iv.vcam_stage == 4 and iv.equipment_risk:
@@ -354,6 +356,8 @@ def cohort_stats(tenant, minimum=MIN_COHORT):
 
 
 def readiness(eng):
+    if eng.methodology.code.startswith("P"):
+        return "Not applicable"
     res = asvc.compute(eng)
     scores = {r.indicator.code: r.score for r in eng.responses.filter(
         indicator__code__in=["D04-E", "D05-C", "D05-G", "D10-C", "D10-G"]).select_related("indicator")}
@@ -454,7 +458,7 @@ def impact_scorecard(eng):
                    "idp_actions_done": plan_actions.filter(status="done").count(), "idp_actions_total": plan_actions.count()},
         "environmental": {"tonnes_diverted": latest["landfill_diversion"], "recovery_rate": latest["recovery_rate"],
                           "residue_rate": latest["residue_rate"],
-                          "open_licence_gaps": [c for c in res.get("open_critical_gaps", []) if c.startswith("D10")]},
+                          "open_licence_gaps": [c for c in res.get("open_critical_gaps", []) if c.startswith(("D10", "P10"))]},
     }
 
 
@@ -600,6 +604,7 @@ def snapshot_extras(eng):
 
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
+            "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -721,3 +726,93 @@ def commit_import(user, batch, resolution=""):
     batch.save()
     AuditLog.record(user, "import_commit", batch, {"kind": batch.kind, "rows": len(batch.payload["rows"])})
     return batch
+
+
+# ---------------------------------------------------------------- programme site register
+SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("saps_ref", 80),
+             ("municipal_ref", 80), ("waste_ref", 80), ("notes", 4000))
+AUTH_KEYS = (("saps", "SAPS second-hand goods"), ("municipal", "Municipal"), ("waste", "Waste"))
+
+
+def is_programme(eng):
+    return eng.methodology.code.startswith("P")
+
+
+def site_dict(x):
+    out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
+           "distance_to_buyer_km": x.distance_to_buyer_km}
+    for f, _ in SITE_TEXT:
+        out[f] = getattr(x, f)
+    for k, _ in AUTH_KEYS:
+        out[k + "_status"] = getattr(x, k + "_status")
+    out["authorised"] = all(getattr(x, k + "_status") in ("granted", "not_required") for k, _ in AUTH_KEYS)
+    return out
+
+
+def programme_sites(eng):
+    return [site_dict(x) for x in eng.programme_sites.all()]
+
+
+def save_site(user, eng, data, site=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if not is_programme(eng):
+        cv.fail("engagement", "The site register belongs to a Programme Edition assessment.")
+    x = site or ProgrammeSite(engagement=eng)
+    if site is None or "name" in data:
+        x.name = cv.text(data.get("name"), "name", 200, required=True)
+    for f, limit in SITE_TEXT:
+        if f != "name" and f in data:
+            setattr(x, f, cv.text(data[f], f, limit))
+    for k, _ in AUTH_KEYS:
+        if k + "_status" in data:
+            setattr(x, k + "_status", cv.choice(data[k + "_status"], k + "_status", [c for c, _ in ProgrammeSite.AUTH]))
+    if "activity" in data:
+        x.activity = cv.choice(data["activity"], "activity", [c for c, _ in ProgrammeSite.ACTIVITY])
+    if "barriers" in data:
+        b = data["barriers"]
+        known = {c for c, _ in ProgrammeSite.BARRIERS}
+        if not isinstance(b, list) or any(c not in known for c in b):
+            cv.fail("barriers", "Choose from the listed barriers.")
+        x.barriers = sorted(set(b))
+    if "distance_to_buyer_km" in data:
+        x.distance_to_buyer_km = cv.integer(data["distance_to_buyer_km"], "distance_to_buyer_km", 0, 5000)
+    if "inspected" in data:
+        if not isinstance(data["inspected"], bool):
+            cv.fail("inspected", "Send true or false.")
+        x.inspected = data["inspected"]
+    x.save()
+    AuditLog.record(user, "programme_site", x, {"name": x.name})
+    return x
+
+
+def delete_site(user, eng, site):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "programme_site_delete", site, {"name": site.name})
+    site.delete()
+
+
+def site_rollup(eng):
+    """Counts the programme report and dashboard show. Empty when the register is empty or the edition is not Programme."""
+    sites = programme_sites(eng)
+    if not sites:
+        return None
+    labels = dict(ProgrammeSite.BARRIERS)
+    barrier = {c: sum(1 for x in sites if c in x["barriers"]) for c in labels}
+    districts = {}
+    for x in sites:
+        row = districts.setdefault(x["district"] or "Unassigned", {"district": x["district"] or "Unassigned", "sites": 0,
+                                                                  "authorised": 0, "trading": 0})
+        row["sites"] += 1
+        row["authorised"] += x["authorised"]
+        row["trading"] += x["activity"] == "trading"
+    far = [x["distance_to_buyer_km"] for x in sites if x["distance_to_buyer_km"] is not None]
+    return {"total": len(sites), "equipped": sum(x["activity"] in ("equipped", "trading", "paused") for x in sites),
+            "authorised": sum(x["authorised"] for x in sites), "trading": sum(x["activity"] == "trading" for x in sites),
+            "inspected": sum(x["inspected"] for x in sites),
+            "auth_granted": {k: sum(x[k + "_status"] in ("granted", "not_required") for x in sites) for k, _ in AUTH_KEYS},
+            "barriers": [{"code": c, "label": labels[c], "sites": n} for c, n in sorted(barrier.items(), key=lambda t: -t[1]) if n],
+            "districts": sorted(districts.values(), key=lambda r: r["district"]),
+            "median_distance_km": sorted(far)[len(far) // 2] if far else None,
+            "trading_without_authorisation": [x["name"] for x in sites if x["activity"] == "trading" and not x["authorised"]]}

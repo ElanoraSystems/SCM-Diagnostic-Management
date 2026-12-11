@@ -18,7 +18,7 @@ from apps.methodology.models import (
     ClassificationBand, Dimension, Domain, Gate, Indicator, KPIDefinition, LegalRegisterEntry, Lookup, MethodologyVersion, Segment,
     SizeThreshold,
 )
-from apps.methodology.seeding import default_version, ensure_all
+from apps.methodology.seeding import default_version, ensure_all, programme_version
 
 from .models import (
     Engagement, Evidence, GateResult, Response, ReviewComment, ReviewEvent, Snapshot, Status,
@@ -140,16 +140,19 @@ def create_engagement(user, data):
     if client is None:
         raise ValidationError({"client": "Unknown client company."})
     ensure_all()
-    methodology = default_version()
+    programme = data.get("edition") == "programme"
+    methodology = programme_version() if programme else default_version()
     if methodology is None:
         raise ValidationError("No methodology version is loaded.")
     c = _clean_engagement(methodology, data, partial=False)
+    if programme:
+        c["profile"] = {**c["profile"], "edition": "programme"}
     _check_period(c["period_start"], c["period_end"])
     ent_ref = v.text(data.get("enterprise_ref"), "enterprise_ref", 30)
     if ent_ref and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ent_ref):
         v.fail("enterprise_ref", "Use letters, numbers, dots, dashes or underscores.")
     size, prov = derive_size(methodology, c["sector"], c["fte"], c["turnover_zar"])
-    ent_ref = ent_ref or next_ref("E")
+    ent_ref = ent_ref or next_ref("G" if programme else "E")
     round_no = Engagement.objects.filter(tenant=user.organisation, enterprise_ref=ent_ref).count() + 1
     eng = Engagement.objects.create(
         tenant=user.organisation, client=client, name=c["name"], enterprise_ref=ent_ref,

@@ -315,6 +315,34 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def site_register_section(doc, data):
+    """Programme Edition: where the programme actually stands site by site. Absent for enterprise assessments."""
+    r, rows = data.get("site_rollup"), data.get("programme_sites") or []
+    if not r:
+        return
+    doc.h1("Programme sites")
+    doc.p(f"{r['total']} host sites are registered: {r['equipped']} equipped, {r['trading']} trading, {r['authorised']} holding every "
+          f"authorisation they need, and {r['inspected']} inspected by the assessment team.")
+    if r["trading_without_authorisation"]:
+        doc.callout("Trading without every authorisation: " + ", ".join(r["trading_without_authorisation"]) +
+                    ". Operators should regularise these sites before the programme extends them further.", "bad", "Sites to regularise")
+    a = r["auth_granted"]
+    doc.table(["Authorisation", "Sites holding it or not requiring it"],
+              [["SAPS second-hand goods", f"{a['saps']} of {r['total']}"], ["Municipal", f"{a['municipal']} of {r['total']}"],
+               ["Waste", f"{a['waste']} of {r['total']}"]])
+    if r["barriers"]:
+        doc.h2("What is holding sites back")
+        doc.table(["Barrier", "Sites affected"], [[b["label"], str(b["sites"])] for b in r["barriers"]])
+    doc.h2("By district")
+    doc.table(["District", "Sites", "Fully authorised", "Trading"],
+              [[d["district"], str(d["sites"]), str(d["authorised"]), str(d["trading"])] for d in r["districts"]])
+    names = {"planned": "Planned", "equipped": "Equipped", "trading": "Trading", "paused": "Paused", "closed": "Closed"}
+    doc.h2("Site register")
+    doc.table(["Site", "District", "Status", "Authorisations", "Inspected"],
+              [[x["name"], x["district"] or "—", names.get(x["activity"], x["activity"]),
+                "Complete" if x["authorised"] else "Incomplete", "Yes" if x["inspected"] else "No"] for x in rows])
+
+
 def authored_risks_section(doc, data):
     rows = data.get("authored_risks") or []
     if not rows:
@@ -393,6 +421,7 @@ def full_report(data, draft):
     doc.figure(charts.gap_chart(c.get("gap_by_domain", {})))
     robustness(doc, data)
     movement_section(doc, data)
+    site_register_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:

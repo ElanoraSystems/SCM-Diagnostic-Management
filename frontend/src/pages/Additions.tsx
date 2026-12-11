@@ -176,3 +176,77 @@ export function EvidenceRequests({ eng }: { eng: any }) {
     </section>
   );
 }
+
+
+const AUTH_LABEL: Record<string, string> = { not_started: "Not started", applied: "Applied", granted: "Granted", not_required: "Not required" };
+const ACTIVITY_LABEL: Record<string, string> = { planned: "Planned", equipped: "Equipped", trading: "Trading", paused: "Paused", closed: "Closed" };
+
+/** Programme Edition: every host site, what it is authorised to do, whether it is trading and what blocks it. */
+export function ProgrammeSites({ eng }: { eng: any }) {
+  const list = useLoad<any>(`engagements/${eng.id}/programme-sites/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const rows: any[] = list.data?.sites ?? [];
+  const ro = list.data?.rollup;
+  const barrierOptions: any[] = list.data?.barrier_options ?? [];
+  const auths: any[] = list.data?.authorisations ?? [];
+  async function add(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const body: any = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "barriers" && k !== "inspected"));
+    body.barriers = fd.getAll("barriers");
+    body.inspected = fd.get("inspected") === "on";
+    if (body.distance_to_buyer_km !== undefined) body.distance_to_buyer_km = Number(body.distance_to_buyer_km);
+    await act.run(() => api(`engagements/${eng.id}/programme-sites/`, { method: "POST", body }).then(() => { form.reset(); list.reload(); }), "Site added");
+  }
+  const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/programme-sites/${id}/`, { method: "PATCH", body }).then(list.reload), "Saved");
+  async function remove(r: any) {
+    if (await confirmBox("Delete this site?", r.name, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/programme-sites/${r.id}/`, { method: "DELETE" }).then(list.reload), "Deleted");
+  }
+  return (
+    <section className="card">
+      <h2>Programme sites</h2>
+      <p className="muted">One row per host site. The roll-up below goes into the programme report.</p>
+      <Alert>{list.error}</Alert>
+      {ro && (
+        <>
+          <p><strong>{ro.total}</strong> sites · <strong>{ro.equipped}</strong> equipped · <strong>{ro.trading}</strong> trading · <strong>{ro.authorised}</strong> fully authorised · <strong>{ro.inspected}</strong> inspected</p>
+          {ro.trading_without_authorisation.length > 0 && <Alert tone="amber">Trading without every authorisation: {ro.trading_without_authorisation.join(", ")}.</Alert>}
+          {ro.barriers.length > 0 && <Table head={["Barrier", "Sites affected"]} rows={ro.barriers.map((b: any) => [b.label, b.sites])} />}
+          <Table head={["District", "Sites", "Fully authorised", "Trading"]} rows={ro.districts.map((d: any) => [d.district, d.sites, d.authorised, d.trading])} />
+        </>
+      )}
+      {editable && (
+        <form className="form-grid" onSubmit={add}>
+          <Field label="Site"><input name="name" required maxLength={200} /></Field>
+          <Field label="District"><input name="district" /></Field>
+          <Field label="Municipality"><input name="municipality" /></Field>
+          <Field label="Host site"><input name="host_site" /></Field>
+          {auths.map((a) => (
+            <Field key={a.code} label={`${a.label} authorisation`}>
+              <select name={`${a.code}_status`} defaultValue="not_started">{Object.entries(AUTH_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            </Field>
+          ))}
+          <Field label="Activity"><select name="activity" defaultValue="planned">{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          <Field label="Distance to buyer (km)"><input name="distance_to_buyer_km" type="number" min={0} /></Field>
+          <div className="span2 check-grid">
+            {barrierOptions.map((b) => <label key={b.code} className="check-chip"><input type="checkbox" name="barriers" value={b.code} /> <span>{b.label}</span></label>)}
+          </div>
+          <label className="inline span2"><input type="checkbox" name="inspected" /> Inspected by the assessment team</label>
+          <div className="form-actions span2"><button disabled={act.busy}>Add site</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      <Table empty="No sites registered yet."
+        head={["Site", "District", "Activity", "Authorisations", "Barriers", "Inspected", ""]}
+        rows={rows.map((r) => [
+          <strong>{r.name}</strong>, r.district || "—",
+          editable ? <select value={r.activity} onChange={(e) => patch(r.id, { activity: e.target.value })}>{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : ACTIVITY_LABEL[r.activity],
+          <span>{auths.map((a) => <div key={a.code}><small className="muted">{a.label}: </small>{AUTH_LABEL[r[`${a.code}_status`]]}</div>)}</span>,
+          r.barriers.length ? r.barriers.map((c: string) => <Badge key={c} tone="amber">{barrierOptions.find((b) => b.code === c)?.label ?? c}</Badge>) : "—",
+          editable ? <input type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
+          editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
+        ])} />
+    </section>
+  );
+}

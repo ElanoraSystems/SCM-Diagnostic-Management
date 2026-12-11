@@ -117,6 +117,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
   const [segments, setSegments] = useState<string[]>([]);
   const [clientId, setClientId] = useState("");
   const [sector, setSector] = useState("");
+  const [programme, setProgramme] = useState(false);
   const canAddClient = can("engagement_lead", "methodology_admin");
   useEffect(() => { if (!sector && lk.sectors.length) setSector(lk.sectors.find((s) => s.startsWith("Community")) ?? lk.sectors[0]); }, [lk.sectors, sector]);
   useEffect(() => { if (!clientId && clients.data?.length) setClientId(String(clients.data[0].id)); }, [clients.data, clientId]);
@@ -136,6 +137,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
     body.tier = Number(body.tier);
     body.client = Number(clientId);
     body.sector = sector;
+    if (programme) { body.edition = "programme"; body.segments = ["PRG"]; body.sector = lk.sectors.find((x) => x.startsWith("Community")) ?? lk.sectors[0]; }
     if ((await act.run(() => api("engagements/", { body }), "Engagement created")) !== undefined) onDone();
   }
   const noClients = clients.data && clients.data.length === 0;
@@ -152,6 +154,12 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
           {canAddClient && <button type="button" className="secondary" onClick={addClient}><Icon name="plus" size={16} /> Add</button>}
         </div>
       </Field>
+      <Field label="Edition" hint="Programme: a funded programme run across several host sites, assessed as one">
+        <select value={programme ? "programme" : "enterprise"} onChange={(e) => setProgramme(e.target.value === "programme")}>
+          <option value="enterprise">Enterprise: one waste enterprise</option>
+          <option value="programme">Programme: multi-site programme</option>
+        </select>
+      </Field>
       <Field label="Assessment tier" hint="Set by the diagnostic method">
         <select name="tier" defaultValue="2">
           <option value="1">Tier 1: Rapid Screen</option>
@@ -159,12 +167,12 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
           <option value="3">Tier 3: Deep-dive</option>
         </select>
       </Field>
-      <Field label="Sector" hint="Decides the size-class limits">
+      {!programme && <Field label="Sector" hint="Decides the size-class limits">
         <select value={sector} onChange={(e) => setSector(e.target.value)} required>
           {lk.sectors.map((s) => <option key={s}>{s}</option>)}
         </select>
-      </Field>
-      <div className="span2">
+      </Field>}
+      {!programme && <div className="span2">
         <Field label="Segments" hint="The kinds of waste enterprise this is. Choose any that apply.">
           <div className="check-grid">
             {lk.segments.map((s) => (
@@ -175,7 +183,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
             ))}
           </div>
         </Field>
-      </div>
+      </div>}
       <Field label="Employees (FTE)"><input name="fte" type="number" min="0" /></Field>
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
       <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>

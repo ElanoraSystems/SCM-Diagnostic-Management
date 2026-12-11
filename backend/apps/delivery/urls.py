@@ -11,6 +11,8 @@ urlpatterns = [
     path(E + "findings/<int:fid>/responses/", v.MgmtResponses.as_view()),
     path(E + "findings/<int:fid>/responses/<int:rid>/review/", v.MgmtReview.as_view()),
     path(E + "risk/", v.Risk.as_view()),
+    path(E + "programme-sites/", v.ProgrammeSites.as_view()),
+    path(E + "programme-sites/<int:sid>/", v.ProgrammeSiteOne.as_view()),
     path(E + "authored-risks/", v.AuthoredRisks.as_view()),
     path(E + "authored-risks/<int:rid>/", v.AuthoredRiskOne.as_view()),
     path(E + "evidence-requests/", v.EvidenceRequests.as_view()),

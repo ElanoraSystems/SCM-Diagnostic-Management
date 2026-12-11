@@ -1,0 +1,384 @@
+{
+ "version": "P1.0.0",
+ "status": "provisional",
+ "notes": "Programme Edition seed: assesses a multi-site programme (implementing entity, funder, host sites) rather than one enterprise. Same six dimensions and scoring rules as the enterprise edition; domains, critical gates and legal register are programme-specific and provisional until approved.",
+ "dimensions": [
+  {
+   "code": "SA",
+   "name": "Strategic alignment",
+   "weight": "15"
+  },
+  {
+   "code": "G",
+   "name": "Governance",
+   "weight": "20"
+  },
+  {
+   "code": "C",
+   "name": "Capability",
+   "weight": "20"
+  },
+  {
+   "code": "E",
+   "name": "Execution",
+   "weight": "20"
+  },
+  {
+   "code": "I",
+   "name": "Intelligence",
+   "weight": "10"
+  },
+  {
+   "code": "V",
+   "name": "Value",
+   "weight": "15"
+  }
+ ],
+ "domains": [
+  {
+   "code": "P01",
+   "name": "Programme strategy & design",
+   "critical": [],
+   "cells": {
+    "SA": "Theory of change & alignment to funder mandate",
+    "G": "Programme mandate & decision rights",
+    "C": "Design & planning capability",
+    "E": "Delivery against the programme plan",
+    "I": "Baseline, targets & results framework",
+    "V": "Intended outcomes & value for money"
+   }
+  },
+  {
+   "code": "P02",
+   "name": "Governance & legal",
+   "critical": [
+    "G"
+   ],
+   "cells": {
+    "SA": "Legal basis & agreements fit the programme model",
+    "G": "Implementing-entity governance & agreements",
+    "C": "Legal & contract management capability",
+    "E": "Compliance with funding & partner agreements",
+    "I": "Governance reporting & minutes",
+    "V": "Protection of funder & beneficiary interests"
+   }
+  },
+  {
+   "code": "P03",
+   "name": "Finance & funding",
+   "critical": [
+    "G"
+   ],
+   "cells": {
+    "SA": "Budget aligned to programme priorities",
+    "G": "Financial controls & segregation of duties",
+    "C": "Finance team capability",
+    "E": "Budget execution & disbursement discipline",
+    "I": "Financial reporting & forecasting",
+    "V": "Cost per outcome & value for money"
+   }
+  },
+  {
+   "code": "P04",
+   "name": "People & safety",
+   "critical": [
+    "G"
+   ],
+   "cells": {
+    "SA": "Staffing model fits programme design",
+    "G": "Health & safety and labour compliance",
+    "C": "Skills & training of programme staff",
+    "E": "Safe working practice on sites",
+    "I": "Incident & HR records",
+    "V": "Worker wellbeing & retention"
+   }
+  },
+  {
+   "code": "P05",
+   "name": "Delivery & implementation",
+   "critical": [],
+   "cells": {
+    "SA": "Delivery model matches the planned approach",
+    "G": "Delivery oversight & quality assurance",
+    "C": "Implementation capability",
+    "E": "Roll-out progress & milestones",
+    "I": "Delivery tracking & site reporting",
+    "V": "Delivered outputs versus plan"
+   }
+  },
+  {
+   "code": "P06",
+   "name": "Beneficiary recruitment & development",
+   "critical": [
+    "G"
+   ],
+   "cells": {
+    "SA": "Selection criteria match programme intent",
+    "G": "Fair selection, consent & beneficiary protection",
+    "C": "Training & mentoring capability",
+    "E": "Onboarding & development delivery",
+    "I": "Beneficiary records & progress tracking",
+    "V": "Beneficiary income & skills outcomes"
+   }
+  },
+  {
+   "code": "P07",
+   "name": "Market access & offtake",
+   "critical": [],
+   "cells": {
+    "SA": "Market strategy for programme output",
+    "G": "Offtake agreements & pricing governance",
+    "C": "Commercial capability",
+    "E": "Volumes sold & offtake performance",
+    "I": "Market & price intelligence",
+    "V": "Revenue realised by beneficiaries"
+   }
+  },
+  {
+   "code": "P08",
+   "name": "Procurement, assets & logistics",
+   "critical": [],
+   "cells": {
+    "SA": "Asset & equipment plan fits delivery",
+    "G": "Procurement controls & asset register",
+    "C": "Procurement & logistics capability",
+    "E": "Equipment delivered, installed & in use",
+    "I": "Asset & stock tracking",
+    "V": "Asset utilisation & value for money"
+   }
+  },
+  {
+   "code": "P09",
+   "name": "Technology & data",
+   "critical": [],
+   "cells": {
+    "SA": "Systems fit programme reporting needs",
+    "G": "Data protection & access control",
+    "C": "Digital & data skills",
+    "E": "Systems in use at programme and site level",
+    "I": "Data quality & timeliness",
+    "V": "Decisions improved by programme data"
+   }
+  },
+  {
+   "code": "P10",
+   "name": "Environmental compliance",
+   "critical": [
+    "G"
+   ],
+   "cells": {
+    "SA": "Environmental objectives in the programme design",
+    "G": "Waste authorisations & legal compliance on sites",
+    "C": "Environmental & hazardous-waste competence",
+    "E": "Compliant handling, storage & disposal",
+    "I": "Waste records, volumes & certificates",
+    "V": "Environmental outcomes achieved"
+   }
+  },
+  {
+   "code": "P11",
+   "name": "Stakeholders & partnerships",
+   "critical": [],
+   "cells": {
+    "SA": "Partner roles fit the programme design",
+    "G": "Partner agreements & accountability",
+    "C": "Stakeholder management capability",
+    "E": "Partner delivery & coordination",
+    "I": "Stakeholder feedback & grievance records",
+    "V": "Partner & community support"
+   }
+  },
+  {
+   "code": "P12",
+   "name": "Sustainability, exit & scale",
+   "critical": [],
+   "cells": {
+    "SA": "Exit & scale-up plan",
+    "G": "Ownership & handover arrangements",
+    "C": "Local capacity to continue without the programme",
+    "E": "Transition steps under way",
+    "I": "Sustainability indicators tracked",
+    "V": "Likelihood benefits continue after funding"
+   }
+  }
+ ],
+ "fri": [
+  "P02-G",
+  "P03-G",
+  "P03-E",
+  "P04-G",
+  "P06-G",
+  "P10-G",
+  "P05-E",
+  "P01-G"
+ ],
+ "generic_anchors": [
+  {
+   "score": 0,
+   "label": "Absent",
+   "description": "Confirmed no capability"
+  },
+  {
+   "score": 1,
+   "label": "Informal",
+   "description": "Ad hoc, person-dependent"
+  },
+  {
+   "score": 2,
+   "label": "Structured",
+   "description": "Documented, owned and used"
+  },
+  {
+   "score": 3,
+   "label": "Integrated",
+   "description": "Consistent cross-functional operation"
+  },
+  {
+   "score": 4,
+   "label": "Intelligent",
+   "description": "Proactive data-driven decisions"
+  },
+  {
+   "score": 5,
+   "label": "Transformational",
+   "description": "Continuous adaptation demonstrated"
+  }
+ ],
+ "anchor_overrides": {},
+ "bands": [
+  {
+   "name": "Critical",
+   "lower": "0",
+   "horizon": "Immediate - 30 days",
+   "meaning": "Survival or licence-to-operate at risk; stabilise before any growth funding"
+  },
+  {
+   "name": "Vulnerable",
+   "lower": "20",
+   "horizon": "30 - 90 days",
+   "meaning": "Operating, but key controls or compliance absent; fundable only with conditions and close support"
+  },
+  {
+   "name": "Developing",
+   "lower": "40",
+   "horizon": "3 - 6 months",
+   "meaning": "Core operation works; systems, data and compliance need strengthening"
+  },
+  {
+   "name": "Established",
+   "lower": "60",
+   "horizon": "6 - 12 months",
+   "meaning": "Reliable, compliant operation; ready for growth capital"
+  },
+  {
+   "name": "Advanced",
+   "lower": "80",
+   "horizon": "6 - 18 months",
+   "meaning": "Data-driven, integrated; candidate anchor enterprise or hub"
+  },
+  {
+   "name": "Transformational",
+   "lower": "90",
+   "horizon": "Continuous",
+   "meaning": "Sector-leading; sustained over reassessments"
+  }
+ ],
+ "gates": [
+  {
+   "code": "PG1",
+   "name": "Mandate & funding agreement",
+   "test": "Signed funding agreement and defined programme mandate",
+   "typical_evidence": "Funding agreement, mandate letter"
+  },
+  {
+   "code": "PG2",
+   "name": "Approved budget",
+   "test": "Approved programme budget and disbursement schedule",
+   "typical_evidence": "Budget, board or funder approval"
+  },
+  {
+   "code": "PG3",
+   "name": "Governance constituted",
+   "test": "Steering or governance body in place with terms of reference",
+   "typical_evidence": "Terms of reference, minutes"
+  },
+  {
+   "code": "PG4",
+   "name": "Implementing-entity compliance",
+   "test": "Implementing entity registered, tax-compliant and in good standing",
+   "typical_evidence": "CIPC, SARS PIN"
+  },
+  {
+   "code": "PG5",
+   "name": "Site authorisations",
+   "test": "Every operating site holds required SAPS, municipal and waste authorisations or a dated plan to obtain them",
+   "typical_evidence": "Permits, licences, correspondence"
+  },
+  {
+   "code": "PG6",
+   "name": "Worker & beneficiary protection",
+   "test": "Safety, labour and consent arrangements in place for workers and beneficiaries",
+   "typical_evidence": "H&S file, consent forms"
+  },
+  {
+   "code": "PG7",
+   "name": "Consent & POPIA",
+   "test": "Lawful basis and consent for personal data on beneficiaries",
+   "typical_evidence": "Consent register, POPIA policy"
+  },
+  {
+   "code": "PG8",
+   "name": "M&E baseline",
+   "test": "Baseline and results framework agreed before roll-out",
+   "typical_evidence": "Baseline report, M&E plan"
+  }
+ ],
+ "segments": [
+  {
+   "code": "PRG",
+   "name": "Multi-site programme",
+   "profile": "Funder-backed programme working through an implementing entity across several host sites",
+   "emphasis": "Site authorisations, beneficiary protection, funding discipline, results reporting"
+  }
+ ],
+ "size_thresholds": [
+  {
+   "sector": "Community, Social and Personal Services",
+   "micro": "5",
+   "small": "22",
+   "medium": "70"
+  }
+ ],
+ "legal_register": [
+  {
+   "instrument": "National Environmental Management: Waste Act, 2008 (Act 59 of 2008) and norms and standards",
+   "relevance": "Site waste-management authorisations",
+   "linked": "P10-G, PG5",
+   "status": "In force"
+  },
+  {
+   "instrument": "Protection of Personal Information Act, 2013 (POPIA)",
+   "relevance": "Beneficiary and worker data",
+   "linked": "P09-G, PG7",
+   "status": "In force"
+  },
+  {
+   "instrument": "Occupational Health and Safety Act, 1993",
+   "relevance": "Safe working on host sites",
+   "linked": "P04-G, PG6",
+   "status": "In force"
+  },
+  {
+   "instrument": "Second-Hand Goods Act, 2009 (SAPS registration)",
+   "relevance": "Trading in second-hand goods",
+   "linked": "P10-G, PG5",
+   "status": "In force"
+  },
+  {
+   "instrument": "Public Finance Management Act / funder grant conditions",
+   "relevance": "Use of programme funds",
+   "linked": "P03-G, PG1",
+   "status": "In force"
+  }
+ ]
+}
