@@ -217,6 +217,52 @@ def gantt(actions):
     return _png(fig)
 
 
+def trajectory(steps, threshold=None, threshold_label=""):
+    """steps: list of (label, index). Bars of the projected index after each tranche; values printed on the marks."""
+    if not steps:
+        return _empty("No trajectory available")
+    fig, ax = plt.subplots(figsize=(6.6, 3.0))
+    labels = [x[0] for x in steps]
+    vals = [x[1] for x in steps]
+    cols = [BAND_COLOURS[band_of(v)] for v in vals]
+    ax.bar(range(len(vals)), vals, color=cols, width=0.6)
+    for i, v in enumerate(vals):
+        ax.text(i, v + 1.2, f"{v:g}", ha="center", fontsize=8)
+    if threshold is not None:
+        ax.axhline(threshold, color=NAVY, linestyle="--", linewidth=1)
+        ax.text(len(vals) - 0.5, threshold + 1.2, threshold_label or f"Threshold {threshold:g}", ha="right", fontsize=7, color=NAVY)
+    ax.set_xticks(range(len(vals)))
+    ax.set_xticklabels([l if len(l) < 22 else l[:21] + "…" for l in labels], fontsize=7, rotation=0, wrap=True)
+    ax.set_ylim(0, max(100 if max(vals) > 60 else 60, max(vals) + 10))
+    ax.set_ylabel("Index (0-100)")
+    return _png(fig)
+
+
+def roadmap_gantt(rows, checkpoints=()):
+    """rows: (label, start date, due date, containment bool); checkpoints: (title, date). Dated windows, containment in red."""
+    rows = [r for r in rows if r[2] is not None]
+    if not rows:
+        return _empty("No dated interventions to schedule")
+    import datetime as dt
+
+    import matplotlib.dates as mdates
+
+    fig, ax = plt.subplots(figsize=(6.8, 0.3 * len(rows) + 1.3))
+    for i, (label, start, due, contain) in enumerate(rows[::-1]):
+        start = start or due - dt.timedelta(days=14)
+        ax.barh(i, max((due - start).days, 3), left=mdates.date2num(start), color="#b3261e" if contain else BLUE, height=0.55)
+        ax.plot([mdates.date2num(due)], [i], marker="D", color=NAVY, markersize=3)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0][:46] for r in rows[::-1]], fontsize=7)
+    for title, d in checkpoints:
+        ax.axvline(mdates.date2num(d), color=GREY, linestyle=":", linewidth=1)
+        ax.text(mdates.date2num(d), len(rows) - 0.4, title[:22], rotation=90, va="top", ha="right", fontsize=6, color=GREY)
+    ax.xaxis_date()
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+    ax.tick_params(axis="x", labelsize=7)
+    return _png(fig)
+
+
 def donut(parts, centre_label=""):
     """parts: (label, value, colour). Shares of a whole, with the count and percentage in the legend."""
     parts = [(lab, v, col) for lab, v, col in parts if v]

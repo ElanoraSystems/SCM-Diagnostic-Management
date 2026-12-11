@@ -202,6 +202,48 @@ def sensitivity(inds, domain_weights=None, bands=DEFAULT_BANDS):
             "range": [min(x["ehi"] for x in scenarios), max(x["ehi"] for x in scenarios)]}
 
 
+def project(inds, moves, domain_weights=None, bands=DEFAULT_BANDS):
+    """What the index would be if the indicators in `moves` ({code: level}) reached those levels, assuming each
+    intervention achieves its success measure. Only ever raises a score; an indicator not yet scored is treated as
+    scored at that level on Grade B; not-applicable indicators are left alone. Arithmetic only: caps and the
+    coverage rule are separate and are not applied, so this is a what-if on the same basis as the index."""
+    trial = []
+    for i in inds:
+        lvl = moves.get(i.code)
+        if lvl is not None and not i.na and (not i.scored or lvl > i.score):
+            trial.append(Ind(code=i.code, domain=i.domain, dimension=i.dimension, weight=i.weight, critical=i.critical,
+                             score=lvl, grade="B" if not i.scored else i.grade, na=i.na, target=i.target, red_flag=i.red_flag))
+        else:
+            trial.append(i)
+    res = calculate(trial, domain_weights, bands, fri_codes=[], _sensitivity=False)
+    if res["status"] != "ok" or res["ehi"] is None:
+        return None
+    return {"ehi": res["ehi"], "class": res["arithmetic_class"]}
+
+
+def levels_to_reach(inds, goal, domain_weights=None, bands=DEFAULT_BANDS, limit=400):
+    """About how many single maturity levels, added where each adds most to the index, are needed to reach `goal`.
+    Greedy on each scored indicator's marginal gain; returns None if the goal is out of reach."""
+    base = project(inds, {}, domain_weights, bands)
+    if base is None:
+        return None
+    cur = {i.code: i.score for i in inds if i.scored and not i.na}
+    gains = {}
+    for code, sc in cur.items():
+        if sc < 5:
+            up = project(inds, {code: sc + 1}, domain_weights, bands)
+            if up is not None:
+                gains[code] = float(up["ehi"]) - float(base["ehi"])
+    value, levels, goal = float(base["ehi"]), 0, float(goal)
+    order = sorted(gains.items(), key=lambda t: -t[1])
+    for code, g in order:
+        for _ in range(5 - cur[code]):
+            if value >= goal or levels >= limit:
+                break
+            value, levels = value + g, levels + 1
+    return levels if value >= goal else None
+
+
 def fri_readiness(fri, gate_status, critical_gap_open):
     """6.5."""
     if fri is None:

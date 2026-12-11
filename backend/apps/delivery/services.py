@@ -20,7 +20,7 @@ from apps.methodology.models import ClassificationBand
 from .siteconfig import site_config
 
 from .models import (
-    AuthoredRisk, EvidenceRequest, GovernanceItem, ProgrammeSite,
+    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -183,7 +183,7 @@ def recommend(user, eng):
     return made
 
 
-EDITABLE_IV = ("action", "rationale", "alternatives", "owner", "due_date", "kpi", "validation_method", "cost_range",
+EDITABLE_IV = ("action", "rationale", "alternatives", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
                "benefit", "containment_action", "finding", "equipment_risk", "market_linkage")
 
 
@@ -193,6 +193,11 @@ def update_intervention(user, iv, data):
     for k in EDITABLE_IV:
         if k in data:
             setattr(iv, k, data[k] if k != "finding" else Finding.objects.filter(pk=data[k], engagement=iv.engagement).first())
+    for k in ("start_date", "due_date"):
+        if k in data:
+            setattr(iv, k, cv.day(data[k], k))
+    if iv.start_date and iv.due_date and iv.due_date < iv.start_date:
+        cv.fail("due_date", "The due date cannot be before the start date.")
     if "vcam_stage" in data and int(data["vcam_stage"]) != iv.vcam_stage:
         if not data.get("vcam_reason"):
             raise ValidationError({"vcam_reason": "Changing the default VCAM stage needs a reason."})
@@ -608,7 +613,7 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
-            "governance": governance_pack(eng),
+            "governance": governance_pack(eng), "roadmap": roadmap(eng),
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -939,3 +944,134 @@ def delete_governance_item(user, eng, item):
     asvc.ensure_editable(eng)
     AuditLog.record(user, "governance_item_delete", item, {"kind": item.kind, "title": item.title})
     item.delete()
+
+
+# ---------------------------------------------------------------- roadmap and recovery trajectory
+def _moves(eng, ivs):
+    """The level each intervention is meant to move its indicator to: the approved target, else one level up."""
+    resp = {r.indicator.code: r for r in eng.responses.select_related("indicator")}
+    moves = {}
+    for i in ivs:
+        r = resp.get(i.indicator_code)
+        if r is None or r.na_effective:
+            continue
+        base = r.score if r.score is not None else 0
+        level = r.target if r.target is not None and r.target > base else min(5, base + 1)
+        moves[i.indicator_code] = max(moves.get(i.indicator_code, 0), level)
+    return moves
+
+
+def _step(label, key, inds, moves, bands, base_ehi):
+    out = calc_mod.project(inds, moves, bands=bands)
+    if out is None:
+        return {"key": key, "label": label, "available": False, "moves": len(moves)}
+    return {"key": key, "label": label, "available": True, "ehi": round(float(out["ehi"]), 1), "class": out["class"],
+            "delta": round(float(out["ehi"]) - base_ehi, 1), "moves": len(moves)}
+
+
+def checkpoint_dict(c):
+    return {"id": c.pk, "title": c.title, "date": str(c.date), "note": c.note}
+
+
+def measure_dict(m):
+    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order}
+
+
+def roadmap(eng):
+    """Scenario trajectory, dated windows for each approved intervention, checkpoints with the projected index at each,
+    and the measures table. Projections are what-ifs on the same basis as the index, not forecasts."""
+    ivs = list(eng.interventions.filter(status__in=("approved", "done")).order_by("due_date", "id"))
+    bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc_mod.DEFAULT_BANDS
+    inds = asvc.engine_inputs(eng)
+    base = calc_mod.project(inds, {}, bands=bands)
+    cps = list(eng.checkpoints.all())
+    out = {"windows": [], "checkpoints": [], "measures": [measure_dict(m) for m in eng.roadmap_measures.all()],
+           "scenarios": [], "next_band": None}
+    start0 = eng.period_start
+    for i in ivs:
+        out["windows"].append({"id": i.pk, "indicator": i.indicator_code, "action": i.action, "priority": i.priority,
+                               "containment": i.kind == "containment", "owner": i.owner, "status": i.status,
+                               "start": str(i.start_date or start0 or ""), "due": str(i.due_date or ""),
+                               "stage": i.vcam_stage})
+    if base is None:
+        out["scenarios"] = []
+        out["checkpoints"] = [{**checkpoint_dict(c), "projected": None, "interventions": 0} for c in cps]
+        return out
+    b0 = float(base["ehi"])
+    steps = [{"key": "current", "label": "Today's assessment", "available": True, "ehi": round(b0, 1), "class": base["class"], "delta": 0.0, "moves": 0}]
+    p1 = [i for i in ivs if i.priority == "P1" or i.kind == "containment"]
+    if p1:
+        steps.append(_step("After the priority-1 actions", "p1", inds, _moves(eng, p1), bands, b0))
+    if ivs and len(ivs) != len(p1):
+        steps.append(_step("After every approved intervention", "all", inds, _moves(eng, ivs), bands, b0))
+    end = {i.code: i.target for i in inds if i.target is not None and not i.na}
+    if end:
+        steps.append(_step("Every gap to target closed", "end", inds, end, bands, b0))
+    out["scenarios"] = steps
+    ordered = sorted(bands, key=lambda t: t[0])
+    above = [(lo, name) for lo, name in ordered if float(lo) > b0]
+    if above:
+        lo, name = above[0]
+        out["next_band"] = {"name": name, "lower": float(lo), "levels_needed": calc_mod.levels_to_reach(inds, float(lo), bands=bands)}
+    for c in cps:
+        due = [i for i in ivs if i.due_date and i.due_date <= c.date]
+        proj = _step("", "cp", inds, _moves(eng, due), bands, b0) if due else None
+        out["checkpoints"].append({**checkpoint_dict(c), "interventions": len(due),
+                                   "projected": None if proj is None or not proj["available"] else {"ehi": proj["ehi"], "class": proj["class"]}})
+    return out
+
+
+def save_checkpoint(user, eng, data, cp=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    cp = cp or Checkpoint(engagement=eng)
+    if cp.pk is None or "title" in data:
+        cp.title = cv.text(data.get("title"), "title", 200, required=True)
+    if cp.pk is None or "date" in data:
+        d = cv.day(data.get("date"), "date")
+        if d is None:
+            cv.fail("date", "Enter the date of the checkpoint.")
+        cp.date = d
+    if "note" in data:
+        cp.note = cv.text(data["note"], "note", 300)
+    cp.save()
+    AuditLog.record(user, "roadmap_checkpoint", cp, {"title": cp.title, "date": str(cp.date)})
+    return cp
+
+
+def delete_checkpoint(user, eng, cp):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    key = str(cp.pk)
+    for m in eng.roadmap_measures.all():
+        if key in m.targets:
+            m.targets = {k: v for k, v in m.targets.items() if k != key}
+            m.save(update_fields=["targets"])
+    AuditLog.record(user, "roadmap_checkpoint_delete", cp, {"title": cp.title})
+    cp.delete()
+
+
+def save_measure(user, eng, data, m=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    m = m or RoadmapMeasure(engagement=eng, order=eng.roadmap_measures.count())
+    if m.pk is None or "name" in data:
+        m.name = cv.text(data.get("name"), "name", 200, required=True)
+    if "baseline" in data:
+        m.baseline = cv.text(data["baseline"], "baseline", 200)
+    if "targets" in data:
+        t = data["targets"]
+        ids = {str(i) for i in eng.checkpoints.values_list("pk", flat=True)}
+        if not isinstance(t, dict) or any(k not in ids for k in t):
+            cv.fail("targets", "Targets must be keyed by this assessment's checkpoints.")
+        m.targets = {k: cv.text(v, "targets", 200) for k, v in t.items() if v not in ("", None)}
+    m.save()
+    AuditLog.record(user, "roadmap_measure", m, {"name": m.name})
+    return m
+
+
+def delete_measure(user, eng, m):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "roadmap_measure_delete", m, {"name": m.name})
+    m.delete()

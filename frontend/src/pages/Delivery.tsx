@@ -182,7 +182,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
   const set = (k: string, val: any) => setV({ ...v, [k]: val });
   const save = () =>
     act.run(() => api(url, { method: "PATCH", body: {
-      action: v.action, owner: v.owner, due_date: v.due_date || null, kpi: v.kpi, validation_method: v.validation_method,
+      action: v.action, owner: v.owner, start_date: v.start_date || null, due_date: v.due_date || null, kpi: v.kpi, validation_method: v.validation_method,
       containment_action: v.containment_action, benefit: v.benefit, cost_range: v.cost_range, alternatives: v.alternatives,
       ...(stage !== i.vcam_stage ? { vcam_stage: stage, vcam_reason: reason } : {}),
       ...Object.fromEntries(IPS.map(([k]) => [`ips_${k}`, v[`ips_${k}`] === "" ? null : v[`ips_${k}`]])),
@@ -211,6 +211,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
         <Field label="VCAM stage"><select disabled={ro} value={stage} onChange={(e) => setStage(Number(e.target.value))}>{Object.entries(STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         {stage !== i.vcam_stage && <Field label="Reason for changing the stage"><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
         <Field label="Owner"><input disabled={ro} value={v.owner ?? ""} onChange={(e) => set("owner", e.target.value)} /></Field>
+        <Field label="Start"><input disabled={ro} type="date" value={v.start_date ?? ""} onChange={(e) => set("start_date", e.target.value)} /></Field>
         <Field label="Due"><input disabled={ro} type="date" value={v.due_date ?? ""} onChange={(e) => set("due_date", e.target.value)} /></Field>
         <Field label="Success KPI"><input disabled={ro} value={v.kpi ?? ""} onChange={(e) => set("kpi", e.target.value)} /></Field>
         <Field label="Validation method"><input disabled={ro} value={v.validation_method ?? ""} onChange={(e) => set("validation_method", e.target.value)} /></Field>

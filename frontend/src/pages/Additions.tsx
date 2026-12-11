@@ -326,3 +326,77 @@ export function Governance({ eng }: { eng: any }) {
     </section>
   );
 }
+
+/** Roadmap and recovery trajectory: the projected index after each tranche of work, dated windows, checkpoints and targets. */
+export function Roadmap({ eng }: { eng: any }) {
+  const rm = useLoad<any>(`engagements/${eng.id}/roadmap/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const d = rm.data;
+  const cps: any[] = d?.checkpoints ?? [];
+  const steps: any[] = (d?.scenarios ?? []).filter((x: any) => x.available);
+  const post = (path: string, body: any, ok: string, form?: HTMLFormElement) =>
+    act.run(() => api(`engagements/${eng.id}/roadmap/${path}`, { method: "POST", body }).then(() => { form?.reset(); rm.reload(); }), ok);
+  const patch = (path: string, body: any) => act.run(() => api(`engagements/${eng.id}/roadmap/${path}`, { method: "PATCH", body }).then(rm.reload), "Saved");
+  async function del(path: string, what: string) {
+    if (await confirmBox("Delete this?", what, "Delete", true)) await act.run(() => api(`engagements/${eng.id}/roadmap/${path}`, { method: "DELETE" }).then(rm.reload), "Deleted");
+  }
+  function addCheckpoint(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    post("checkpoints/", Object.fromEntries([...new FormData(e.currentTarget).entries()].filter(([, v]) => v !== "")), "Checkpoint added", e.currentTarget);
+  }
+  function addMeasure(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const targets = Object.fromEntries(cps.map((c) => [String(c.id), String(fd.get(`t:${c.id}`) ?? "")]).filter(([, v]) => v));
+    post("measures/", { name: fd.get("name"), baseline: fd.get("baseline"), targets }, "Measure added", e.currentTarget);
+  }
+  return (
+    <section className="card">
+      <h2>Roadmap and recovery trajectory</h2>
+      <p className="muted">Projections assume each approved intervention reaches its stated target. They are what-ifs on the same basis as the index, not forecasts. Set start and due dates on the interventions themselves.</p>
+      <Alert>{rm.error}</Alert>
+      {steps.length >= 2 ? (
+        <>
+          <Table head={["Scenario", "Index", "Classification", "Change"]}
+            rows={steps.map((x) => [x.label, round1(x.ehi), <Badge tone="grey">{x.class}</Badge>, x.delta ? `${x.delta > 0 ? "+" : ""}${x.delta}` : "—"])} />
+          {d.next_band && <p className="muted">Next band: <strong>{d.next_band.name}</strong> from {d.next_band.lower}. {d.next_band.levels_needed ? `Needs roughly ${d.next_band.levels_needed} further maturity levels.` : "Not reachable by raising scored indicators alone."}</p>}
+        </>
+      ) : <p className="muted">The trajectory appears once the assessment is scored and interventions are approved.</p>}
+
+      <h3>Dated windows</h3>
+      <Table empty="No approved interventions yet."
+        head={["Indicator", "Action", "Priority", "Start", "Due", "Owner"]}
+        rows={(d?.windows ?? []).map((w: any) => [w.indicator || "—", <span>{w.action}{w.containment ? <Badge tone="red">containment</Badge> : null}</span>, w.priority || "—", w.start || "—", w.due || <Badge tone="amber">no date</Badge>, w.owner || "—"])} />
+
+      <h3>Checkpoints</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={addCheckpoint}>
+          <Field label="Checkpoint"><input name="title" required maxLength={200} placeholder="e.g. Stage 2 gate" /></Field>
+          <Field label="Date"><input name="date" type="date" required /></Field>
+          <Field label="Note"><input name="note" maxLength={300} /></Field>
+          <div className="form-actions"><button disabled={act.busy}>Add checkpoint</button><Alert>{act.error}</Alert></div>
+        </form>
+      )}
+      <Table empty="No checkpoints yet."
+        head={["Checkpoint", "Date", "Interventions due by then", "Projected index", ""]}
+        rows={cps.map((c) => [<span><strong>{c.title}</strong>{c.note ? <small className="muted"> · {c.note}</small> : null}</span>, c.date, c.interventions,
+          c.projected ? `${round1(c.projected.ehi)} (${c.projected.class})` : "—",
+          editable ? <button className="link" onClick={() => del(`checkpoints/${c.id}/`, c.title)}>Delete</button> : ""])} />
+
+      <h3>Proposed targets by checkpoint</h3>
+      {editable && cps.length > 0 && (
+        <form className="form-grid" onSubmit={addMeasure}>
+          <Field label="Measure"><input name="name" required maxLength={200} placeholder="e.g. Sites fully authorised" /></Field>
+          <Field label="Today"><input name="baseline" maxLength={200} /></Field>
+          {cps.map((c) => <Field key={c.id} label={c.title}><input name={`t:${c.id}`} maxLength={200} /></Field>)}
+          <div className="form-actions span2"><button disabled={act.busy}>Add measure</button></div>
+        </form>
+      )}
+      <Table empty="No measures yet."
+        head={["Measure", "Today", ...cps.map((c) => c.title), ""]}
+        rows={(d?.measures ?? []).map((m: any) => [<strong>{m.name}</strong>, m.baseline || "—", ...cps.map((c) => m.targets?.[String(c.id)] || "—"),
+          editable ? <button className="link" onClick={() => del(`measures/${m.id}/`, m.name)}>Delete</button> : ""])} />
+    </section>
+  );
+}

@@ -16,7 +16,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 from . import services as s
 from .siteconfig import site_config
 from .models import (
-    AuthoredRisk, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    AuthoredRisk, Checkpoint, RoadmapMeasure, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
@@ -34,7 +34,7 @@ CAUSE = ("hypothesis", "why_chain", "supporting", "contradicting", "validation_t
 MRESP = ("version", "stance", "text", "committed_action", "owner", "due_date", "review", "review_reason", "at")
 IV = ("kind", "indicator_code", "action", "rationale", "alternatives", "vcam_stage", "vcam_reason", "ips_strategic",
       "ips_stakeholder", "ips_urgency", "ips_feasibility", "ips_dependency", "ips_risk", "ips_value", "ips_score",
-      "priority", "override_p1", "containment_action", "owner", "due_date", "kpi", "validation_method", "cost_range",
+      "priority", "override_p1", "containment_action", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
       "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
 
 
@@ -455,4 +455,46 @@ class GovernanceOne(APIView):
     def delete(self, request, pk, gid):
         eng = load(request, pk, staff=True)
         s.delete_governance_item(request.user, eng, get_object_or_404(GovernanceItem, pk=gid, engagement=eng))
+        return R(status=204)
+
+
+class Roadmap(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.roadmap(eng))
+
+
+class Checkpoints(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.checkpoint_dict(s.save_checkpoint(request.user, eng, request.data)), status=201)
+
+
+class CheckpointOne(APIView):
+    def patch(self, request, pk, cid):
+        eng = load(request, pk, staff=True)
+        c = get_object_or_404(Checkpoint, pk=cid, engagement=eng)
+        return R(s.checkpoint_dict(s.save_checkpoint(request.user, eng, request.data, c)))
+
+    def delete(self, request, pk, cid):
+        eng = load(request, pk, staff=True)
+        s.delete_checkpoint(request.user, eng, get_object_or_404(Checkpoint, pk=cid, engagement=eng))
+        return R(status=204)
+
+
+class RoadmapMeasures(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.measure_dict(s.save_measure(request.user, eng, request.data)), status=201)
+
+
+class RoadmapMeasureOne(APIView):
+    def patch(self, request, pk, mid):
+        eng = load(request, pk, staff=True)
+        m = get_object_or_404(RoadmapMeasure, pk=mid, engagement=eng)
+        return R(s.measure_dict(s.save_measure(request.user, eng, request.data, m)))
+
+    def delete(self, request, pk, mid):
+        eng = load(request, pk, staff=True)
+        s.delete_measure(request.user, eng, get_object_or_404(RoadmapMeasure, pk=mid, engagement=eng))
         return R(status=204)

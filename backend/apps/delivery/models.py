@@ -140,6 +140,7 @@ class Intervention(models.Model):
     override_p1 = models.BooleanField(default=False)
     containment_action = models.TextField(blank=True)
     owner = models.CharField(max_length=200, blank=True)
+    start_date = models.DateField(null=True, blank=True)  # roadmap window opens; due_date closes it
     due_date = models.DateField(null=True, blank=True)
     kpi = models.CharField(max_length=300, blank=True)
     validation_method = models.CharField(max_length=300, blank=True)
@@ -410,3 +411,31 @@ class GovernanceItem(models.Model):
 
     class Meta:
         ordering = ["kind", "order", "id"]
+
+
+class Checkpoint(models.Model):
+    """A dated point on the roadmap (a stage gate, a review, a decision milestone). The trajectory shows the projected
+    index at each: the approved interventions due on or before it, each reaching its target level."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="checkpoints")
+    title = models.CharField(max_length=200)
+    date = models.DateField()
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+
+
+class RoadmapMeasure(models.Model):
+    """A measure with its starting position and its proposed value at each checkpoint (free text, so it can be
+    '12 of 22', 'monthly' or 'costed plan'). `targets` maps a checkpoint id to its text."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="roadmap_measures")
+    name = models.CharField(max_length=200)
+    baseline = models.CharField(max_length=200, blank=True)
+    targets = models.JSONField(default=dict, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]

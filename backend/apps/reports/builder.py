@@ -315,6 +315,52 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def roadmap_section(doc, data):
+    """Recovery trajectory (what-if index after each tranche of work) and the dated roadmap. Absent when there is nothing to show."""
+    import datetime as dt
+
+    rm = data.get("roadmap")
+    if not rm or (not rm.get("windows") and len(rm.get("scenarios") or []) < 2):
+        return
+    doc.h1("Recovery trajectory and roadmap")
+    steps = [x for x in rm.get("scenarios", []) if x.get("available")]
+    if len(steps) >= 2:
+        nb = rm.get("next_band")
+        doc.exhibit("The projected index after each tranche of interventions",
+                    "Each bar assumes the interventions in that tranche reach their stated success measure and move their indicator to the target level.")
+        doc.figure(charts.trajectory([(x["label"], x["ehi"]) for x in steps], nb["lower"] if nb else None,
+                                     f"{nb['name']} starts at {nb['lower']:g}" if nb else ""))
+        doc.table(["Scenario", "Index", "Classification", "Change", "Indicators moved"],
+                  [[x["label"], f"{x['ehi']:g}", x["class"], f"{x['delta']:+g}" if x["delta"] else "—", str(x["moves"]) if x["moves"] else "—"] for x in steps])
+        if nb:
+            lv = nb.get("levels_needed")
+            doc.p(f"The next band, {nb['name']}, starts at {nb['lower']:g}. " +
+                  (f"Reaching it needs roughly {lv} further maturity levels across the indicators, taken where each adds most to the index." if lv
+                   else "It cannot be reached by raising scored indicators alone."))
+        doc.note("Scenario scores are what-ifs on the same basis as the index. They are approximate and are not forecasts.")
+    wins = rm.get("windows") or []
+    if wins:
+        doc.h2("Roadmap")
+        def d(s):
+            return dt.date.fromisoformat(s) if s else None
+        cps = [(c["title"], d(c["date"])) for c in rm.get("checkpoints", [])]
+        doc.figure(charts.roadmap_gantt([((w["indicator"] + " " + w["action"])[:60], d(w["start"]), d(w["due"]), w["containment"]) for w in wins], cps),
+                   "Proposed dates; red bars are containment actions; a diamond marks each due date.")
+        doc.table(["Indicator", "Action", "Priority", "Start", "Due", "Owner"],
+                  [[w["indicator"] or "—", w["action"], w["priority"] or "—", w["start"] or "—", w["due"] or "To be agreed", w["owner"] or "To be agreed"] for w in wins])
+    cps = rm.get("checkpoints") or []
+    if cps:
+        doc.h2("Checkpoints")
+        doc.table(["Checkpoint", "Date", "Interventions due by then", "Projected index"],
+                  [[c["title"] + (f" ({c['note']})" if c["note"] else ""), c["date"], str(c["interventions"]),
+                    f"{c['projected']['ehi']:g} ({c['projected']['class']})" if c.get("projected") else "—"] for c in cps])
+        ms = rm.get("measures") or []
+        if ms:
+            doc.h2("Proposed targets by checkpoint")
+            doc.table(["Measure", "Today"] + [c["title"] for c in cps],
+                      [[m["name"], m["baseline"] or "—"] + [m["targets"].get(str(c["id"]), "—") for c in cps] for m in ms])
+
+
 def governance_section(doc, data):
     """The governance pack: design versus evidence, planned deliverables, cadence, and the decision sheet to sign."""
     g = data.get("governance")
@@ -476,6 +522,7 @@ def full_report(data, draft):
     movement_section(doc, data)
     site_register_section(doc, data)
     governance_section(doc, data)
+    roadmap_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:
