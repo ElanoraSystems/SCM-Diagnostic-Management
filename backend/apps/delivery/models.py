@@ -377,6 +377,9 @@ class ProgrammeSite(models.Model):
     gating_issue = models.TextField(blank=True)       # what is stopping the next step, from the latest evidence
     primary_blocker = models.CharField(max_length=24, blank=True)  # one of the programme's barrier codes
     sequence = models.JSONField(default=list, blank=True)  # this site's own order of authorisations (codes)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    geocode_grade = models.CharField(max_length=1, blank=True)  # A street address, B village or suburb, C nearest town (about 10 km)
     distance_to_buyer_km = models.PositiveIntegerField(null=True, blank=True)
     inspected = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
@@ -501,3 +504,52 @@ class UnitBasis(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+class Buyer(models.Model):
+    """Somewhere the programme's material could be sold or sent: a specialist buyer, scrap buy-back centre, aggregator, recycler or PRO."""
+
+    KINDS = (("specialist", "Specialist buyer"), ("buy_back", "Scrap or buy-back centre"), ("aggregator", "Aggregator or hub"),
+             ("recycler", "Recycler"), ("pro", "Producer responsibility organisation"), ("other", "Other"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="buyers")
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12, choices=KINDS, default="specialist")
+    district = models.CharField(max_length=120, blank=True)
+    location = models.CharField(max_length=300, blank=True)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    source = models.CharField(max_length=300, blank=True)  # where the buyer was found, and when
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["district", "name"]
+
+
+class SupplyArea(models.Model):
+    """Material generated in an area (a municipality, ward or district), as an estimate with its basis."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="supply_areas")
+    name = models.CharField(max_length=200)  # matched to a site's municipality, ignoring case
+    district = models.CharField(max_length=120, blank=True)
+    tonnes_per_year = models.DecimalField(max_digits=12, decimal_places=2)
+    basis = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["district", "name"]
+
+
+class MarketModel(models.Model):
+    """Assumptions behind the distance and sustainability tests. All optional: a test needing a missing one is not run."""
+
+    engagement = models.OneToOneField(Engagement, on_delete=models.CASCADE, related_name="market_model")
+    road_factor = models.DecimalField(max_digits=4, decimal_places=2, default=1.3)  # road distance = straight line x this
+    near_km = models.PositiveIntegerField(default=30)
+    far_km = models.PositiveIntegerField(default=100)
+    capture_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)  # share of generated material a site can collect
+    price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    target_income_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    operating_cost_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    price_source = models.CharField(max_length=300, blank=True)
+    note = models.TextField(blank=True)

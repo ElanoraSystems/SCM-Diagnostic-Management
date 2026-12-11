@@ -263,6 +263,45 @@ def roadmap_gantt(rows, checkpoints=()):
     return _png(fig)
 
 
+def distance_bars(rows, near, far):
+    """rows: (label, km or None) sorted nearest first. Distance to the nearest specialist buyer, with the near and far limits drawn."""
+    rows = [r for r in rows if r[1] is not None]
+    if not rows:
+        return _empty("No located sites and buyers to measure")
+    fig, ax = plt.subplots(figsize=(6.6, 0.28 * len(rows) + 1.0))
+    for i, (label, km) in enumerate(rows[::-1]):
+        ax.barh(i, km, color=BAND_COLOURS["Established"] if km <= near else BAND_COLOURS["Developing"] if km <= far else BAND_COLOURS["Critical"])
+        ax.text(km + 2, i, f"{km:g} km", va="center", fontsize=7)
+    ax.axvline(near, color=NAVY, linestyle=":", linewidth=1)
+    ax.axvline(far, color=NAVY, linestyle="--", linewidth=1)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0][:30] for r in rows[::-1]], fontsize=7)
+    ax.set_xlabel(f"Estimated road km to the nearest specialist buyer (dotted {near} km, dashed {far} km)")
+    return _png(fig)
+
+
+def site_map(sites, buyers):
+    """Schematic positions (no boundaries): sites as circles, buyers as triangles. sites/buyers: (label, lat, lon)."""
+    pts = [(s[1], s[2]) for s in sites] + [(b[1], b[2]) for b in buyers]
+    if not pts:
+        return _empty("No located sites or buyers")
+    fig, ax = plt.subplots(figsize=(6.0, 4.4))
+    if buyers:
+        ax.scatter([b[2] for b in buyers], [b[1] for b in buyers], marker="^", s=40, color=GREY, label="Buyer", zorder=2)
+    if sites:
+        ax.scatter([s[2] for s in sites], [s[1] for s in sites], marker="o", s=34, color=BLUE, label="Site", zorder=3)
+        for lab, la, lo in sites:
+            ax.annotate(lab[:14], (lo, la), fontsize=5.5, xytext=(3, 3), textcoords="offset points")
+    ax.set_xlabel("Longitude")
+    ax.set_ylabel("Latitude")
+    import math
+
+    ax.set_aspect(1 / max(0.2, abs(math.cos(math.radians(sum(p[0] for p in pts) / len(pts))))))
+    ax.legend(fontsize=7, frameon=False)
+    ax.grid(alpha=0.2)
+    return _png(fig)
+
+
 def donut(parts, centre_label=""):
     """parts: (label, value, colour). Shares of a whole, with the count and percentage in the legend."""
     parts = [(lab, v, col) for lab, v, col in parts if v]

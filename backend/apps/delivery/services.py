@@ -17,10 +17,11 @@ from apps.core.security import require_role
 from apps.engine import calc as calc_mod
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
 from apps.methodology.models import ClassificationBand
+from .market import clean_model, market_map, model_dict
 from .siteconfig import site_config
 
 from .models import (
-    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent, SpendLine, UnitBasis,
+    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent, SpendLine, UnitBasis, Buyer, MarketModel, SupplyArea,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -614,6 +615,8 @@ def snapshot_extras(eng):
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
+            "market": market_map(eng) if is_programme(eng) else None,
+            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -754,7 +757,7 @@ def site_dict(x, cfg=None):
         held[a["code"]] = {"status": h.get("status", "not_started"), "ref": h.get("ref", ""), "expires": h.get("expires", "")}
     out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
            "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held, "gating_issue": x.gating_issue,
-           "primary_blocker": x.primary_blocker, "sequence": x.sequence,
+           "primary_blocker": x.primary_blocker, "sequence": x.sequence, "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade,
            "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
     for f, _ in SITE_TEXT:
         out[f] = getattr(x, f)
@@ -815,6 +818,21 @@ def save_site(user, eng, data, site=None):
         if not isinstance(sq, list) or any(c not in known for c in sq) or len(set(sq)) != len(sq):
             cv.fail("sequence", "List each of the programme's authorisations at most once.")
         x.sequence = sq
+    for f, lo, hi in (("lat", -90, 90), ("lon", -180, 180)):
+        if f in data:
+            v = data[f]
+            if v in (None, ""):
+                setattr(x, f, None)
+            else:
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    cv.fail(f, "Enter a number.")
+                if isinstance(v, bool) or not lo <= fv <= hi:
+                    cv.fail(f, f"Enter a value between {lo} and {hi}.")
+                setattr(x, f, fv)
+    if "geocode_grade" in data:
+        x.geocode_grade = cv.choice(data["geocode_grade"] or "", "geocode_grade", ["", "A", "B", "C"])
     if "distance_to_buyer_km" in data:
         x.distance_to_buyer_km = cv.integer(data["distance_to_buyer_km"], "distance_to_buyer_km", 0, 5000)
     if "inspected" in data:
@@ -1322,3 +1340,93 @@ def spend_summary(eng):
                         "unverified_spent": str(sum((x.amount_zar for x in spent if not x.verified), zero)),
                         "assumed_spent": str(sum((x.amount_zar for x in spent if x.assumed), zero)),
                         "foreign": sorted({x.currency for x in lines if x.currency != "ZAR"})}}
+
+
+# ---------------------------------------------------------------- market mapping records
+def buyer_dict(b):
+    return {"id": b.pk, "name": b.name, "kind": b.kind, "kind_label": b.get_kind_display(), "district": b.district, "location": b.location,
+            "lat": b.lat, "lon": b.lon, "price_per_kg": None if b.price_per_kg is None else str(b.price_per_kg), "source": b.source, "note": b.note}
+
+
+def supply_dict(a):
+    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis}
+
+
+def _coords(data, obj):
+    for f, lo, hi in (("lat", -90, 90), ("lon", -180, 180)):
+        if f in data:
+            v = data[f]
+            if v in (None, ""):
+                setattr(obj, f, None)
+                continue
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                cv.fail(f, "Enter a number.")
+            if isinstance(v, bool) or not lo <= fv <= hi:
+                cv.fail(f, f"Enter a value between {lo} and {hi}.")
+            setattr(obj, f, fv)
+    if (obj.lat is None) != (obj.lon is None):
+        cv.fail("lat", "Give both latitude and longitude, or neither.")
+
+
+def save_buyer(user, eng, data, b=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    b = b or Buyer(engagement=eng)
+    if b.pk is None or "name" in data:
+        b.name = cv.text(data.get("name"), "name", 200, required=True)
+    if b.pk is None or "kind" in data:
+        b.kind = cv.choice(data.get("kind", "specialist"), "kind", [c for c, _ in Buyer.KINDS])
+    for f, n in (("district", 120), ("location", 300), ("source", 300), ("note", 300)):
+        if f in data:
+            setattr(b, f, cv.text(data[f], f, n))
+    if "price_per_kg" in data:
+        b.price_per_kg = cv.decimal(data["price_per_kg"], "price_per_kg", hi=Decimal("999999"))
+    _coords(data, b)
+    b.save()
+    AuditLog.record(user, "buyer", b, {"name": b.name, "kind": b.kind})
+    return b
+
+
+def delete_buyer(user, eng, b):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "buyer_delete", b, {"name": b.name})
+    b.delete()
+
+
+def save_supply_area(user, eng, data, a=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    a = a or SupplyArea(engagement=eng)
+    if a.pk is None or "name" in data:
+        a.name = cv.text(data.get("name"), "name", 200, required=True)
+    if a.pk is None or "tonnes_per_year" in data:
+        t = cv.decimal(data.get("tonnes_per_year"), "tonnes_per_year", hi=Decimal("9999999999"))
+        if t is None:
+            cv.fail("tonnes_per_year", "Enter the tonnes generated a year.")
+        a.tonnes_per_year = t.quantize(Decimal("0.01"))
+    for f, n in (("district", 120), ("basis", 300)):
+        if f in data:
+            setattr(a, f, cv.text(data[f], f, n))
+    a.save()
+    AuditLog.record(user, "supply_area", a, {"name": a.name})
+    return a
+
+
+def delete_supply_area(user, eng, a):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "supply_area_delete", a, {"name": a.name})
+    a.delete()
+
+
+def save_market_model(user, eng, data):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    m, _ = MarketModel.objects.get_or_create(engagement=eng)
+    clean_model(data, m)
+    m.save()
+    AuditLog.record(user, "market_model", m, {})
+    return m

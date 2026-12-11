@@ -315,6 +315,54 @@ def movement_section(doc, data):
                     x["direction"], f"{x['grade_before'] or '—'} > {x['grade_now'] or '—'}"] for x in m["changes"]])
 
 
+def market_section(doc, data):
+    """Market mapping: distance to buyers, supply, break-even. Absent when no sites are registered."""
+    m = data.get("market")
+    if not m:
+        return
+    c, rows = m["counts"], m["rows"]
+    located = [r for r in rows if r["located"]]
+    doc.h1("Market mapping")
+    near, far = m["near_km"], m["far_km"]
+    doc.p(f"{len(located)} of {len(rows)} sites have a recorded position and {m['buyers']['specialist']} specialist buyers are on the register "
+          f"({m['buyers']['total']} buyers of all kinds). {c['near']} sites are within {near} km of a specialist buyer, {c['mid']} are {near} to {far} km away "
+          f"and {c['far']} are further than {far} km." + (f" {c['no_buyer']} sites cannot be measured because no specialist buyer has a recorded position." if c["no_buyer"] else "")
+          + (f" {c['not_located']} sites have no recorded position." if c["not_located"] else ""))
+    meas = sorted([r for r in located if r["km"] is not None], key=lambda r: r["km"])
+    if meas:
+        doc.exhibit("Distance to the nearest specialist buyer", "Estimated road distance; bars are coloured by how near the buyer is.")
+        doc.figure(charts.distance_bars([(r["name"], r["km"]) for r in meas], near, far))
+    if located:
+        doc.figure(charts.site_map([(r["name"], r["lat"], r["lon"]) for r in located],
+                                   [(b["name"], b["lat"], b["lon"]) for b in data.get("market_buyers", []) if b.get("lat") is not None]),
+                   "Schematic positions without boundaries; sites are circles and buyers are triangles.")
+    bd = m["buyers"]["by_district"]
+    if bd:
+        kinds = [k for k in m["buyers"]["kinds"] if any(r[k["code"]] for r in bd)]
+        doc.h2("Buyers by district")
+        doc.table(["District"] + [k["label"] for k in kinds], [[r["district"]] + [str(r[k["code"]]) for k in kinds] for r in bd])
+    if m["need_t_month"] is not None:
+        doc.h2("Supply and break-even")
+        mo = m["model"]
+        doc.p(f"At a price of R{float(mo['price_per_kg']):,.2f} a kilogram, a site must handle about {m['need_t_month']:g} tonnes a month to cover the target income "
+              f"and running costs entered. " + (f"At a capture rate of {float(mo['capture_pct']):g}% of what its area generates, {m['enough_supply']} of {m['supply_tested']} "
+              "sites with a supply estimate have enough material within reach." if m["supply_tested"] else "No site could be tested for supply because no area estimate matches a site's municipality."))
+        t = [r for r in rows if r["supply_t_month"] is not None]
+        if t:
+            doc.table(["Site", "Municipality", "Collectable a month (t)", "Needed a month (t)", "Enough"],
+                      [[r["name"], r["municipality"] or "—", f"{r['supply_t_month']:g}", f"{r['need_t_month']:g}", "Yes" if r["enough_supply"] else "No"] for r in t])
+        if mo.get("price_source"):
+            doc.note("Price source: " + mo["price_source"])
+    doc.h2("Limits")
+    for lim in m["limits"]:
+        doc.p(lim)
+    g = m["geocode"]["grades"]
+    if any(g.values()):
+        doc.p(f"Site positions: {g['A']} at a street address (A), {g['B']} at a village or suburb (B), {g['C']} at the nearest town, about 10 km (C).")
+    if m["buyers"]["unsourced"]:
+        doc.p(f"{m['buyers']['unsourced']} buyers name no source.")
+
+
 def _rand(v):
     v = float(v)
     if abs(v) >= 1_000_000:
@@ -605,6 +653,7 @@ def full_report(data, draft):
     site_register_section(doc, data)
     compliance_section(doc, data)
     spend_section(doc, data)
+    market_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
     doc.h1("Material and cash flow")

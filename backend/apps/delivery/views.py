@@ -16,7 +16,7 @@ from apps.core.security import is_staff, mask, require_role, require_staff
 from . import services as s
 from .siteconfig import site_config
 from .models import (
-    AuthoredRisk, Checkpoint, RoadmapMeasure, SpendLine, UnitBasis, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    AuthoredRisk, Checkpoint, RoadmapMeasure, SpendLine, UnitBasis, Buyer, MarketModel, SupplyArea, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
     GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
@@ -555,4 +555,52 @@ class SpendBasisOne(APIView):
     def delete(self, request, pk, bid):
         eng = load(request, pk, staff=True)
         s.delete_unit_basis(request.user, eng, get_object_or_404(UnitBasis, pk=bid, engagement=eng))
+        return R(status=204)
+
+
+class Market(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"map": s.market_map(eng), "model": s.model_dict(MarketModel.objects.filter(engagement=eng).first()),
+                  "buyers": [s.buyer_dict(b) for b in eng.buyers.all()], "supply": [s.supply_dict(a) for a in eng.supply_areas.all()],
+                  "kinds": [{"code": c, "label": n} for c, n in Buyer.KINDS]})
+
+    def put(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.model_dict(s.save_market_model(request.user, eng, request.data)))
+
+
+class Buyers(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.buyer_dict(s.save_buyer(request.user, eng, request.data)), status=201)
+
+
+class BuyerOne(APIView):
+    def patch(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        b = get_object_or_404(Buyer, pk=bid, engagement=eng)
+        return R(s.buyer_dict(s.save_buyer(request.user, eng, request.data, b)))
+
+    def delete(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        s.delete_buyer(request.user, eng, get_object_or_404(Buyer, pk=bid, engagement=eng))
+        return R(status=204)
+
+
+class SupplyAreas(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.supply_dict(s.save_supply_area(request.user, eng, request.data)), status=201)
+
+
+class SupplyAreaOne(APIView):
+    def patch(self, request, pk, aid):
+        eng = load(request, pk, staff=True)
+        a = get_object_or_404(SupplyArea, pk=aid, engagement=eng)
+        return R(s.supply_dict(s.save_supply_area(request.user, eng, request.data, a)))
+
+    def delete(self, request, pk, aid):
+        eng = load(request, pk, staff=True)
+        s.delete_supply_area(request.user, eng, get_object_or_404(SupplyArea, pk=aid, engagement=eng))
         return R(status=204)

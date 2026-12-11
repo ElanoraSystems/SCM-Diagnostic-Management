@@ -553,3 +553,106 @@ export function Spend({ eng }: { eng: any }) {
     </section>
   );
 }
+
+const BAND_LABEL: Record<string, string> = { near: "Near", mid: "Middle distance", far: "Far", no_buyer: "No buyer on file", not_located: "Not located" };
+const BAND_TONE: Record<string, string> = { near: "green", mid: "amber", far: "red", no_buyer: "grey", not_located: "grey" };
+
+/** Market mapping: where each site is, which buyers are in reach, whether the area supplies enough, and break-even. */
+export function MarketMap({ eng }: { eng: any }) {
+  const q = useLoad<any>(`engagements/${eng.id}/market/`);
+  const act = useAction();
+  const editable = editableNow(eng);
+  const m = q.data?.map;
+  const model = q.data?.model;
+  const buyers: any[] = q.data?.buyers ?? [];
+  const supply: any[] = q.data?.supply ?? [];
+  const sites = useLoad<any>(`engagements/${eng.id}/programme-sites/`);
+  const run = (fn: () => Promise<any>, ok: string) => act.run(() => fn().then(() => { q.reload(); sites.reload(); }), ok);
+  const form = (path: string, ok: string, conv?: (b: any) => any) => (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const body = Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => v !== ""));
+    run(() => api(`engagements/${eng.id}/market/${path}`, { method: "POST", body: conv ? conv(body) : body }).then(() => f.reset()), ok);
+  };
+  const saveModel = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    run(() => api(`engagements/${eng.id}/market/`, { method: "PUT", body: Object.fromEntries(new FormData(e.currentTarget).entries()) }), "Assumptions saved");
+  };
+  const patchSite = (id: number, body: any) => run(() => api(`engagements/${eng.id}/programme-sites/${id}/`, { method: "PATCH", body }), "Saved");
+  async function del(path: string, what: string) {
+    if (await confirmBox("Delete this?", what, "Delete", true)) run(() => api(`engagements/${eng.id}/market/${path}`, { method: "DELETE" }), "Deleted");
+  }
+  if (q.data && !m && !(sites.data?.sites ?? []).length) return <section className="card"><h2>Market mapping</h2><p className="muted">Register the host sites on the Sites tab first.</p></section>;
+  return (
+    <section className="card">
+      <h2>Market mapping</h2>
+      <p className="muted">Distances are straight-line distance × a road factor, so they are estimates. Give each site a position and its grade: A street address, B village or suburb, C nearest town.</p>
+      <Alert>{q.error || act.error}</Alert>
+      {m && (
+        <>
+          <p>{Object.entries<number>(m.counts).filter(([, n]) => n > 0).map(([k, n]) => <Badge key={k} tone={BAND_TONE[k]}>{BAND_LABEL[k]}: {n}</Badge>)}</p>
+          {m.need_t_month != null && <p className="muted">Break-even: about <strong>{m.need_t_month} t a month</strong> per site. {m.supply_tested ? `${m.enough_supply} of ${m.supply_tested} sites with a supply estimate have enough material within reach.` : "No area estimate matches a site's municipality yet."}</p>}
+          <Table empty="No sites."
+            head={["Site", "Nearest specialist buyer", "Distance", "Band", "Collectable t/month", "Enough?"]}
+            rows={m.rows.map((r: any) => [<strong>{r.name}</strong>, r.nearest || "—", r.km != null ? `${r.km} km` : "—", <Badge tone={BAND_TONE[r.band]}>{BAND_LABEL[r.band]}</Badge>,
+              r.supply_t_month ?? "—", r.enough_supply == null ? "—" : r.enough_supply ? "Yes" : "No"])} />
+        </>
+      )}
+
+      <h3>Site positions</h3>
+      <Table empty="No sites." head={["Site", "Municipality", "Latitude", "Longitude", "Grade"]}
+        rows={(sites.data?.sites ?? []).map((s: any) => [<strong>{s.name}</strong>,
+          editable ? <input defaultValue={s.municipality} onBlur={(e) => e.target.value !== s.municipality && patchSite(s.id, { municipality: e.target.value })} /> : s.municipality || "—",
+          editable ? <input type="number" step="any" defaultValue={s.lat ?? ""} onBlur={(e) => String(s.lat ?? "") !== e.target.value && patchSite(s.id, { lat: e.target.value })} /> : s.lat ?? "—",
+          editable ? <input type="number" step="any" defaultValue={s.lon ?? ""} onBlur={(e) => String(s.lon ?? "") !== e.target.value && patchSite(s.id, { lon: e.target.value })} /> : s.lon ?? "—",
+          editable ? <select value={s.geocode_grade} onChange={(e) => patchSite(s.id, { geocode_grade: e.target.value })}><option value="">—</option><option>A</option><option>B</option><option>C</option></select> : s.geocode_grade || "—"])} />
+
+      <h3>Assumptions</h3>
+      {model && editable && (
+        <form className="form-grid" onSubmit={saveModel} key={JSON.stringify(model)}>
+          <Field label="Road factor" hint="Road km = straight line × this"><input name="road_factor" type="number" step="0.01" defaultValue={model.road_factor} /></Field>
+          <Field label="Near limit (km)"><input name="near_km" type="number" defaultValue={model.near_km} /></Field>
+          <Field label="Far limit (km)"><input name="far_km" type="number" defaultValue={model.far_km} /></Field>
+          <Field label="Capture rate (%)" hint="Share of generated material a site can collect"><input name="capture_pct" type="number" step="0.01" defaultValue={model.capture_pct ?? ""} /></Field>
+          <Field label="Price (R per kg)"><input name="price_per_kg" type="number" step="0.01" defaultValue={model.price_per_kg ?? ""} /></Field>
+          <Field label="Target income a month (R)"><input name="target_income_monthly" type="number" step="0.01" defaultValue={model.target_income_monthly ?? ""} /></Field>
+          <Field label="Running costs a month (R)"><input name="operating_cost_monthly" type="number" step="0.01" defaultValue={model.operating_cost_monthly ?? ""} /></Field>
+          <Field label="Where the price comes from"><input name="price_source" defaultValue={model.price_source} /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Save assumptions</button></div>
+        </form>
+      )}
+
+      <h3>Buyers</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={form("buyers/", "Buyer added")}>
+          <Field label="Name"><input name="name" required maxLength={200} /></Field>
+          <Field label="Kind"><select name="kind" defaultValue="specialist">{(q.data?.kinds ?? []).map((k: any) => <option key={k.code} value={k.code}>{k.label}</option>)}</select></Field>
+          <Field label="District"><input name="district" /></Field>
+          <Field label="Location"><input name="location" /></Field>
+          <Field label="Latitude"><input name="lat" type="number" step="any" /></Field>
+          <Field label="Longitude"><input name="lon" type="number" step="any" /></Field>
+          <Field label="Price (R per kg)"><input name="price_per_kg" type="number" step="0.01" /></Field>
+          <Field label="Source and date"><input name="source" placeholder="e.g. Search, Dec 2026" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add buyer</button></div>
+        </form>
+      )}
+      <Table empty="No buyers recorded." head={["Buyer", "Kind", "District", "Position", "Source", ""]}
+        rows={buyers.map((b) => [<strong>{b.name}</strong>, b.kind_label, b.district || "—", b.lat != null ? `${b.lat}, ${b.lon}` : <Badge tone="amber">no position</Badge>, b.source || "—",
+          editable ? <button className="link" onClick={() => del(`buyers/${b.id}/`, b.name)}>Delete</button> : ""])} />
+
+      <h3>Supply by area</h3>
+      {editable && (
+        <form className="form-grid" onSubmit={form("supply/", "Area added")}>
+          <Field label="Area" hint="Matches a site's municipality"><input name="name" required maxLength={200} /></Field>
+          <Field label="District"><input name="district" /></Field>
+          <Field label="Tonnes generated a year"><input name="tonnes_per_year" type="number" step="0.01" required /></Field>
+          <Field label="Basis of the estimate"><input name="basis" /></Field>
+          <div className="form-actions span2"><button disabled={act.busy}>Add area</button></div>
+        </form>
+      )}
+      <Table empty="No supply estimates." head={["Area", "District", "Tonnes a year", "Basis", ""]}
+        rows={supply.map((a) => [<strong>{a.name}</strong>, a.district || "—", Number(a.tonnes_per_year).toLocaleString(), a.basis || "—",
+          editable ? <button className="link" onClick={() => del(`supply/${a.id}/`, a.name)}>Delete</button> : ""])} />
+    </section>
+  );
+}
