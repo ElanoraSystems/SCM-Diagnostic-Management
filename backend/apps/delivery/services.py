@@ -664,6 +664,7 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
+            "programme_context": [] if is_programme(eng) else programme_context(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
             "qualitative": qual_pack(eng), "envelope": support_envelope(eng, ("approved",)),
             "market": market_map(eng),
@@ -800,6 +801,44 @@ def is_programme(eng):
     return eng.methodology.code.startswith("P")
 
 
+def _norm(t):
+    return "".join(ch for ch in (t or "").lower() if ch.isalnum())
+
+
+def hub_link(site, ent=None):
+    """Summary of the linked enterprise assessment, with a flag when the two names do not obviously refer to one business."""
+    ent = ent or site.enterprise
+    if ent is None:
+        return None
+    c = asvc.compute(ent)
+    a, names = _norm(site.host_site or site.name), {_norm(ent.name), _norm(ent.client.name)} - {""}
+    mismatch = bool(a) and not any(a in n or n in a for n in names)
+    return {"id": ent.pk, "name": ent.name, "client": ent.client.name, "reference": ent.reference, "status": ent.status,
+            "ehi": c.get("ehi"), "headline": c.get("headline_display"), "fri_status": c.get("fri_status"),
+            "open_critical_gaps": c.get("open_critical_gaps", []), "name_mismatch": mismatch}
+
+
+def linkable_enterprises(eng):
+    taken = set(eng.programme_sites.exclude(enterprise=None).values_list("enterprise_id", flat=True))
+    return [{"id": e.pk, "name": e.name, "client": e.client.name, "reference": e.reference, "status": e.status, "linked": e.pk in taken}
+            for e in Engagement.objects.filter(tenant=eng.tenant).exclude(methodology__code__startswith="P").exclude(pk=eng.pk)
+            .select_related("client").order_by("name")]
+
+
+def programme_context(ent):
+    """What the programmes this enterprise's site belongs to say about it. Empty for a business no programme has linked."""
+    out = []
+    for x in ent.programme_links.select_related("engagement", "engagement__methodology"):
+        cfg = site_config(x.engagement.methodology)
+        labels = {b["code"]: b["label"] for b in cfg["barriers"]}
+        d = site_dict(x, cfg)
+        out.append({"programme": x.engagement.name, "programme_id": x.engagement.pk, "site": x.name, "district": x.district,
+                    "activity": x.activity, "authorised": d["authorised"], "inspected": x.inspected,
+                    "missing_authorisations": [a["label"] for a in cfg["authorisations"] if d["authorisations"][a["code"]]["status"] not in AUTH_DONE],
+                    "barriers": [labels.get(b, b) for b in x.barriers], "gating_issue": x.gating_issue})
+    return out
+
+
 def site_dict(x, cfg=None):
     cfg = cfg or site_config(x.engagement.methodology)
     held = {}
@@ -809,7 +848,7 @@ def site_dict(x, cfg=None):
     out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
            "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held, "gating_issue": x.gating_issue,
            "primary_blocker": x.primary_blocker, "sequence": x.sequence, "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade,
-           "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
+           "authorised": all(h["status"] in AUTH_DONE for h in held.values()), "enterprise": hub_link(x)}
     for f, _ in SITE_TEXT:
         out[f] = getattr(x, f)
     return out
@@ -818,6 +857,20 @@ def site_dict(x, cfg=None):
 def programme_sites(eng):
     cfg = site_config(eng.methodology)
     return [site_dict(x, cfg) for x in eng.programme_sites.all()]
+
+
+def _enterprise_for(eng, site, value):
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        cv.fail("enterprise", "Choose an enterprise assessment from the list.")
+    ent = Engagement.objects.filter(pk=value, tenant=eng.tenant).select_related("methodology").first()
+    if ent is None or is_programme(ent) or ent.pk == eng.pk:
+        cv.fail("enterprise", "Choose an enterprise assessment from the list.")
+    clash = eng.programme_sites.filter(enterprise=ent).exclude(pk=site.pk or 0).first()
+    if clash:
+        cv.fail("enterprise", f"That assessment is already linked to {clash.name}.")
+    return ent
 
 
 def save_site(user, eng, data, site=None):
@@ -890,6 +943,8 @@ def save_site(user, eng, data, site=None):
         if not isinstance(data["inspected"], bool):
             cv.fail("inspected", "Send true or false.")
         x.inspected = data["inspected"]
+    if "enterprise" in data:
+        x.enterprise = _enterprise_for(eng, x, data["enterprise"])
     x.save()
     log_site_event(user, x, data)
     AuditLog.record(user, "programme_site", x, {"name": x.name})
@@ -922,6 +977,9 @@ def site_rollup(eng):
     return {"total": len(sites), "equipped": sum(x["activity"] in ("equipped", "trading", "paused") for x in sites),
             "authorised": sum(x["authorised"] for x in sites), "trading": sum(x["activity"] == "trading" for x in sites),
             "inspected": sum(x["inspected"] for x in sites),
+            "linked": [{"site": x["name"], "enterprise": x["enterprise"]["name"], "headline": x["enterprise"]["headline"],
+                        "ehi": x["enterprise"]["ehi"], "name_mismatch": x["enterprise"]["name_mismatch"]}
+                       for x in sites if x["enterprise"]],
             "auth_granted": [{"code": a["code"], "label": a["label"],
                               "sites": sum(x["authorisations"][a["code"]]["status"] in AUTH_DONE for x in sites)}
                              for a in cfg["authorisations"]],

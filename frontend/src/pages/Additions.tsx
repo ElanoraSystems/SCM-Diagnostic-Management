@@ -190,15 +190,17 @@ export function ProgrammeSites({ eng }: { eng: any }) {
   const ro = list.data?.rollup;
   const barrierOptions: any[] = list.data?.barrier_options ?? [];
   const auths: any[] = list.data?.authorisations ?? [];
+  const linkable: any[] = list.data?.linkable ?? [];
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    const body: any = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && !k.startsWith("auth:") && k !== "barriers" && k !== "inspected"));
+    const body: any = Object.fromEntries([...fd.entries()].filter(([k, v]) => v !== "" && k !== "enterprise" && !k.startsWith("auth:") && k !== "barriers" && k !== "inspected"));
     body.authorisations = Object.fromEntries(auths.map((a) => [a.code, { status: fd.get(`auth:${a.code}`) || "not_started" }]));
     body.barriers = fd.getAll("barriers");
     body.inspected = fd.get("inspected") === "on";
     if (body.distance_to_buyer_km !== undefined) body.distance_to_buyer_km = Number(body.distance_to_buyer_km);
+    if (fd.get("enterprise")) body.enterprise = Number(fd.get("enterprise"));
     await act.run(() => api(`engagements/${eng.id}/programme-sites/`, { method: "POST", body }).then(() => { form.reset(); list.reload(); }), "Site added");
   }
   const patch = (id: number, body: any) => act.run(() => api(`engagements/${eng.id}/programme-sites/${id}/`, { method: "PATCH", body }).then(list.reload), "Saved");
@@ -231,6 +233,9 @@ export function ProgrammeSites({ eng }: { eng: any }) {
           ))}
           <Field label="Activity"><select name="activity" defaultValue="planned">{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
           <Field label="Distance to buyer (km)"><input name="distance_to_buyer_km" type="number" min={0} /></Field>
+          <Field label="Enterprise assessment of this business">
+            <select name="enterprise" defaultValue=""><option value="">None linked</option>{linkable.filter((l) => !l.linked).map((l) => <option key={l.id} value={l.id}>{l.name} ({l.reference})</option>)}</select>
+          </Field>
           <div className="span2 check-grid">
             {barrierOptions.map((b) => <label key={b.code} className="check-chip"><input type="checkbox" name="barriers" value={b.code} /> <span>{b.label}</span></label>)}
           </div>
@@ -239,12 +244,18 @@ export function ProgrammeSites({ eng }: { eng: any }) {
         </form>
       )}
       <Table empty="No sites registered yet."
-        head={["Site", "District", "Activity", "Authorisations", "Barriers", "Inspected", ""]}
+        head={["Site", "District", "Activity", "Authorisations", "Barriers", "Enterprise assessment", "Inspected", ""]}
         rows={rows.map((r) => [
           <strong>{r.name}</strong>, r.district || "—",
           editable ? <select value={r.activity} onChange={(e) => patch(r.id, { activity: e.target.value })}>{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : ACTIVITY_LABEL[r.activity],
           <span>{auths.map((a) => <div key={a.code}><small className="muted">{a.label}: </small>{AUTH_LABEL[r.authorisations?.[a.code]?.status ?? "not_started"]}</div>)}</span>,
           r.barriers.length ? r.barriers.map((c: string) => <Badge key={c} tone="amber">{barrierOptions.find((b) => b.code === c)?.label ?? c}</Badge>) : "—",
+          <span>
+            {editable ? <select aria-label={`Enterprise assessment for ${r.name}`} value={r.enterprise?.id ?? ""} onChange={(e) => patch(r.id, { enterprise: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">None linked</option>{linkable.filter((l) => !l.linked || l.id === r.enterprise?.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select> : (r.enterprise ? r.enterprise.name : "—")}
+            {r.enterprise && <div><small>{r.enterprise.headline ?? "No classification yet"}{r.enterprise.ehi != null ? ` · EHI ${r.enterprise.ehi}` : ""}</small>{r.enterprise.name_mismatch && <Badge tone="amber">Name differs: confirm</Badge>}</div>}
+          </span>,
           editable ? <input type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
         ])} />

@@ -693,6 +693,35 @@ def site_register_section(doc, data):
     doc.table(["Site", "District", "Status", "Authorisations", "Inspected"],
               [[x["name"], x["district"] or "—", names.get(x["activity"], x["activity"]),
                 "Complete" if x["authorised"] else "Incomplete", "Yes" if x["inspected"] else "No"] for x in rows])
+    linked = [x for x in rows if x.get("enterprise")]
+    if linked:
+        doc.h2("Enterprise assessments of the hubs")
+        doc.p(f"{len(linked)} of {r['total']} sites have been assessed as enterprises in their own right. Each result below is that "
+              "enterprise's own maturity classification, shown beside the site it runs, and is not part of the programme index.")
+        doc.table(["Site", "Enterprise assessment", "Classification", "EHI", "Open critical gaps"],
+                  [[x["name"], x["enterprise"]["name"] + (" (name differs from the site: confirm the link)" if x["enterprise"]["name_mismatch"] else ""),
+                    x["enterprise"]["headline"] or "Not yet shown", f(x["enterprise"]["ehi"]) if x["enterprise"]["ehi"] is not None else "n/a",
+                    ", ".join(x["enterprise"]["open_critical_gaps"]) or "None"] for x in linked])
+        unlinked = [x["name"] for x in rows if not x.get("enterprise")]
+        if unlinked:
+            doc.p("No enterprise assessment is linked for: " + ", ".join(unlinked) + ".")
+
+
+def programme_context_section(doc, data):
+    """Enterprise assessments: how the programme or programmes this business's site belongs to see it. Absent when none is linked."""
+    rows = data.get("programme_context") or []
+    if not rows:
+        return
+    doc.h1("Programme context")
+    doc.p("This business runs a host site of a wider programme. The programme's own register shows where that site stands; "
+          "it is reported here so the enterprise findings can be read against it.")
+    doc.table(["Programme", "Site", "Status", "Authorisations", "Outstanding barriers"],
+              [[x["programme"], x["site"], x["activity"].title(),
+                "Complete" if x["authorised"] else "Missing: " + (", ".join(x["missing_authorisations"]) or "see register"),
+                ", ".join(x["barriers"]) or "None recorded"] for x in rows])
+    for x in rows:
+        if x["gating_issue"]:
+            doc.p(f"{x['site']}: {x['gating_issue']}")
 
 
 def authored_risks_section(doc, data):
@@ -774,6 +803,7 @@ def full_report(data, draft):
     robustness(doc, data)
     movement_section(doc, data)
     site_register_section(doc, data)
+    programme_context_section(doc, data)
     compliance_section(doc, data)
     spend_section(doc, data)
     market_section(doc, data)

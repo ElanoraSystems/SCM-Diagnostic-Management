@@ -44,7 +44,7 @@ named). **Missing** = no equivalent. "Reuse" says which existing module to exten
 | 26 | Photographic evidence pages (with privacy rule: no personal identifiers) | `Evidence` kind photo with GPS, time, access level, consent flags | Partial | Photos are stored but not placed in generated reports. Add photo plates (only evidence marked open, with caption and source) |
 | 27 | Source-precedence rules (sighted beats reported, later beats earlier) | Grades A–D, `participant_answer` kept separate from assessor score | Partial | Rules are method, applied by the assessor. Optional: a warning when a participant answer and an observation disagree (reuse `Contradiction`) |
 | 28 | Municipal context (population, households, poverty %) | None | Missing (small) | Reuse `SupplyArea` (add optional context fields), entered per engagement |
-| 29 | Enterprise ↔ programme link ("enterprise-to-site linkage confirmed", name mismatches) | `enterprise_ref` only | Missing | Link a programme site to its enterprise engagement, so the programme shows each hub's index and the enterprise report cites programme context |
+| 29 | Enterprise ↔ programme link ("enterprise-to-site linkage confirmed", name mismatches) | `enterprise_ref` only | Covered: `ProgrammeSite.enterprise` link | Done: programme shows each hub's classification and name check; enterprise report cites programme context |
 | 30 | Report layout of the enterprise analysis ("investment case" first page, chapters) | Report types: owner brief, funder brief, full, risk, VCAM pack, annexure | Partial | One new template of the **existing** full/funder report, not a new report engine |
 
 ## B. Programme audit (the 128-page report and slides)

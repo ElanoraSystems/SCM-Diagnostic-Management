@@ -376,6 +376,8 @@ class ProgrammeSite(models.Model):
     district = models.CharField(max_length=120, blank=True)
     municipality = models.CharField(max_length=120, blank=True)
     host_site = models.CharField(max_length=200, blank=True)
+    # The enterprise assessment of the business that runs this site, if it has been assessed on its own.
+    enterprise = models.ForeignKey(Engagement, null=True, blank=True, on_delete=models.SET_NULL, related_name="programme_links")
     authorisations = models.JSONField(default=dict, blank=True)  # {code: {"status": ..., "ref": ...}}
     activity = models.CharField(max_length=10, choices=ACTIVITY, default="planned")
     barriers = models.JSONField(default=list, blank=True)

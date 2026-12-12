@@ -423,7 +423,7 @@ class ProgrammeSites(APIView):
         eng = load(request, pk, staff=True)
         cfg = site_config(eng.methodology)
         return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng), "authorisations": cfg["authorisations"],
-                  "barrier_options": cfg["barriers"],
+                  "barrier_options": cfg["barriers"], "linkable": s.linkable_enterprises(eng),
                   "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
 
     def post(self, request, pk):
