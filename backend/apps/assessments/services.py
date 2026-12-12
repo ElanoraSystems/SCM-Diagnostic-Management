@@ -18,7 +18,7 @@ from apps.methodology.models import (
     ClassificationBand, Dimension, Domain, Gate, Indicator, KPIDefinition, LegalRegisterEntry, Lookup, MethodologyVersion, Segment,
     SizeThreshold,
 )
-from apps.methodology.seeding import default_version, ensure_all
+from apps.methodology.seeding import default_version, ensure_all, programme_version
 
 from .models import (
     Engagement, Evidence, GateResult, Response, ReviewComment, ReviewEvent, Snapshot, Status,
@@ -140,16 +140,19 @@ def create_engagement(user, data):
     if client is None:
         raise ValidationError({"client": "Unknown client company."})
     ensure_all()
-    methodology = default_version()
+    programme = data.get("edition") == "programme"
+    methodology = programme_version() if programme else default_version()
     if methodology is None:
         raise ValidationError("No methodology version is loaded.")
     c = _clean_engagement(methodology, data, partial=False)
+    if programme:
+        c["profile"] = {**c["profile"], "edition": "programme"}
     _check_period(c["period_start"], c["period_end"])
     ent_ref = v.text(data.get("enterprise_ref"), "enterprise_ref", 30)
     if ent_ref and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ent_ref):
         v.fail("enterprise_ref", "Use letters, numbers, dots, dashes or underscores.")
     size, prov = derive_size(methodology, c["sector"], c["fte"], c["turnover_zar"])
-    ent_ref = ent_ref or next_ref("E")
+    ent_ref = ent_ref or next_ref("G" if programme else "E")
     round_no = Engagement.objects.filter(tenant=user.organisation, enterprise_ref=ent_ref).count() + 1
     eng = Engagement.objects.create(
         tenant=user.organisation, client=client, name=c["name"], enterprise_ref=ent_ref,
@@ -251,6 +254,39 @@ def save_response(user, eng, code, data):
     resp.save()
     AuditLog.record(user, "score", resp, {"code": code, "score": resp.score, "grade": resp.grade})
     return resp
+
+
+PREFILL_SCORE = {"yes": 3, "partly": 2, "no": 1}  # self-report only: never above 3 until evidence supports more
+
+
+@transaction.atomic
+def prefill_from_answers(user, eng):
+    """Provisional scores from what participants answered in the questionnaire.
+
+    Yes = 3, Partly = 2, No = 1, all Grade C ("credible interview evidence; provisional only"). An officer's own
+    score, a Not applicable mark, a Grade D (no usable evidence) and every Don't know / Doesn't apply answer are left
+    alone, so unknown stays unknown and is never turned into low. The officer reviews and changes each one."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    out = {"scored": 0, "kept": 0, "left_unscored": 0}
+    rows = (eng.responses.select_for_update().select_related("indicator")
+            .filter(indicator__active=True, participant_answer__isnull=False))
+    for r in rows:
+        answer = (r.participant_answer or {}).get("answer")
+        if r.score is not None or r.not_applicable or r.grade == "D":
+            out["kept"] += 1
+        elif answer not in PREFILL_SCORE:
+            out["left_unscored"] += 1
+        else:
+            r.score, r.grade, r.assessor = PREFILL_SCORE[answer], "C", user
+            if not r.rationale:
+                r.rationale = (f"Provisional: scored from the participant's own answer ('{answer}') in the questionnaire. "
+                               "Not yet verified against documents or a site visit.")
+            r.revision += 1
+            r.save()
+            out["scored"] += 1
+    AuditLog.record(user, "prefill_scores", eng, out)
+    return out
 
 
 def approve_na(user, eng, code):
@@ -399,6 +435,15 @@ def progress(eng):
     return rows
 
 
+def _programme_score(eng, res):
+    try:
+        from apps.delivery.services import programme_score
+
+        return programme_score(eng, res)
+    except ImportError:  # pragma: no cover
+        return None
+
+
 def dashboard(eng):
     res = compute(eng)
     heat = {}
@@ -407,7 +452,7 @@ def dashboard(eng):
             "code": r.indicator.code, "score": r.score, "grade": r.grade, "critical": r.indicator.critical,
             "target": r.target, "na": r.na_effective,
             "gap": None if r.score is None or r.target is None else max(0, r.target - r.score)}
-    out = {"calc": res, "heatmap": heat, "progress": progress(eng),
+    out = {"calc": res, "heatmap": heat, "programme_score": _programme_score(eng, res), "progress": progress(eng),
            "domain_names": {d.code: d.participant_name or d.name for d in Domain.objects.filter(version=eng.methodology)},
            "dimension_names": {d.code: d.name for d in Dimension.objects.filter(version=eng.methodology)}}
     try:
@@ -447,6 +492,72 @@ def blockers(eng):
     return [{"code": c, "message": m} for c, m in out]
 
 
+# ---------------------------------------------------------------- movement since the previous assessment
+def previous_assessment(eng):
+    """The assessment to compare against: the last approved earlier round for the same enterprise, else the last
+    approved earlier revision of this engagement. Returns (label, engagement, snapshot) or None."""
+    if eng.enterprise_ref:
+        earlier = (Engagement.objects.filter(tenant=eng.tenant, enterprise_ref=eng.enterprise_ref, created_at__lt=eng.created_at)
+                   .exclude(pk=eng.pk).order_by("-created_at"))
+        for pe in earlier:
+            snap = pe.snapshots.filter(superseded=False).order_by("-id").first()
+            if snap is not None:
+                return f"Previous round {pe.reference}", pe, snap
+    snap = eng.snapshots.filter(revision__lt=eng.revision).order_by("-id").first()
+    if snap is not None:
+        return f"Earlier revision {snap.revision} of this assessment", eng, snap
+    return None
+
+
+def _num(x):
+    return None if x is None else float(x)
+
+
+def movement(eng, current_calc=None, current_inds=None):
+    """What changed since the previous approved assessment: index, each area, and every indicator whose score or
+    grade moved. Never alters a score; it only reads two states."""
+    prev = previous_assessment(eng)
+    if prev is None:
+        return None
+    label, pe, snap = prev
+    old = snap.data
+    cur = current_calc if current_calc is not None else compute(eng)
+    if current_inds is None:
+        current_inds = {r.indicator.code: r for r in eng.responses.filter(indicator__active=True).select_related("indicator")}
+    old_ind = {i["code"]: i for i in old.get("indicators", [])}
+    names = {d.code: d.participant_name or d.name for d in Domain.objects.filter(version=eng.methodology)}
+    domains = []
+    for code in sorted(set(old["calc"].get("domains", {})) | set(cur.get("domains", {}))):
+        b = _num((old["calc"].get("domains", {}).get(code) or {}).get("score"))
+        n = _num((cur.get("domains", {}).get(code) or {}).get("score"))
+        domains.append({"code": code, "name": names.get(code, code), "before": b, "now": n,
+                        "delta": None if b is None or n is None else round(n - b, 1)})
+    changes = []
+    for code, r in current_inds.items():
+        o = old_ind.get(code)
+        if o is None:
+            continue
+        now_s, was_s = (None if r.na_effective else r.score), (None if o.get("na") else o.get("score"))
+        if now_s != was_s or (r.grade or "") != (o.get("grade") or ""):
+            kind = ("newly scored" if was_s is None and now_s is not None else "no longer scored" if now_s is None
+                    else "up" if now_s > was_s else "down" if now_s < was_s else "grade changed")
+            changes.append({"code": code, "title": r.indicator.title, "before": was_s, "now": now_s,
+                            "grade_before": o.get("grade") or "", "grade_now": r.grade or "", "direction": kind,
+                            "critical": r.indicator.critical})
+    from apps.core.codes import indicator_sort_key
+
+    changes.sort(key=lambda c: indicator_sort_key(c["code"]))
+    b, n = _num(old["calc"].get("ehi")), _num(cur.get("ehi"))
+    count = lambda k: sum(1 for c in changes if c["direction"] == k)
+    return {"baseline": {"label": label, "reference": pe.reference, "revision": snap.revision, "at": snap.created_at.isoformat(),
+                         "ehi": b, "headline": old["calc"].get("headline_display") or old["calc"].get("headline")},
+            "ehi_before": b, "ehi_now": n, "delta": None if b is None or n is None else round(n - b, 1),
+            "headline_now": cur.get("headline_display") or cur.get("headline"),
+            "domains": domains, "changes": changes,
+            "summary": {"up": count("up"), "down": count("down"), "newly_scored": count("newly scored"),
+                        "no_longer_scored": count("no longer scored"), "grade_changed": count("grade changed")}}
+
+
 # ---------------------------------------------------------------- snapshot
 def build_snapshot_data(eng, final_blockers):
     inds = []
@@ -479,9 +590,16 @@ def build_snapshot_data(eng, final_blockers):
         "limitations": [b["message"] for b in final_blockers],
     }
     try:
+        data["movement"] = movement(eng, data["calc"])
+    except Exception:  # pragma: no cover - a comparison problem must never block approval
+        data["movement"] = None
+    try:
         from apps.delivery.services import snapshot_extras
 
         data.update(snapshot_extras(eng))
+        from apps.delivery.services import programme_score
+
+        data["programme_score"] = programme_score(eng, data["calc"])
     except ImportError:  # pragma: no cover
         pass
     return jsonable(data)

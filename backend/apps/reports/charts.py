@@ -217,6 +217,91 @@ def gantt(actions):
     return _png(fig)
 
 
+def trajectory(steps, threshold=None, threshold_label=""):
+    """steps: list of (label, index). Bars of the projected index after each tranche; values printed on the marks."""
+    if not steps:
+        return _empty("No trajectory available")
+    fig, ax = plt.subplots(figsize=(6.6, 3.0))
+    labels = [x[0] for x in steps]
+    vals = [x[1] for x in steps]
+    cols = [BAND_COLOURS[band_of(v)] for v in vals]
+    ax.bar(range(len(vals)), vals, color=cols, width=0.6)
+    for i, v in enumerate(vals):
+        ax.text(i, v + 1.2, f"{v:g}", ha="center", fontsize=8)
+    if threshold is not None:
+        ax.axhline(threshold, color=NAVY, linestyle="--", linewidth=1)
+        ax.text(len(vals) - 0.5, threshold + 1.2, threshold_label or f"Threshold {threshold:g}", ha="right", fontsize=7, color=NAVY)
+    ax.set_xticks(range(len(vals)))
+    ax.set_xticklabels([l if len(l) < 22 else l[:21] + "…" for l in labels], fontsize=7, rotation=0, wrap=True)
+    ax.set_ylim(0, max(100 if max(vals) > 60 else 60, max(vals) + 10))
+    ax.set_ylabel("Index (0-100)")
+    return _png(fig)
+
+
+def roadmap_gantt(rows, checkpoints=()):
+    """rows: (label, start date, due date, containment bool); checkpoints: (title, date). Dated windows, containment in red."""
+    rows = [r for r in rows if r[2] is not None]
+    if not rows:
+        return _empty("No dated interventions to schedule")
+    import datetime as dt
+
+    import matplotlib.dates as mdates
+
+    fig, ax = plt.subplots(figsize=(6.8, 0.3 * len(rows) + 1.3))
+    for i, (label, start, due, contain) in enumerate(rows[::-1]):
+        start = start or due - dt.timedelta(days=14)
+        ax.barh(i, max((due - start).days, 3), left=mdates.date2num(start), color="#b3261e" if contain else BLUE, height=0.55)
+        ax.plot([mdates.date2num(due)], [i], marker="D", color=NAVY, markersize=3)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0][:46] for r in rows[::-1]], fontsize=7)
+    for title, d in checkpoints:
+        ax.axvline(mdates.date2num(d), color=GREY, linestyle=":", linewidth=1)
+        ax.text(mdates.date2num(d), len(rows) - 0.4, title[:22], rotation=90, va="top", ha="right", fontsize=6, color=GREY)
+    ax.xaxis_date()
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %Y"))
+    ax.tick_params(axis="x", labelsize=7)
+    return _png(fig)
+
+
+def distance_bars(rows, near, far):
+    """rows: (label, km or None) sorted nearest first. Distance to the nearest specialist buyer, with the near and far limits drawn."""
+    rows = [r for r in rows if r[1] is not None]
+    if not rows:
+        return _empty("No located sites and buyers to measure")
+    fig, ax = plt.subplots(figsize=(6.6, 0.28 * len(rows) + 1.0))
+    for i, (label, km) in enumerate(rows[::-1]):
+        ax.barh(i, km, color=BAND_COLOURS["Established"] if km <= near else BAND_COLOURS["Developing"] if km <= far else BAND_COLOURS["Critical"])
+        ax.text(km + 2, i, f"{km:g} km", va="center", fontsize=7)
+    ax.axvline(near, color=NAVY, linestyle=":", linewidth=1)
+    ax.axvline(far, color=NAVY, linestyle="--", linewidth=1)
+    ax.set_yticks(range(len(rows)))
+    ax.set_yticklabels([r[0][:30] for r in rows[::-1]], fontsize=7)
+    ax.set_xlabel(f"Estimated road km to the nearest specialist buyer (dotted {near} km, dashed {far} km)")
+    return _png(fig)
+
+
+def site_map(sites, buyers):
+    """Schematic positions (no boundaries): sites as circles, buyers as triangles. sites/buyers: (label, lat, lon)."""
+    pts = [(s[1], s[2]) for s in sites] + [(b[1], b[2]) for b in buyers]
+    if not pts:
+        return _empty("No located sites or buyers")
+    fig, ax = plt.subplots(figsize=(6.0, 4.4))
+    if buyers:
+        ax.scatter([b[2] for b in buyers], [b[1] for b in buyers], marker="^", s=40, color=GREY, label="Buyer", zorder=2)
+    if sites:
+        ax.scatter([s[2] for s in sites], [s[1] for s in sites], marker="o", s=34, color=BLUE, label="Site", zorder=3)
+        for lab, la, lo in sites:
+            ax.annotate(lab[:14], (lo, la), fontsize=5.5, xytext=(3, 3), textcoords="offset points")
+    ax.set_xlabel("Longitude")
+    ax.set_ylabel("Latitude")
+    import math
+
+    ax.set_aspect(1 / max(0.2, abs(math.cos(math.radians(sum(p[0] for p in pts) / len(pts))))))
+    ax.legend(fontsize=7, frameon=False)
+    ax.grid(alpha=0.2)
+    return _png(fig)
+
+
 def donut(parts, centre_label=""):
     """parts: (label, value, colour). Shares of a whole, with the count and percentage in the legend."""
     parts = [(lab, v, col) for lab, v, col in parts if v]

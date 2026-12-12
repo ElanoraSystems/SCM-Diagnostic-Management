@@ -1,5 +1,5 @@
 """System-generated reference numbers: {TYPE}-{YY}-{SEQUENCE}-{CHECK} (docs/QUESTIONNAIRE_REVISIONS.md s4).
-Types: P participant, E enterprise. An assessment reference is the enterprise reference plus -R{round}."""
+Types: P participant, E enterprise, G programme. An assessment reference is the enterprise reference plus -R{round}."""
 
 from datetime import date
 
@@ -33,6 +33,6 @@ def next_ref(kind: str, today: date | None = None) -> str:
 def is_valid_ref(ref: str) -> bool:
     try:
         kind, yy, seq, chk = ref.split("-")[:4]
-        return kind in {"P", "E"} and len(seq) == 6 and luhn_check(yy + seq) == int(chk)
+        return kind in {"P", "E", "G"} and len(seq) == 6 and luhn_check(yy + seq) == int(chk)
     except ValueError:
         return False

@@ -17,6 +17,7 @@ from .models import (
 )
 
 SEED = Path(__file__).parent / "seed" / "methodology_v2_0.json"
+PROGRAMME_SEED = Path(__file__).parent / "seed" / "methodology_programme_v1_0.json"
 FTE_LIMITS = {"micro": 10, "small": 50, "medium": 250}  # spec Exhibit 2
 
 
@@ -31,7 +32,8 @@ def load_methodology(path=SEED, replace=False):
         existing.delete()
 
     v = MethodologyVersion.objects.create(
-        code=data["version"], status=data["status"], notes=data.get("notes", "")
+        code=data["version"], status=data["status"], notes=data.get("notes", ""),
+        programme_config=data.get("programme_config", {})
     )
     dims = {
         d["code"]: Dimension.objects.create(version=v, code=d["code"], name=d["name"], weight=Decimal(d["weight"]))

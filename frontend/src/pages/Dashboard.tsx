@@ -1,6 +1,7 @@
 import { round1, useLoad } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
+import { Movement, Robustness } from "./Additions";
 
 const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
 const bandOf = (s: number) => (s >= 90 ? "Transformational" : s >= 80 ? "Advanced" : s >= 60 ? "Established" : s >= 40 ? "Developing" : s >= 20 ? "Vulnerable" : "Critical");
@@ -96,6 +97,19 @@ export default function Dashboard({ eng }: { eng: any }) {
         </section>
       </div>
 
+      {d.data.programme_score && (
+        <section className="card">
+          <h2>Programme index</h2>
+          {d.data.programme_score.available ? (
+            <>
+              <p><strong>{d.data.programme_score.index}</strong> out of 100 · <Badge tone={d.data.programme_score.capped ? "amber" : "grey"}>{d.data.programme_score.class}</Badge></p>
+              <p className="muted">{d.data.programme_score.mix.maturity}% maturity index ({d.data.programme_score.maturity}) + {d.data.programme_score.mix.sites}% site index ({d.data.programme_score.site_index}: authorised {d.data.programme_score.site_parts.authorised}, trading {d.data.programme_score.site_parts.trading}, no barriers {d.data.programme_score.site_parts.barrier_free}). The maturity index is not altered.</p>
+              {d.data.programme_score.notes.map((n: string) => <p key={n} className="muted">{n}</p>)}
+            </>
+          ) : <p className="muted">Not yet available. {d.data.programme_score.reason}</p>}
+        </section>
+      )}
+
       <section className="card">
         <h2>Heatmap</h2>
         <p className="muted">Maturity 0–5 by domain and dimension. ▲ marks critical indicators; values are printed, never colour alone.</p>
@@ -116,6 +130,8 @@ export default function Dashboard({ eng }: { eng: any }) {
           </table>
         </div>
       </section>
+
+      {isStaff() && c.tier !== 1 && <><Robustness calc={c} /><Movement eng={eng} /></>}
 
       {isStaff() && (
         <section className="card">

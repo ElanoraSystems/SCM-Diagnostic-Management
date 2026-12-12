@@ -2,7 +2,7 @@
 
 import datetime as dt
 from collections import defaultdict
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.db import transaction
 from django.utils import timezone
@@ -12,10 +12,17 @@ from apps.assessments import services as asvc
 from apps.assessments.models import Engagement, Evidence, Response, Status
 from apps.core.models import AuditLog
 from apps.core.refs import next_ref
+from apps.core import validate as cv
 from apps.core.security import require_role
+from apps.engine import calc as calc_mod
 from apps.engine.calc import IPS_WEIGHTS, ips, operational_readiness
+from apps.methodology.models import ClassificationBand
+from .market import clean_model, market_map, model_dict
+from .qual import qual_pack
+from .siteconfig import site_config
 
 from .models import (
+    AuthoredRisk, Checkpoint, EvidenceRequest, GovernanceItem, ProgrammeSite, RoadmapMeasure, SiteEvent, SpendLine, UnitBasis, Buyer, MarketModel, SupplyArea,
     ActionTemplate, Beneficiary, CompetencyAssessment, DevelopmentPlan, Finding, FundingHandoff, ImportBatch,
     Intervention, KPIObservation, LockedBaseline, ManagementResponse, MaterialFlow, PlanAction, Reassessment,
     RootCause,
@@ -178,7 +185,7 @@ def recommend(user, eng):
     return made
 
 
-EDITABLE_IV = ("action", "rationale", "alternatives", "owner", "due_date", "kpi", "validation_method", "cost_range",
+EDITABLE_IV = ("action", "rationale", "alternatives", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
                "benefit", "containment_action", "finding", "equipment_risk", "market_linkage")
 
 
@@ -188,6 +195,11 @@ def update_intervention(user, iv, data):
     for k in EDITABLE_IV:
         if k in data:
             setattr(iv, k, data[k] if k != "finding" else Finding.objects.filter(pk=data[k], engagement=iv.engagement).first())
+    for k in ("start_date", "due_date"):
+        if k in data:
+            setattr(iv, k, cv.day(data[k], k))
+    if iv.start_date and iv.due_date and iv.due_date < iv.start_date:
+        cv.fail("due_date", "The due date cannot be before the start date.")
     if "vcam_stage" in data and int(data["vcam_stage"]) != iv.vcam_stage:
         if not data.get("vcam_reason"):
             raise ValidationError({"vcam_reason": "Changing the default VCAM stage needs a reason."})
@@ -211,6 +223,8 @@ def sequencing_blockers(iv):
     if iv.override_p1 or iv.kind == "containment":
         return []
     eng, out = iv.engagement, []
+    if eng.methodology.code.startswith("P"):
+        return out  # the Programme Edition has no enterprise D-code sequencing rules
     r = {x.indicator.code: x for x in eng.responses.filter(indicator__code__in=["D04-C", "D07-E"])
          .select_related("indicator").prefetch_related("evidence")}
     if iv.vcam_stage == 4 and iv.equipment_risk:
@@ -229,7 +243,7 @@ def sequencing_blockers(iv):
 
 
 @transaction.atomic
-def decide(user, iv, status, reason=""):
+def decide(user, iv, status, reason="", priority=None):
     require_role(user, "engagement_lead", "reviewer")
     if status not in ("approved", "rejected"):
         raise ValidationError("Decision must be approved or rejected.")
@@ -239,9 +253,16 @@ def decide(user, iv, status, reason=""):
         found = sequencing_blockers(iv)
         if found:
             raise ValidationError({"blockers": found})
+    if status == "approved":
+        if priority not in (None, ""):
+            if priority not in ("P1", "P2", "P3", "P4"):
+                raise ValidationError({"priority": "Priority must be P1, P2, P3 or P4."})
+            iv.priority = priority
+        if not iv.priority and not iv.override_p1:
+            raise ValidationError({"priority": "Set a priority (P1 to P4) when approving, or score the intervention so one is derived."})
     iv.status, iv.decision_reason, iv.decided_by = status, reason, user
     iv.save()
-    AuditLog.record(user, f"intervention_{status}", iv, {"reason": reason})
+    AuditLog.record(user, f"intervention_{status}", iv, {"reason": reason, "priority": iv.priority})
     return iv
 
 
@@ -352,6 +373,8 @@ def cohort_stats(tenant, minimum=MIN_COHORT):
 
 
 def readiness(eng):
+    if eng.methodology.code.startswith("P"):
+        return "Not applicable"
     res = asvc.compute(eng)
     scores = {r.indicator.code: r.score for r in eng.responses.filter(
         indicator__code__in=["D04-E", "D05-C", "D05-G", "D10-C", "D10-G"]).select_related("indicator")}
@@ -452,8 +475,127 @@ def impact_scorecard(eng):
                    "idp_actions_done": plan_actions.filter(status="done").count(), "idp_actions_total": plan_actions.count()},
         "environmental": {"tonnes_diverted": latest["landfill_diversion"], "recovery_rate": latest["recovery_rate"],
                           "residue_rate": latest["residue_rate"],
-                          "open_licence_gaps": [c for c in res.get("open_critical_gaps", []) if c.startswith("D10")]},
+                          "open_licence_gaps": [c for c in res.get("open_critical_gaps", []) if c.startswith(("D10", "P10"))]},
     }
+
+
+# ---------------------------------------------------------------- authored risks and evidence requests
+def _level(score):
+    from apps.engine.risk import level_of
+
+    return level_of(score)
+
+
+def risk_dict(r, today=None):
+    today = today or timezone.localdate()
+    score = r.likelihood * r.impact
+    return {"id": r.pk, "title": r.title, "description": r.description, "indicator_code": r.indicator_code,
+            "likelihood": r.likelihood, "impact": r.impact, "score": score, "level": _level(score),
+            "mitigation": r.mitigation, "containment": r.containment, "owner": r.owner,
+            "due_date": str(r.due_date or ""), "status": r.status,
+            "overdue": bool(r.due_date and r.due_date < today and r.status != "closed")}
+
+
+def authored_risks(eng):
+    rows = [risk_dict(r) for r in eng.authored_risks.all()]
+    return sorted(rows, key=lambda x: (x["status"] == "closed", -x["score"], x["title"]))
+
+
+@transaction.atomic
+def save_risk(user, eng, data, risk=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    r = risk or AuthoredRisk(engagement=eng, created_by=user)
+    if risk is None or "title" in data:
+        r.title = cv.text(data.get("title"), "title", 200, required=True)
+    for f, limit in (("description", 4000), ("mitigation", 4000), ("containment", 4000), ("owner", 200)):
+        if f in data:
+            setattr(r, f, cv.text(data[f], f, limit))
+    if "indicator_code" in data:
+        code = cv.text(data["indicator_code"], "indicator_code", 10)
+        if code and not eng.responses.filter(indicator__code=code).exists():
+            cv.fail("indicator_code", "That indicator is not part of this assessment.")
+        r.indicator_code = code
+    for f in ("likelihood", "impact"):
+        if risk is None or f in data:
+            setattr(r, f, cv.integer(data.get(f), f, 1, 5, blank_ok=False))
+    if "due_date" in data:
+        r.due_date = cv.day(data["due_date"], "due_date")
+    if "status" in data:
+        r.status = cv.choice(data["status"], "status", [c for c, _ in AuthoredRisk.State.choices])
+    r.save()
+    AuditLog.record(user, "authored_risk", r, {"title": r.title, "score": r.likelihood * r.impact})
+    return r
+
+
+def delete_risk(user, eng, risk):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "authored_risk_delete", risk, {"title": risk.title})
+    risk.delete()
+
+
+def request_dict(q, open_codes=None):
+    """`open_codes` = indicators in this assessment that are unscored or rest on weak evidence (the ones a request can settle)."""
+    unlocks = [c for c in q.indicator_codes if open_codes is not None and c in open_codes]
+    return {"id": q.pk, "description": q.description, "indicator_codes": q.indicator_codes, "requested_from": q.requested_from,
+            "due_date": str(q.due_date or ""), "status": q.status, "note": q.note, "evidence_id": q.evidence_id,
+            "unlocks": unlocks,
+            "overdue": bool(q.due_date and q.due_date < timezone.localdate() and q.status == "open")}
+
+
+def open_indicator_codes(eng):
+    """Indicators still unscored, or scored on Grade C: the ones more evidence would firm up."""
+    out = set()
+    for r in eng.responses.filter(indicator__active=True).select_related("indicator"):
+        if r.na_effective:
+            continue
+        if r.score is None or r.grade == "D" or r.grade == "C":
+            out.add(r.indicator.code)
+    return out
+
+
+def evidence_requests(eng):
+    codes = open_indicator_codes(eng)
+    return [request_dict(q, codes) for q in eng.evidence_requests.all()]
+
+
+@transaction.atomic
+def save_evidence_request(user, eng, data, req=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    q = req or EvidenceRequest(engagement=eng, created_by=user)
+    if req is None or "description" in data:
+        q.description = cv.text(data.get("description"), "description", 300, required=True)
+    for f, limit in (("requested_from", 200), ("note", 2000)):
+        if f in data:
+            setattr(q, f, cv.text(data[f], f, limit))
+    if "indicator_codes" in data:
+        codes = data["indicator_codes"]
+        if not isinstance(codes, list):
+            cv.fail("indicator_codes", "Send a list of indicator codes.")
+        codes = [cv.text(c, "indicator_codes", 10) for c in codes]
+        known = set(eng.responses.values_list("indicator__code", flat=True))
+        bad = [c for c in codes if c not in known]
+        if bad:
+            cv.fail("indicator_codes", f"Not part of this assessment: {', '.join(bad)}.")
+        q.indicator_codes = codes
+    if "due_date" in data:
+        q.due_date = cv.day(data["due_date"], "due_date")
+    if "status" in data:
+        q.status = cv.choice(data["status"], "status", [c for c, _ in EvidenceRequest.State.choices])
+    if "evidence_id" in data:
+        q.evidence = Evidence.objects.filter(engagement=eng, pk=data["evidence_id"]).first() if data["evidence_id"] else None
+    q.save()
+    AuditLog.record(user, "evidence_request", q, {"description": q.description, "status": q.status})
+    return q
+
+
+def delete_evidence_request(user, eng, req):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "evidence_request_delete", req, {"description": req.description})
+    req.delete()
 
 
 def snapshot_extras(eng):
@@ -478,6 +620,12 @@ def snapshot_extras(eng):
     from .riskregister import register
 
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
+            "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
+            "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
+            "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
+            "qualitative": qual_pack(eng),
+            "market": market_map(eng) if is_programme(eng) else None,
+            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -599,3 +747,695 @@ def commit_import(user, batch, resolution=""):
     batch.save()
     AuditLog.record(user, "import_commit", batch, {"kind": batch.kind, "rows": len(batch.payload["rows"])})
     return batch
+
+
+# ---------------------------------------------------------------- programme site register
+SITE_TEXT = (("name", 200), ("district", 120), ("municipality", 120), ("host_site", 200), ("notes", 4000), ("gating_issue", 4000))
+AUTH_DONE = ("granted", "not_required")
+
+
+def is_programme(eng):
+    return eng.methodology.code.startswith("P")
+
+
+def site_dict(x, cfg=None):
+    cfg = cfg or site_config(x.engagement.methodology)
+    held = {}
+    for a in cfg["authorisations"]:
+        h = x.authorisations.get(a["code"]) or {}
+        held[a["code"]] = {"status": h.get("status", "not_started"), "ref": h.get("ref", ""), "expires": h.get("expires", "")}
+    out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
+           "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held, "gating_issue": x.gating_issue,
+           "primary_blocker": x.primary_blocker, "sequence": x.sequence, "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade,
+           "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
+    for f, _ in SITE_TEXT:
+        out[f] = getattr(x, f)
+    return out
+
+
+def programme_sites(eng):
+    cfg = site_config(eng.methodology)
+    return [site_dict(x, cfg) for x in eng.programme_sites.all()]
+
+
+def save_site(user, eng, data, site=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if not is_programme(eng):
+        cv.fail("engagement", "The site register belongs to a Programme Edition assessment.")
+    cfg = site_config(eng.methodology)
+    x = site or ProgrammeSite(engagement=eng)
+    if site is None or "name" in data:
+        x.name = cv.text(data.get("name"), "name", 200, required=True)
+    for f, limit in SITE_TEXT:
+        if f != "name" and f in data:
+            setattr(x, f, cv.text(data[f], f, limit))
+    if "authorisations" in data:
+        incoming = data["authorisations"]
+        known = {a["code"] for a in cfg["authorisations"]}
+        if not isinstance(incoming, dict) or any(k not in known for k in incoming):
+            cv.fail("authorisations", "Use the authorisations set for this programme.")
+        merged = dict(x.authorisations or {})
+        for k, v in incoming.items():
+            v = v if isinstance(v, dict) else {"status": v}
+            cur = dict(merged.get(k) or {})
+            if "status" in v:
+                cur["status"] = cv.choice(v["status"], "authorisations", [c for c, _ in ProgrammeSite.AUTH])
+            if "ref" in v:
+                cur["ref"] = cv.text(v["ref"], "authorisations", 80)
+            if "expires" in v:
+                e = cv.day(v["expires"], "authorisations")
+                cur["expires"] = str(e) if e else ""
+            merged[k] = cur
+        x.authorisations = merged
+    if "activity" in data:
+        x.activity = cv.choice(data["activity"], "activity", [c for c, _ in ProgrammeSite.ACTIVITY])
+    if "barriers" in data:
+        b = data["barriers"]
+        known = {c["code"] for c in cfg["barriers"]}
+        if not isinstance(b, list) or any(c not in known for c in b):
+            cv.fail("barriers", "Choose from the listed barriers.")
+        x.barriers = sorted(set(b))
+    if "primary_blocker" in data:
+        pb = data["primary_blocker"] or ""
+        if pb and pb not in {c["code"] for c in cfg["barriers"]}:
+            cv.fail("primary_blocker", "Choose one of the programme's barriers.")
+        x.primary_blocker = pb
+    if "sequence" in data:
+        sq = data["sequence"]
+        known = {a["code"] for a in cfg["authorisations"]}
+        if not isinstance(sq, list) or any(c not in known for c in sq) or len(set(sq)) != len(sq):
+            cv.fail("sequence", "List each of the programme's authorisations at most once.")
+        x.sequence = sq
+    for f, lo, hi in (("lat", -90, 90), ("lon", -180, 180)):
+        if f in data:
+            v = data[f]
+            if v in (None, ""):
+                setattr(x, f, None)
+            else:
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError):
+                    cv.fail(f, "Enter a number.")
+                if isinstance(v, bool) or not lo <= fv <= hi:
+                    cv.fail(f, f"Enter a value between {lo} and {hi}.")
+                setattr(x, f, fv)
+    if "geocode_grade" in data:
+        x.geocode_grade = cv.choice(data["geocode_grade"] or "", "geocode_grade", ["", "A", "B", "C"])
+    if "distance_to_buyer_km" in data:
+        x.distance_to_buyer_km = cv.integer(data["distance_to_buyer_km"], "distance_to_buyer_km", 0, 5000)
+    if "inspected" in data:
+        if not isinstance(data["inspected"], bool):
+            cv.fail("inspected", "Send true or false.")
+        x.inspected = data["inspected"]
+    x.save()
+    log_site_event(user, x, data)
+    AuditLog.record(user, "programme_site", x, {"name": x.name})
+    return x
+
+
+def delete_site(user, eng, site):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "programme_site_delete", site, {"name": site.name})
+    site.delete()
+
+
+def site_rollup(eng):
+    """Counts the programme report and dashboard show. Empty when the register is empty or the edition is not Programme."""
+    sites = programme_sites(eng)
+    if not sites:
+        return None
+    cfg = site_config(eng.methodology)
+    labels = {b["code"]: b["label"] for b in cfg["barriers"]}
+    barrier = {c: sum(1 for x in sites if c in x["barriers"]) for c in labels}
+    districts = {}
+    for x in sites:
+        row = districts.setdefault(x["district"] or "Unassigned", {"district": x["district"] or "Unassigned", "sites": 0,
+                                                                  "authorised": 0, "trading": 0})
+        row["sites"] += 1
+        row["authorised"] += x["authorised"]
+        row["trading"] += x["activity"] == "trading"
+    far = [x["distance_to_buyer_km"] for x in sites if x["distance_to_buyer_km"] is not None]
+    return {"total": len(sites), "equipped": sum(x["activity"] in ("equipped", "trading", "paused") for x in sites),
+            "authorised": sum(x["authorised"] for x in sites), "trading": sum(x["activity"] == "trading" for x in sites),
+            "inspected": sum(x["inspected"] for x in sites),
+            "auth_granted": [{"code": a["code"], "label": a["label"],
+                              "sites": sum(x["authorisations"][a["code"]]["status"] in AUTH_DONE for x in sites)}
+                             for a in cfg["authorisations"]],
+            "barriers": [{"code": c, "label": labels[c], "sites": n} for c, n in sorted(barrier.items(), key=lambda t: -t[1]) if n],
+            "districts": sorted(districts.values(), key=lambda r: r["district"]),
+            "median_distance_km": sorted(far)[len(far) // 2] if far else None,
+            "trading_without_authorisation": [x["name"] for x in sites if x["activity"] == "trading" and not x["authorised"]]}
+
+
+def _h1(x):
+    """One decimal place, half up, like the headline index (never Python's float rounding)."""
+    return float(Decimal(str(x)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+PROGRAMME_MIX = {"maturity": 70, "sites": 30}          # share of the programme index
+SITE_MIX = {"authorised": 40, "trading": 35, "barrier_free": 25}  # share of the site index; inspection is assurance, not performance
+
+
+def programme_score(eng, calc):
+    """Programme index: the maturity index blended with how far the host sites have actually got.
+    The maturity index is never altered: this is a separate, reported figure. Not produced until the maturity headline
+    is shown and at least one site is registered; the classification can never exceed the maturity headline."""
+    if not is_programme(eng):
+        return None
+    ro = site_rollup(eng)
+    ehi, headline = calc.get("ehi"), calc.get("headline_display")
+    if ro is None or ehi is None or not headline:
+        why = "Register the host sites." if ro is None else "The maturity headline is not yet available (coverage or critical indicators)."
+        return {"available": False, "reason": why}
+    sites = programme_sites(eng)
+    n = ro["total"]
+    parts = {"authorised": ro["authorised"] / n * 100, "trading": ro["trading"] / n * 100,
+             "barrier_free": sum(1 for x in sites if not x["barriers"]) / n * 100}
+    site_index = sum(parts[k] * w for k, w in SITE_MIX.items()) / sum(SITE_MIX.values())
+    maturity = float(ehi)
+    index = (maturity * PROGRAMME_MIX["maturity"] + site_index * PROGRAMME_MIX["sites"]) / sum(PROGRAMME_MIX.values())
+    bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc_mod.DEFAULT_BANDS
+    arithmetic = calc_mod.classify(index, bands)
+    klass = arithmetic
+    capped = calc_mod.band_rank(headline, bands) < calc_mod.band_rank(arithmetic, bands)
+    if capped:
+        klass = headline
+    inspected = ro["inspected"] / n * 100
+    notes = []
+    if capped:
+        notes.append(f"Held to {headline} by the maturity headline.")
+    if inspected < 50:
+        notes.append(f"Only {round(inspected)}% of sites were inspected by the assessment team; the site figures rest largely on what was reported.")
+    return {"available": True, "index": _h1(index), "class": klass, "arithmetic_class": arithmetic, "capped": capped,
+            "maturity": _h1(maturity), "site_index": _h1(site_index),
+            "site_parts": {k: _h1(v) for k, v in parts.items()}, "inspected_share": _h1(inspected),
+            "mix": PROGRAMME_MIX, "site_mix": SITE_MIX, "notes": notes}
+
+
+# ---------------------------------------------------------------- governance pack
+GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started"}
+GOV_TEXT = (("detail", 4000), ("evidence_note", 4000), ("reference", 80), ("owner", 200))
+GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"}}
+
+
+def gov_dict(x, today=None):
+    today = today or timezone.localdate()
+    labels = dict(GovernanceItem.STATUSES[x.kind])
+    return {"id": x.pk, "kind": x.kind, "title": x.title, "detail": x.detail, "evidence_note": x.evidence_note,
+            "reference": x.reference, "owner": x.owner, "status": x.status, "status_label": labels.get(x.status, x.status),
+            "due_date": str(x.due_date or ""), "decided_on": str(x.decided_on or ""), "order": x.order,
+            "overdue": bool(x.due_date and x.due_date < today and x.status not in GOV_GOOD[x.kind] and x.status != "deferred")}
+
+
+def governance_pack(eng):
+    """Items grouped by kind with counts. Empty kinds are kept so the screen and report can say 'none recorded'."""
+    out = {k: [] for k, _ in GovernanceItem.KINDS}
+    for x in eng.governance_items.all():
+        out[x.kind].append(gov_dict(x))
+    summary = {k: {"total": len(v), "settled": sum(i["status"] in GOV_GOOD[k] for i in v)} for k, v in out.items()}
+    return {**out, "summary": summary}
+
+
+@transaction.atomic
+def save_governance_item(user, eng, data, item=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if item is None:
+        kind = cv.choice(data.get("kind"), "kind", [c for c, _ in GovernanceItem.KINDS])
+        item = GovernanceItem(engagement=eng, kind=kind, status=GOV_FIRST[kind],
+                              order=eng.governance_items.filter(kind=kind).count())
+    elif "kind" in data and data["kind"] != item.kind:
+        cv.fail("kind", "The kind of an item cannot change.")
+    if item.pk is None or "title" in data:
+        item.title = cv.text(data.get("title"), "title", 300, required=True)
+    for f, limit in GOV_TEXT:
+        if f in data:
+            setattr(item, f, cv.text(data[f], f, limit))
+    if "status" in data:
+        item.status = cv.choice(data["status"], "status", [c for c, _ in GovernanceItem.STATUSES[item.kind]])
+        if item.kind == "decision":
+            item.decided_on = timezone.localdate() if item.status != "pending" else None
+    for f in ("due_date", "decided_on"):
+        if f in data:
+            setattr(item, f, cv.day(data[f], f))
+    if "order" in data:
+        item.order = cv.integer(data["order"], "order", 0, 10000, blank_ok=False)
+    item.save()
+    AuditLog.record(user, "governance_item", item, {"kind": item.kind, "title": item.title, "status": item.status})
+    return item
+
+
+def delete_governance_item(user, eng, item):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "governance_item_delete", item, {"kind": item.kind, "title": item.title})
+    item.delete()
+
+
+# ---------------------------------------------------------------- roadmap and recovery trajectory
+def _moves(eng, ivs):
+    """The level each intervention is meant to move its indicator to: the approved target, else one level up."""
+    resp = {r.indicator.code: r for r in eng.responses.select_related("indicator")}
+    moves = {}
+    for i in ivs:
+        r = resp.get(i.indicator_code)
+        if r is None or r.na_effective:
+            continue
+        base = r.score if r.score is not None else 0
+        level = r.target if r.target is not None and r.target > base else min(5, base + 1)
+        moves[i.indicator_code] = max(moves.get(i.indicator_code, 0), level)
+    return moves
+
+
+def _step(label, key, inds, moves, bands, base_ehi):
+    out = calc_mod.project(inds, moves, bands=bands)
+    if out is None:
+        return {"key": key, "label": label, "available": False, "moves": len(moves)}
+    return {"key": key, "label": label, "available": True, "ehi": _h1(out["ehi"]), "class": out["class"],
+            "delta": _h1(Decimal(str(_h1(out["ehi"]))) - Decimal(str(_h1(base_ehi)))), "moves": len(moves)}
+
+
+def checkpoint_dict(c):
+    return {"id": c.pk, "title": c.title, "date": str(c.date), "note": c.note}
+
+
+def measure_dict(m):
+    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order}
+
+
+def roadmap(eng):
+    """Scenario trajectory, dated windows for each approved intervention, checkpoints with the projected index at each,
+    and the measures table. Projections are what-ifs on the same basis as the index, not forecasts."""
+    ivs = list(eng.interventions.filter(status__in=("approved", "done")).order_by("due_date", "id"))
+    bands = [(b.lower, b.name) for b in ClassificationBand.objects.filter(version=eng.methodology)] or calc_mod.DEFAULT_BANDS
+    inds = asvc.engine_inputs(eng)
+    base = calc_mod.project(inds, {}, bands=bands)
+    cps = list(eng.checkpoints.all())
+    out = {"windows": [], "checkpoints": [], "measures": [measure_dict(m) for m in eng.roadmap_measures.all()],
+           "scenarios": [], "next_band": None}
+    start0 = eng.period_start
+    for i in ivs:
+        out["windows"].append({"id": i.pk, "indicator": i.indicator_code, "action": i.action, "priority": i.priority,
+                               "containment": i.kind == "containment", "owner": i.owner, "status": i.status,
+                               "start": str(i.start_date or start0 or ""), "due": str(i.due_date or ""),
+                               "stage": i.vcam_stage})
+    if base is None:
+        out["scenarios"] = []
+        out["checkpoints"] = [{**checkpoint_dict(c), "projected": None, "interventions": 0} for c in cps]
+        return out
+    b0 = base["ehi"]
+    steps = [{"key": "current", "label": "Today's assessment", "available": True, "ehi": _h1(b0), "class": base["class"], "delta": 0.0, "moves": 0}]
+    p1 = [i for i in ivs if i.priority == "P1" or i.kind == "containment"]
+    if p1:
+        steps.append(_step("After the priority-1 actions", "p1", inds, _moves(eng, p1), bands, b0))
+    if ivs and len(ivs) != len(p1):
+        steps.append(_step("After every approved intervention", "all", inds, _moves(eng, ivs), bands, b0))
+    end = {i.code: i.target for i in inds if i.target is not None and not i.na}
+    if end:
+        steps.append(_step("Every gap to target closed", "end", inds, end, bands, b0))
+    out["scenarios"] = steps
+    ordered = sorted(bands, key=lambda t: t[0])
+    above = [(lo, name) for lo, name in ordered if float(lo) > float(b0)]
+    if above:
+        lo, name = above[0]
+        out["next_band"] = {"name": name, "lower": float(lo), "levels_needed": calc_mod.levels_to_reach(inds, float(lo), bands=bands)}
+    for c in cps:
+        due = [i for i in ivs if i.due_date and i.due_date <= c.date]
+        proj = _step("", "cp", inds, _moves(eng, due), bands, b0) if due else None
+        out["checkpoints"].append({**checkpoint_dict(c), "interventions": len(due),
+                                   "projected": None if proj is None or not proj["available"] else {"ehi": proj["ehi"], "class": proj["class"]}})
+    return out
+
+
+def save_checkpoint(user, eng, data, cp=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    cp = cp or Checkpoint(engagement=eng)
+    if cp.pk is None or "title" in data:
+        cp.title = cv.text(data.get("title"), "title", 200, required=True)
+    if cp.pk is None or "date" in data:
+        d = cv.day(data.get("date"), "date")
+        if d is None:
+            cv.fail("date", "Enter the date of the checkpoint.")
+        cp.date = d
+    if "note" in data:
+        cp.note = cv.text(data["note"], "note", 300)
+    cp.save()
+    AuditLog.record(user, "roadmap_checkpoint", cp, {"title": cp.title, "date": str(cp.date)})
+    return cp
+
+
+def delete_checkpoint(user, eng, cp):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    key = str(cp.pk)
+    for m in eng.roadmap_measures.all():
+        if key in m.targets:
+            m.targets = {k: v for k, v in m.targets.items() if k != key}
+            m.save(update_fields=["targets"])
+    AuditLog.record(user, "roadmap_checkpoint_delete", cp, {"title": cp.title})
+    cp.delete()
+
+
+def save_measure(user, eng, data, m=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    m = m or RoadmapMeasure(engagement=eng, order=eng.roadmap_measures.count())
+    if m.pk is None or "name" in data:
+        m.name = cv.text(data.get("name"), "name", 200, required=True)
+    if "baseline" in data:
+        m.baseline = cv.text(data["baseline"], "baseline", 200)
+    if "targets" in data:
+        t = data["targets"]
+        ids = {str(i) for i in eng.checkpoints.values_list("pk", flat=True)}
+        if not isinstance(t, dict) or any(k not in ids for k in t):
+            cv.fail("targets", "Targets must be keyed by this assessment's checkpoints.")
+        m.targets = {k: cv.text(v, "targets", 200) for k, v in t.items() if v not in ("", None)}
+    m.save()
+    AuditLog.record(user, "roadmap_measure", m, {"name": m.name})
+    return m
+
+
+def delete_measure(user, eng, m):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "roadmap_measure_delete", m, {"name": m.name})
+    m.delete()
+
+
+# ---------------------------------------------------------------- per-site compliance tracker
+STUCK_DAYS = 120
+EXPIRY_WARN_DAYS = 90
+AUTH_RANK = {"unknown": 0, "not_started": 0, "applied": 1, "granted": 2, "not_required": 2, "refused": -1, "expired": -1}
+ACT_RANK = {"planned": 0, "equipped": 1, "trading": 2, "paused": 1, "closed": -1}
+
+
+def _snapshot(x):
+    return {"authorisations": {k: (v or {}).get("status", "not_started") for k, v in (x.authorisations or {}).items()},
+            "blocker": x.primary_blocker, "activity": x.activity, "gating": x.gating_issue}
+
+
+def log_site_event(user, x, data):
+    """Write a dated reading when anything the tracker watches changes, or when an update note is given."""
+    snap, last = _snapshot(x), x.events.order_by("-on", "-id").first()
+    note = cv.text(data.get("update_note", ""), "update_note", 2000) if "update_note" in data else ""
+    on = cv.day(data.get("as_at"), "as_at") if data.get("as_at") else timezone.localdate()
+    if last is not None and last.snapshot == snap and not note:
+        return None
+    return SiteEvent.objects.create(site=x, on=on, note=note, snapshot=snap, created_by=user)
+
+
+def _score(snap, codes):
+    auth = snap.get("authorisations", {})
+    return sum(AUTH_RANK.get(auth.get(c, "not_started"), 0) for c in codes) + ACT_RANK.get(snap.get("activity", "planned"), 0)
+
+
+def _trajectory(events, codes):
+    if len(events) < 2:
+        return "unknown"
+    a, b = _score(events[0].snapshot, codes), _score(events[-1].snapshot, codes)
+    return "progressed" if b > a else "regressed" if b < a else "no_movement"
+
+
+def _days_in_blocker(events, today):
+    """How long the site's current primary blocker has been recorded without a break."""
+    if not events or not events[-1].snapshot.get("blocker"):
+        return 0
+    cur, since = events[-1].snapshot["blocker"], events[-1].on
+    for e in reversed(events):
+        if e.snapshot.get("blocker") != cur:
+            break
+        since = e.on
+    return (today - since).days
+
+
+def compliance_tracker(eng, today=None):
+    if not is_programme(eng):
+        return None
+    today = today or timezone.localdate()
+    cfg = site_config(eng.methodology)
+    codes = [a["code"] for a in cfg["authorisations"]]
+    labels = {b["code"]: b["label"] for b in cfg["barriers"]}
+    alabel = {a["code"]: a["label"] for a in cfg["authorisations"]}
+    rows = []
+    for x in eng.programme_sites.prefetch_related("events"):
+        d = site_dict(x, cfg)
+        events = list(x.events.all())
+        done = {c for c, h in d["authorisations"].items() if h["status"] in AUTH_DONE}
+        order = [c for c in (x.sequence or []) if c in alabel] + [c for c in codes if c not in (x.sequence or [])]
+        nxt = next((c for c in order if c not in done), None)
+        expiring = []
+        for c, h in d["authorisations"].items():
+            if h["expires"] and h["status"] == "granted":
+                days = (dt.date.fromisoformat(h["expires"]) - today).days
+                if days <= EXPIRY_WARN_DAYS:
+                    expiring.append({"code": c, "label": alabel.get(c, c), "expires": h["expires"], "days": days})
+        days = _days_in_blocker(events, today)
+        rows.append({"id": x.pk, "name": x.name, "district": x.district, "activity": x.activity, "authorisations": d["authorisations"],
+                     "authorised": d["authorised"], "gating_issue": x.gating_issue, "primary_blocker": x.primary_blocker,
+                     "primary_blocker_label": labels.get(x.primary_blocker, ""), "next_step": alabel.get(nxt, "") if nxt else "",
+                     "trajectory": _trajectory(events, codes), "readings": len(events), "days_in_blocker": days,
+                     "stuck": bool(x.primary_blocker and not d["authorised"] and days >= STUCK_DAYS),
+                     "expiring": expiring, "operating_unauthorised": x.activity == "trading" and not d["authorised"],
+                     "last_reading": str(events[-1].on) if events else ""})
+    counts = {k: sum(r["trajectory"] == k for r in rows) for k in ("progressed", "no_movement", "regressed", "unknown")}
+    blockers = {}
+    for r in rows:
+        if r["primary_blocker"] and not r["authorised"]:
+            blockers[r["primary_blocker_label"]] = blockers.get(r["primary_blocker_label"], 0) + 1
+    return {"authorisations": cfg["authorisations"], "rows": rows, "trajectory": counts, "stuck_days": STUCK_DAYS,
+            "stuck": [r["name"] for r in rows if r["stuck"]],
+            "expiring": [{"site": r["name"], **e} for r in rows for e in r["expiring"]],
+            "blockers": sorted(({"label": k, "sites": v} for k, v in blockers.items()), key=lambda t: -t["sites"]),
+            "operating_unauthorised": [r["name"] for r in rows if r["operating_unauthorised"]]}
+
+
+def site_history(eng, site):
+    return [{"id": e.pk, "on": str(e.on), "note": e.note, "snapshot": e.snapshot} for e in site.events.all()]
+
+
+# ---------------------------------------------------------------- spend and unit costs
+MONEY_MAX = Decimal("999999999999.99")
+SMALL_BASE = 10
+
+
+def line_dict(x):
+    return {"id": x.pk, "phase": x.phase, "phase_label": x.get_phase_display(), "category": x.category, "description": x.description,
+            "currency": x.currency, "amount_original": str(x.amount_original), "fx_rate": None if x.fx_rate is None else str(x.fx_rate),
+            "amount_zar": str(x.amount_zar), "source": x.source, "verified": x.verified, "assumed": x.assumed, "note": x.note}
+
+
+def basis_dict(x):
+    return {"id": x.pk, "name": x.name, "count": x.count, "source": x.source, "note": x.note, "auto": False}
+
+
+def save_spend_line(user, eng, data, line=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    x = line or SpendLine(engagement=eng)
+    if line is None or "phase" in data:
+        x.phase = cv.choice(data.get("phase"), "phase", [c for c, _ in SpendLine.Phase.choices])
+    if line is None or "description" in data:
+        x.description = cv.text(data.get("description"), "description", 300, required=True)
+    for f, limit in (("category", 80), ("source", 300), ("note", 300)):
+        if f in data:
+            setattr(x, f, cv.text(data[f], f, limit))
+    if line is None or "currency" in data:
+        x.currency = cv.choice(data.get("currency", "ZAR"), "currency", [c for c, _ in SpendLine.CURRENCIES])
+    if line is None or "amount_original" in data:
+        amt = cv.decimal(data.get("amount_original"), "amount_original")
+        if amt is None or amt < 0 or amt > MONEY_MAX:
+            cv.fail("amount_original", "Enter an amount of zero or more.")
+        x.amount_original = amt.quantize(Decimal("0.01"))
+    if "fx_rate" in data:
+        fx = cv.decimal(data["fx_rate"], "fx_rate", hi=Decimal("999999"))
+        x.fx_rate = None if fx is None else fx.quantize(Decimal("0.0001"))
+    if x.currency == "ZAR":
+        x.fx_rate = None
+        x.amount_zar = x.amount_original
+    else:
+        if x.fx_rate is None or x.fx_rate <= 0:
+            cv.fail("fx_rate", "Give the exchange rate in rand per unit of the currency.")
+        x.amount_zar = (x.amount_original * x.fx_rate).quantize(Decimal("0.01"))
+        if x.amount_zar > MONEY_MAX:
+            cv.fail("amount_original", "That amount is too large once converted.")
+    for f in ("verified", "assumed"):
+        if f in data:
+            if not isinstance(data[f], bool):
+                cv.fail(f, "Send true or false.")
+            setattr(x, f, data[f])
+    x.save()
+    AuditLog.record(user, "spend_line", x, {"phase": x.phase, "amount_zar": str(x.amount_zar)})
+    return x
+
+
+def delete_spend_line(user, eng, x):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "spend_line_delete", x, {"description": x.description})
+    x.delete()
+
+
+def save_unit_basis(user, eng, data, b=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    b = b or UnitBasis(engagement=eng)
+    if b.pk is None or "name" in data:
+        b.name = cv.text(data.get("name"), "name", 120, required=True)
+    if b.pk is None or "count" in data:
+        n = cv.integer(data.get("count"), "count", 1, 10_000_000, blank_ok=False)
+        b.count = n
+    for f, limit in (("source", 300), ("note", 300)):
+        if f in data:
+            setattr(b, f, cv.text(data[f], f, limit))
+    b.save()
+    AuditLog.record(user, "unit_basis", b, {"name": b.name, "count": b.count})
+    return b
+
+
+def delete_unit_basis(user, eng, b):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "unit_basis_delete", b, {"name": b.name})
+    b.delete()
+
+
+def spend_bases(eng):
+    """Recorded counts plus, for a programme, the counts the site register already holds."""
+    out = [basis_dict(b) for b in eng.unit_bases.all()]
+    ro = site_rollup(eng) if is_programme(eng) else None
+    if ro:
+        for name, n in (("Host sites registered", ro["total"]), ("Sites equipped", ro["equipped"]),
+                        ("Sites trading", ro["trading"]), ("Sites holding every authorisation", ro["authorised"])):
+            if n:
+                out.append({"id": None, "name": name, "count": n, "source": "Site register", "note": "", "auto": True})
+    return out
+
+
+def spend_summary(eng):
+    lines = list(eng.spend_lines.all())
+    if not lines:
+        return None
+    zero = Decimal("0")
+    phase = {p: sum((x.amount_zar for x in lines if x.phase == p), zero) for p, _ in SpendLine.Phase.choices}
+    spent = [x for x in lines if x.phase == "spent"]
+    cats = {}
+    for x in spent:
+        cats[x.category or "Uncategorised"] = cats.get(x.category or "Uncategorised", zero) + x.amount_zar
+    shares = [{"category": k, "amount": str(v), "share": _h1(v / phase["spent"] * 100) if phase["spent"] else None}
+              for k, v in sorted(cats.items(), key=lambda t: -t[1])]
+    bases = spend_bases(eng)
+    numerators = [("Spent", phase["spent"])]
+    if phase["uncommitted"]:
+        numerators.append(("Uncommitted", phase["uncommitted"]))
+    if phase["committed"]:
+        numerators.append(("Committed, not yet spent", phase["committed"]))
+    if len(cats) > 1:
+        for k, v in sorted(cats.items(), key=lambda t: -t[1])[:2]:
+            numerators.append((f"Spent on {k.lower()}", v))
+    units = []
+    for b in bases:
+        row = {"basis": b["name"], "count": b["count"], "source": b["source"], "small": b["count"] < SMALL_BASE, "costs": {}}
+        for label, amount in numerators:
+            if amount:
+                row["costs"][label] = str((amount / b["count"]).quantize(Decimal("1")))
+        units.append(row)
+    budget = phase["budget"]
+    return {"phase": {k: str(v) for k, v in phase.items()}, "burn_rate": _h1(phase["spent"] / budget * 100) if budget else None,
+            "shares": shares, "bases": bases, "unit_costs": units, "numerators": [n for n, a in numerators if a],
+            "quality": {"lines": len(lines), "without_source": sum(1 for x in lines if not x.source),
+                        "unverified_spent": str(sum((x.amount_zar for x in spent if not x.verified), zero)),
+                        "assumed_spent": str(sum((x.amount_zar for x in spent if x.assumed), zero)),
+                        "foreign": sorted({x.currency for x in lines if x.currency != "ZAR"})}}
+
+
+# ---------------------------------------------------------------- market mapping records
+def buyer_dict(b):
+    return {"id": b.pk, "name": b.name, "kind": b.kind, "kind_label": b.get_kind_display(), "district": b.district, "location": b.location,
+            "lat": b.lat, "lon": b.lon, "price_per_kg": None if b.price_per_kg is None else str(b.price_per_kg), "source": b.source, "note": b.note}
+
+
+def supply_dict(a):
+    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis}
+
+
+def _coords(data, obj):
+    for f, lo, hi in (("lat", -90, 90), ("lon", -180, 180)):
+        if f in data:
+            v = data[f]
+            if v in (None, ""):
+                setattr(obj, f, None)
+                continue
+            try:
+                fv = float(v)
+            except (TypeError, ValueError):
+                cv.fail(f, "Enter a number.")
+            if isinstance(v, bool) or not lo <= fv <= hi:
+                cv.fail(f, f"Enter a value between {lo} and {hi}.")
+            setattr(obj, f, fv)
+    if (obj.lat is None) != (obj.lon is None):
+        cv.fail("lat", "Give both latitude and longitude, or neither.")
+
+
+def save_buyer(user, eng, data, b=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    b = b or Buyer(engagement=eng)
+    if b.pk is None or "name" in data:
+        b.name = cv.text(data.get("name"), "name", 200, required=True)
+    if b.pk is None or "kind" in data:
+        b.kind = cv.choice(data.get("kind", "specialist"), "kind", [c for c, _ in Buyer.KINDS])
+    for f, n in (("district", 120), ("location", 300), ("source", 300), ("note", 300)):
+        if f in data:
+            setattr(b, f, cv.text(data[f], f, n))
+    if "price_per_kg" in data:
+        b.price_per_kg = cv.decimal(data["price_per_kg"], "price_per_kg", hi=Decimal("999999"))
+    _coords(data, b)
+    b.save()
+    AuditLog.record(user, "buyer", b, {"name": b.name, "kind": b.kind})
+    return b
+
+
+def delete_buyer(user, eng, b):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "buyer_delete", b, {"name": b.name})
+    b.delete()
+
+
+def save_supply_area(user, eng, data, a=None):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    a = a or SupplyArea(engagement=eng)
+    if a.pk is None or "name" in data:
+        a.name = cv.text(data.get("name"), "name", 200, required=True)
+    if a.pk is None or "tonnes_per_year" in data:
+        t = cv.decimal(data.get("tonnes_per_year"), "tonnes_per_year", hi=Decimal("9999999999"))
+        if t is None:
+            cv.fail("tonnes_per_year", "Enter the tonnes generated a year.")
+        a.tonnes_per_year = t.quantize(Decimal("0.01"))
+    for f, n in (("district", 120), ("basis", 300)):
+        if f in data:
+            setattr(a, f, cv.text(data[f], f, n))
+    a.save()
+    AuditLog.record(user, "supply_area", a, {"name": a.name})
+    return a
+
+
+def delete_supply_area(user, eng, a):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "supply_area_delete", a, {"name": a.name})
+    a.delete()
+
+
+def save_market_model(user, eng, data):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    m, _ = MarketModel.objects.get_or_create(engagement=eng)
+    clean_model(data, m)
+    m.save()
+    AuditLog.record(user, "market_model", m, {})
+    return m

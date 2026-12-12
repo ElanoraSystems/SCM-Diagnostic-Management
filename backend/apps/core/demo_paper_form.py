@@ -2,8 +2,8 @@
 would capture it in assisted mode. Development/demo data only.
 
 The participant's identity (name, cellphone, area, business, registration number, site) is NOT in this file or in git.
-It is read from a git-ignored JSON file, `backend/private/paper_form_identity.json` (or the path in
-PAPER_FORM_IDENTITY_FILE), with keys name, phone, area, business, enterprise, entrepreneur, registration, site_address.
+It is read from the PAPER_FORM_IDENTITY environment variable (JSON), else a git-ignored file,
+`backend/private/paper_form_identity.json` (or the path in PAPER_FORM_IDENTITY_FILE), with keys name, phone, area, business, enterprise, entrepreneur, registration, site_address.
 Without that file, placeholders are used.
 
 How the paper conventions are keyed (this is the rule the officer follows):
@@ -29,8 +29,12 @@ PRIVATE_FILE = Path(__file__).resolve().parents[2] / "private" / "paper_form_ide
 
 
 def identity():
+    """Placeholders, overridden by the JSON in PAPER_FORM_IDENTITY (an environment variable, for hosted demos), else by
+    the private file."""
+    raw = os.environ.get("PAPER_FORM_IDENTITY")
     path = Path(os.environ.get("PAPER_FORM_IDENTITY_FILE") or PRIVATE_FILE)
-    return {**PLACEHOLDER, **(json.loads(path.read_text()) if path.is_file() else {})}
+    given = json.loads(raw) if raw else json.loads(path.read_text()) if path.is_file() else {}
+    return {**PLACEHOLDER, **given}
 
 
 ID = identity()
@@ -201,7 +205,6 @@ def seed_paper_form(users, scm, log=print):
 
 
 # ---------------------------------------------------------------------------------------------------- assessment
-SCORE = {"yes": 3, "partly": 2, "no": 1}  # provisional, from the client's own answer; never above 3 without evidence
 GATES = {"G1": "pending", "G2": "pass", "G3": "pending", "G4": "pending", "G5": "pending", "G6": "fail",
          "G7": "pass", "G8": "fail"}  # as ticked by the field officer in Part G of the paper form
 
@@ -218,17 +221,12 @@ def assess_provisionally(users, eng, log=print):
     from apps.reports.views import _store
 
     ann, rev, lee = users["ann"], users["rev"], users["lee"]
-    for code in [i for i in (r.indicator.code for r in eng.responses.select_related("indicator"))]:
-        a = ANSWERS.get(f"B2.{code}")
-        if a in SCORE:
+    s.prefill_from_answers(ann, eng)
+    for code, a in ((c, ANSWERS.get(f"B2.{c}")) for c in (r.indicator.code for r in eng.responses.select_related("indicator"))):
+        if a in (DK, NA):
             s.save_response(ann, eng, code, {
-                "score": SCORE[a], "grade": "C", "target": 3,
-                "rationale": f"Provisional: scored from the client's own answer ('{a}') on the paper questionnaire. "
-                             "Not yet verified against documents or a site visit."})
-        else:
-            s.save_response(ann, eng, code, {
-                "rationale": "Left unscored: the client answered "
-                             f"'{'don' + chr(39) + 't know' if a == DK else 'does not apply'}'. Verify on site."})
+                "rationale": f"Left unscored: the client answered '{'don' + chr(39) + 't know' if a == DK else 'does not apply'}'. "
+                             "Verify on site."})
     ev = s.add_evidence(ann, eng, {"title": "Officer evidence check: documents and site (paper form, Part G)", "grade": "B",
                                    "kind": "observation", "source": "Field officer, paper questionnaire Part G"})
     for code, status in GATES.items():

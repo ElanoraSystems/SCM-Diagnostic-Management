@@ -59,14 +59,36 @@ def seed_domain_names(version):
 def ensure_all(version=None):
     seed_lookups()
     seed_kpis()
-    for v in ([version] if version else MethodologyVersion.objects.all()):
+    for v in ([version] if version else MethodologyVersion.objects.exclude(code__startswith=PROGRAMME_PREFIX)):
+        if is_programme_version(v):
+            continue  # the programme edition has no participant questionnaire
         seed_questions(v)
         seed_domain_names(v)
-    if not MethodologyVersion.objects.filter(is_default=True).exists():
-        latest = MethodologyVersion.objects.order_by("-id").first()
+    enterprise = MethodologyVersion.objects.exclude(code__startswith=PROGRAMME_PREFIX)
+    if not enterprise.filter(is_default=True).exists():
+        latest = enterprise.order_by("-id").first()
         if latest:
             MethodologyVersion.objects.filter(pk=latest.pk).update(is_default=True)
 
 
+PROGRAMME_PREFIX = "P"
+
+
+def is_programme_version(v):
+    return bool(v) and v.code.startswith(PROGRAMME_PREFIX)
+
+
+def programme_version():
+    """The Programme Edition methodology; loaded from its seed the first time it is needed. Never the default."""
+    from .loader import PROGRAMME_SEED, load_methodology
+
+    v = MethodologyVersion.objects.filter(code__startswith=PROGRAMME_PREFIX).order_by("-id").first()
+    if v is None:
+        v = load_methodology(PROGRAMME_SEED)
+        MethodologyVersion.objects.filter(pk=v.pk).update(is_default=False)
+    return v
+
+
 def default_version():
-    return MethodologyVersion.objects.filter(is_default=True).first() or MethodologyVersion.objects.order_by("-id").first()
+    qs = MethodologyVersion.objects.exclude(code__startswith=PROGRAMME_PREFIX)
+    return qs.filter(is_default=True).first() or qs.order_by("-id").first()

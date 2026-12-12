@@ -140,6 +140,7 @@ class Intervention(models.Model):
     override_p1 = models.BooleanField(default=False)
     containment_action = models.TextField(blank=True)
     owner = models.CharField(max_length=200, blank=True)
+    start_date = models.DateField(null=True, blank=True)  # roadmap window opens; due_date closes it
     due_date = models.DateField(null=True, blank=True)
     kpi = models.CharField(max_length=300, blank=True)
     validation_method = models.CharField(max_length=300, blank=True)
@@ -152,6 +153,56 @@ class Intervention(models.Model):
     decision_reason = models.TextField(blank=True)
     decided_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AuthoredRisk(models.Model):
+    """A risk the assessment team records by hand (a legal exposure, a missing forum, a data-protection breach): not every
+    risk shows up as a low maturity score. Rated like the indicator risks: likelihood x impact, each 1-5."""
+
+    class State(models.TextChoices):
+        OPEN = "open", "Open"
+        MITIGATING = "mitigating", "Being mitigated"
+        CLOSED = "closed", "Closed"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="authored_risks")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    indicator_code = models.CharField(max_length=10, blank=True)
+    likelihood = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    impact = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
+    mitigation = models.TextField(blank=True)
+    containment = models.TextField(blank=True)  # what to do immediately, before the full mitigation
+    owner = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=State.choices, default=State.OPEN)
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class EvidenceRequest(models.Model):
+    """A document or record still needed, who must supply it, by when, and which indicators it would settle."""
+
+    class State(models.TextChoices):
+        OPEN = "open", "Outstanding"
+        RECEIVED = "received", "Received"
+        WAIVED = "waived", "Not needed"
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="evidence_requests")
+    description = models.CharField(max_length=300)
+    indicator_codes = models.JSONField(default=list, blank=True)
+    requested_from = models.CharField(max_length=200, blank=True)
+    due_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=State.choices, default=State.OPEN)
+    note = models.TextField(blank=True)
+    evidence = models.ForeignKey(Evidence, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["status", "due_date", "id"]
 
 
 class KPIObservation(models.Model):
@@ -305,3 +356,283 @@ class ImportBatch(models.Model):
     status = models.CharField(max_length=10, default="staged")  # staged | committed | rejected
     created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ProgrammeSite(models.Model):
+    """One host site of a programme: where it is, what authorisations it holds, whether it is trading, and what blocks it.
+    Which authorisations and barriers exist is set per methodology version (delivery.siteconfig)."""
+
+    AUTH = (("not_started", "Not started"), ("applied", "Applied"), ("granted", "Granted"), ("not_required", "Not required"),
+            ("unknown", "Not documented"), ("refused", "Refused"), ("expired", "Expired"))
+    ACTIVITY = (("planned", "Planned"), ("equipped", "Equipped"), ("trading", "Trading"), ("paused", "Paused"), ("closed", "Closed"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="programme_sites")
+    name = models.CharField(max_length=200)
+    district = models.CharField(max_length=120, blank=True)
+    municipality = models.CharField(max_length=120, blank=True)
+    host_site = models.CharField(max_length=200, blank=True)
+    authorisations = models.JSONField(default=dict, blank=True)  # {code: {"status": ..., "ref": ...}}
+    activity = models.CharField(max_length=10, choices=ACTIVITY, default="planned")
+    barriers = models.JSONField(default=list, blank=True)
+    gating_issue = models.TextField(blank=True)       # what is stopping the next step, from the latest evidence
+    primary_blocker = models.CharField(max_length=24, blank=True)  # one of the programme's barrier codes
+    sequence = models.JSONField(default=list, blank=True)  # this site's own order of authorisations (codes)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    geocode_grade = models.CharField(max_length=1, blank=True)  # A street address, B village or suburb, C nearest town (about 10 km)
+    distance_to_buyer_km = models.PositiveIntegerField(null=True, blank=True)
+    inspected = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["district", "name"]
+
+
+class GovernanceItem(models.Model):
+    """The governance pack: what the programme design promised against what the evidence shows, the decisions the client
+    must take, and the rhythm of oversight. One register, four kinds, so a pack reads as one document."""
+
+    KINDS = (("deliverable", "Planned deliverable"), ("design_risk", "Design risk against evidence"),
+             ("decision", "Decision for the client"), ("cadence", "Governance cadence"))
+    STATUSES = {
+        "deliverable": (("not_evidenced", "Not evidenced"), ("draft", "Draft"), ("partly", "Partly delivered"), ("delivered", "Delivered")),
+        "design_risk": (("not_in_place", "Not in place"), ("partly", "Partly in place"), ("in_place", "In place"),
+                        ("unverified", "Unverified"), ("warning", "Warning sign"), ("materialised", "Materialised")),
+        "decision": (("pending", "Awaiting decision"), ("approved", "Approved"), ("amended", "Approved with amendment"), ("deferred", "Deferred")),
+        "cadence": (("not_started", "Not started"), ("active", "Active")),
+    }
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="governance_items")
+    kind = models.CharField(max_length=12, choices=KINDS)
+    title = models.CharField(max_length=300)
+    detail = models.TextField(blank=True)        # mitigation promised / activity / what the decision commits
+    evidence_note = models.TextField(blank=True)  # what the evidence shows
+    reference = models.CharField(max_length=80, blank=True)  # planned rating, linked indicators or gates, frequency
+    owner = models.CharField(max_length=200, blank=True)     # forum or person
+    status = models.CharField(max_length=14)
+    due_date = models.DateField(null=True, blank=True)
+    decided_on = models.DateField(null=True, blank=True)
+    order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["kind", "order", "id"]
+
+
+class Checkpoint(models.Model):
+    """A dated point on the roadmap (a stage gate, a review, a decision milestone). The trajectory shows the projected
+    index at each: the approved interventions due on or before it, each reaching its target level."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="checkpoints")
+    title = models.CharField(max_length=200)
+    date = models.DateField()
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+
+
+class RoadmapMeasure(models.Model):
+    """A measure with its starting position and its proposed value at each checkpoint (free text, so it can be
+    '12 of 22', 'monthly' or 'costed plan'). `targets` maps a checkpoint id to its text."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="roadmap_measures")
+    name = models.CharField(max_length=200)
+    baseline = models.CharField(max_length=200, blank=True)
+    targets = models.JSONField(default=dict, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class SiteEvent(models.Model):
+    """A dated reading of one site's compliance position, written whenever the tracked fields change or an update is
+    logged. Movement and 'stuck' cases come from comparing these over time, never from overwriting history."""
+
+    site = models.ForeignKey(ProgrammeSite, on_delete=models.CASCADE, related_name="events")
+    on = models.DateField()
+    note = models.TextField(blank=True)
+    snapshot = models.JSONField(default=dict)  # {"authorisations": {code: status}, "blocker": code, "activity": str, "gating": str}
+    created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["on", "id"]
+
+
+class SpendLine(models.Model):
+    """One line of programme or enterprise money: what was budgeted, spent, committed or left uncommitted, in the original
+    currency and in rand. Unit costs divide these by counts the assessor records (and by the site register)."""
+
+    class Phase(models.TextChoices):
+        BUDGET = "budget", "Approved budget"
+        SPENT = "spent", "Spent"
+        COMMITTED = "committed", "Committed, not yet spent"
+        UNCOMMITTED = "uncommitted", "Uncommitted"
+
+    CURRENCIES = (("ZAR", "Rand"), ("USD", "US dollar"), ("EUR", "Euro"), ("GBP", "Pound"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="spend_lines")
+    phase = models.CharField(max_length=12, choices=Phase.choices)
+    category = models.CharField(max_length=80, blank=True)  # e.g. Activity, Indirect, M&E, Contingency
+    description = models.CharField(max_length=300)
+    currency = models.CharField(max_length=3, choices=CURRENCIES, default="ZAR")
+    amount_original = models.DecimalField(max_digits=16, decimal_places=2)
+    fx_rate = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)  # rand per unit of currency
+    amount_zar = models.DecimalField(max_digits=16, decimal_places=2)
+    source = models.CharField(max_length=300, blank=True)  # the document or record it comes from
+    verified = models.BooleanField(default=False)          # backed by disbursement or bank records seen by the assessors
+    assumed = models.BooleanField(default=False)           # an estimated or assumed split rather than a recorded amount
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["phase", "category", "id"]
+
+
+class UnitBasis(models.Model):
+    """A count that costs are divided by (enterprises, jobs, operating sites ...), with where the count comes from."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="unit_bases")
+    name = models.CharField(max_length=120)
+    count = models.PositiveIntegerField()
+    source = models.CharField(max_length=300, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+
+
+class Buyer(models.Model):
+    """Somewhere the programme's material could be sold or sent: a specialist buyer, scrap buy-back centre, aggregator, recycler or PRO."""
+
+    KINDS = (("specialist", "Specialist buyer"), ("buy_back", "Scrap or buy-back centre"), ("aggregator", "Aggregator or hub"),
+             ("recycler", "Recycler"), ("pro", "Producer responsibility organisation"), ("other", "Other"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="buyers")
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12, choices=KINDS, default="specialist")
+    district = models.CharField(max_length=120, blank=True)
+    location = models.CharField(max_length=300, blank=True)
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    source = models.CharField(max_length=300, blank=True)  # where the buyer was found, and when
+    note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["district", "name"]
+
+
+class SupplyArea(models.Model):
+    """Material generated in an area (a municipality, ward or district), as an estimate with its basis."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="supply_areas")
+    name = models.CharField(max_length=200)  # matched to a site's municipality, ignoring case
+    district = models.CharField(max_length=120, blank=True)
+    tonnes_per_year = models.DecimalField(max_digits=12, decimal_places=2)
+    basis = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["district", "name"]
+
+
+class MarketModel(models.Model):
+    """Assumptions behind the distance and sustainability tests. All optional: a test needing a missing one is not run."""
+
+    engagement = models.OneToOneField(Engagement, on_delete=models.CASCADE, related_name="market_model")
+    road_factor = models.DecimalField(max_digits=4, decimal_places=2, default=1.3)  # road distance = straight line x this
+    near_km = models.PositiveIntegerField(default=30)
+    far_km = models.PositiveIntegerField(default=100)
+    capture_pct = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)  # share of generated material a site can collect
+    price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    target_income_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    operating_cost_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    price_source = models.CharField(max_length=300, blank=True)
+    note = models.TextField(blank=True)
+
+
+class QualSource(models.Model):
+    """One body of narrative evidence: a set of interviews, a monitoring report, a site-visit round, a survey, a document."""
+
+    KINDS = (("interviews", "Interviews"), ("report", "Report"), ("site_visit", "Site visits"), ("survey", "Survey"),
+             ("document", "Document"), ("other", "Other"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="qual_sources")
+    name = models.CharField(max_length=200)
+    kind = models.CharField(max_length=12, choices=KINDS, default="report")
+    dated = models.CharField(max_length=40, blank=True)  # free text: "Mar 2026", "Apr to Jul 2026"
+    entries = models.PositiveIntegerField(null=True, blank=True)  # interviews held, site entries, responses ...
+    note = models.CharField(max_length=300, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualTheme(models.Model):
+    """A theme that emerged from the material. `sources` lists the ids of the QualSources that carry it."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="qual_themes")
+    code = models.CharField(max_length=6)  # T1, T2 ...
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    sources = models.JSONField(default=list, blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualQuote(models.Model):
+    """A short quotation supporting a theme, attributed by role only; never a name or contact detail."""
+
+    theme = models.ForeignKey(QualTheme, on_delete=models.CASCADE, related_name="quotes")
+    source = models.ForeignKey(QualSource, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    text = models.CharField(max_length=400)
+    attributed_to = models.CharField(max_length=120, blank=True)  # a role: "Municipal official", "Beneficiary, district X"
+
+    class Meta:
+        ordering = ["id"]
+
+
+class Triangulation(models.Model):
+    """A quantitative finding tested against the themes: do they confirm it, explain it, qualify it, or contradict it?"""
+
+    VERDICTS = (("confirms", "Confirms"), ("explains", "Explains"), ("qualifies", "Qualifies"), ("contradicts", "Contradicts"))
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="triangulations")
+    finding = models.CharField(max_length=400)
+    themes = models.JSONField(default=list, blank=True)  # QualTheme ids
+    indicator_codes = models.JSONField(default=list, blank=True)
+    verdict = models.CharField(max_length=12, choices=VERDICTS)
+    adds = models.TextField(blank=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class Contradiction(models.Model):
+    """What was said against what the field record shows, and how the assessors read the gap."""
+
+    engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="contradictions")
+    topic = models.CharField(max_length=200)
+    said = models.TextField()
+    said_source = models.CharField(max_length=200, blank=True)
+    record = models.TextField()
+    record_source = models.CharField(max_length=200, blank=True)
+    reading = models.TextField(blank=True)
+    resolved = models.BooleanField(default=False)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+
+class QualSettings(models.Model):
+    engagement = models.OneToOneField(Engagement, on_delete=models.CASCADE, related_name="qual_settings")
+    robust_share = models.DecimalField(max_digits=4, decimal_places=2, default=0.7)  # share of sources that must carry a theme

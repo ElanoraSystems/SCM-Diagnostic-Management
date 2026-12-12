@@ -21,7 +21,7 @@ def eng_dict(e):
             "sector": e.sector, "size_class": e.size_class, "size_provisional": e.size_provisional,
             "fte": e.fte, "turnover_zar": e.turnover_zar, "funding_requested_zar": e.funding_requested_zar,
             "period_start": e.period_start, "period_end": e.period_end, "scope": e.scope, "profile": e.profile,
-            "status": e.status, "revision": e.revision, "methodology": e.methodology.code,
+            "status": e.status, "revision": e.revision, "methodology": e.methodology.code, "edition": "programme" if e.methodology.code.startswith("P") else "enterprise",
             "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
             "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled}
 
@@ -141,6 +141,11 @@ class ResponseOne(APIView):
         return R(resp_dict(s.save_response(request.user, eng, code, request.data)))
 
 
+class PrefillScores(APIView):
+    def post(self, request, pk):
+        return R(s.prefill_from_answers(request.user, load(request, pk, staff=True)))
+
+
 class ApproveNA(APIView):
     def post(self, request, pk, code):
         return R(resp_dict(s.approve_na(request.user, load(request, pk, staff=True), code)))
@@ -217,6 +222,14 @@ class Dashboard(APIView):
             return R({"calc": {k: c.get(k) for k in ("headline_display", "fri", "fri_status", "tier")},
                       "gates": [gate_dict(g) for g in eng.gates.filter(gate__active=True).select_related("gate")]})
         return R(data)
+
+
+class Movement(APIView):
+    """What changed since the previous approved assessment (staff only)."""
+
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"movement": s.jsonable(s.movement(eng))})
 
 
 class Blockers(APIView):

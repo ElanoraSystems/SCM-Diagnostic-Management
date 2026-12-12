@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 
 import { download, useLoad } from "../api";
 import { Alert, Badge, EmptyState, Skeleton, isStaff } from "../ui";
+import { AuthoredRisks } from "./Additions";
 
 const LEVELS = ["Critical", "High", "Medium", "Low"] as const;
 const SHORT: Record<string, string> = { Critical: "Critical", High: "High", Medium: "Medium", Low: "Low", "Not assessed": "Not assessed", "N/A": "N/A" };
@@ -233,6 +234,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
         </div>
         {!filtered && !all && shown.length > 10 && <button className="secondary no-print" onClick={() => setAll(true)}>Show all {shown.length} indicators</button>}
       </section>
+      {isStaff() && <AuthoredRisks eng={eng} />}
     </>
   );
 }

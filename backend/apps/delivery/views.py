@@ -13,10 +13,13 @@ from apps.assessments.models import Engagement, Status
 from apps.assessments.views import load
 from apps.core.security import is_staff, mask, require_role, require_staff
 
+from . import qual
 from . import services as s
+from .siteconfig import site_config
 from .models import (
-    Beneficiary, DevelopmentPlan, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
-    MaterialFlow, PlanAction, RootCause,
+    Contradiction, QualQuote, QualSource, QualTheme, Triangulation,
+    AuthoredRisk, Checkpoint, RoadmapMeasure, SpendLine, UnitBasis, Buyer, MarketModel, SupplyArea, Beneficiary, DevelopmentPlan, EvidenceRequest, Finding, ImportBatch, Intervention, KPIObservation, ManagementResponse,
+    GovernanceItem, MaterialFlow, PlanAction, ProgrammeSite, RootCause,
 )
 
 
@@ -33,7 +36,7 @@ CAUSE = ("hypothesis", "why_chain", "supporting", "contradicting", "validation_t
 MRESP = ("version", "stance", "text", "committed_action", "owner", "due_date", "review", "review_reason", "at")
 IV = ("kind", "indicator_code", "action", "rationale", "alternatives", "vcam_stage", "vcam_reason", "ips_strategic",
       "ips_stakeholder", "ips_urgency", "ips_feasibility", "ips_dependency", "ips_risk", "ips_value", "ips_score",
-      "priority", "override_p1", "containment_action", "owner", "due_date", "kpi", "validation_method", "cost_range",
+      "priority", "override_p1", "containment_action", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
       "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
 
 
@@ -126,6 +129,50 @@ class Risk(APIView):
         return R(reg)
 
 
+class AuthoredRisks(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"risks": s.authored_risks(eng)})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.risk_dict(s.save_risk(request.user, eng, request.data)), status=201)
+
+
+class AuthoredRiskOne(APIView):
+    def patch(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        r = get_object_or_404(AuthoredRisk, pk=rid, engagement=eng)
+        return R(s.risk_dict(s.save_risk(request.user, eng, request.data, r)))
+
+    def delete(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        s.delete_risk(request.user, eng, get_object_or_404(AuthoredRisk, pk=rid, engagement=eng))
+        return R(status=204)
+
+
+class EvidenceRequests(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"requests": s.evidence_requests(eng)})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.request_dict(s.save_evidence_request(request.user, eng, request.data), s.open_indicator_codes(eng)), status=201)
+
+
+class EvidenceRequestOne(APIView):
+    def patch(self, request, pk, qid):
+        eng = load(request, pk, staff=True)
+        q = get_object_or_404(EvidenceRequest, pk=qid, engagement=eng)
+        return R(s.request_dict(s.save_evidence_request(request.user, eng, request.data, q), s.open_indicator_codes(eng)))
+
+    def delete(self, request, pk, qid):
+        eng = load(request, pk, staff=True)
+        s.delete_evidence_request(request.user, eng, get_object_or_404(EvidenceRequest, pk=qid, engagement=eng))
+        return R(status=204)
+
+
 class Recommend(APIView):
     def post(self, request, pk):
         made = s.recommend(request.user, load(request, pk, staff=True))
@@ -164,7 +211,7 @@ class InterventionDecide(APIView):
     def post(self, request, pk, iid):
         eng = load(request, pk, staff=True)
         iv = get_object_or_404(Intervention, pk=iid, engagement=eng)
-        return R(iv_dict(s.decide(request.user, iv, request.data.get("status"), request.data.get("reason", ""))))
+        return R(iv_dict(s.decide(request.user, iv, request.data.get("status"), request.data.get("reason", ""), request.data.get("priority"))))
 
 
 class KPIs(APIView):
@@ -363,3 +410,254 @@ class Export(APIView):
         for r in sorted(eng.responses.select_related("indicator"), key=lambda r: indicator_sort_key(r.indicator.code)):
             w.writerow([r.indicator.code, r.score, r.grade, r.target] + ([r.rationale] if is_staff(request.user) else []))
         return resp
+
+
+class ProgrammeSites(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        cfg = site_config(eng.methodology)
+        return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng), "authorisations": cfg["authorisations"],
+                  "barrier_options": cfg["barriers"],
+                  "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.site_dict(s.save_site(request.user, eng, request.data)), status=201)
+
+
+class ProgrammeSiteOne(APIView):
+    def patch(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(ProgrammeSite, pk=sid, engagement=eng)
+        return R(s.site_dict(s.save_site(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        s.delete_site(request.user, eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))
+        return R(status=204)
+
+
+class Governance(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({**s.governance_pack(eng), "kinds": [{"code": c, "label": n} for c, n in GovernanceItem.KINDS],
+                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()}})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.gov_dict(s.save_governance_item(request.user, eng, request.data)), status=201)
+
+
+class GovernanceOne(APIView):
+    def patch(self, request, pk, gid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(GovernanceItem, pk=gid, engagement=eng)
+        return R(s.gov_dict(s.save_governance_item(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, gid):
+        eng = load(request, pk, staff=True)
+        s.delete_governance_item(request.user, eng, get_object_or_404(GovernanceItem, pk=gid, engagement=eng))
+        return R(status=204)
+
+
+class Roadmap(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.roadmap(eng))
+
+
+class Checkpoints(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.checkpoint_dict(s.save_checkpoint(request.user, eng, request.data)), status=201)
+
+
+class CheckpointOne(APIView):
+    def patch(self, request, pk, cid):
+        eng = load(request, pk, staff=True)
+        c = get_object_or_404(Checkpoint, pk=cid, engagement=eng)
+        return R(s.checkpoint_dict(s.save_checkpoint(request.user, eng, request.data, c)))
+
+    def delete(self, request, pk, cid):
+        eng = load(request, pk, staff=True)
+        s.delete_checkpoint(request.user, eng, get_object_or_404(Checkpoint, pk=cid, engagement=eng))
+        return R(status=204)
+
+
+class RoadmapMeasures(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.measure_dict(s.save_measure(request.user, eng, request.data)), status=201)
+
+
+class RoadmapMeasureOne(APIView):
+    def patch(self, request, pk, mid):
+        eng = load(request, pk, staff=True)
+        m = get_object_or_404(RoadmapMeasure, pk=mid, engagement=eng)
+        return R(s.measure_dict(s.save_measure(request.user, eng, request.data, m)))
+
+    def delete(self, request, pk, mid):
+        eng = load(request, pk, staff=True)
+        s.delete_measure(request.user, eng, get_object_or_404(RoadmapMeasure, pk=mid, engagement=eng))
+        return R(status=204)
+
+
+class Compliance(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        cfg = site_config(eng.methodology)
+        return R({"tracker": s.compliance_tracker(eng), "barrier_options": cfg["barriers"],
+                  "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
+
+
+class SiteHistory(APIView):
+    def get(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        return R({"events": s.site_history(eng, get_object_or_404(ProgrammeSite, pk=sid, engagement=eng))})
+
+
+class Spend(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"lines": [s.line_dict(x) for x in eng.spend_lines.all()], "summary": s.spend_summary(eng), "bases": s.spend_bases(eng),
+                  "phases": [{"code": c, "label": n} for c, n in SpendLine.Phase.choices],
+                  "currencies": [{"code": c, "label": n} for c, n in SpendLine.CURRENCIES]})
+
+
+class SpendLines(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.line_dict(s.save_spend_line(request.user, eng, request.data)), status=201)
+
+
+class SpendLineOne(APIView):
+    def patch(self, request, pk, lid):
+        eng = load(request, pk, staff=True)
+        x = get_object_or_404(SpendLine, pk=lid, engagement=eng)
+        return R(s.line_dict(s.save_spend_line(request.user, eng, request.data, x)))
+
+    def delete(self, request, pk, lid):
+        eng = load(request, pk, staff=True)
+        s.delete_spend_line(request.user, eng, get_object_or_404(SpendLine, pk=lid, engagement=eng))
+        return R(status=204)
+
+
+class SpendBases(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.basis_dict(s.save_unit_basis(request.user, eng, request.data)), status=201)
+
+
+class SpendBasisOne(APIView):
+    def patch(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        b = get_object_or_404(UnitBasis, pk=bid, engagement=eng)
+        return R(s.basis_dict(s.save_unit_basis(request.user, eng, request.data, b)))
+
+    def delete(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        s.delete_unit_basis(request.user, eng, get_object_or_404(UnitBasis, pk=bid, engagement=eng))
+        return R(status=204)
+
+
+class Market(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"map": s.market_map(eng), "model": s.model_dict(MarketModel.objects.filter(engagement=eng).first()),
+                  "buyers": [s.buyer_dict(b) for b in eng.buyers.all()], "supply": [s.supply_dict(a) for a in eng.supply_areas.all()],
+                  "kinds": [{"code": c, "label": n} for c, n in Buyer.KINDS]})
+
+    def put(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.model_dict(s.save_market_model(request.user, eng, request.data)))
+
+
+class Buyers(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.buyer_dict(s.save_buyer(request.user, eng, request.data)), status=201)
+
+
+class BuyerOne(APIView):
+    def patch(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        b = get_object_or_404(Buyer, pk=bid, engagement=eng)
+        return R(s.buyer_dict(s.save_buyer(request.user, eng, request.data, b)))
+
+    def delete(self, request, pk, bid):
+        eng = load(request, pk, staff=True)
+        s.delete_buyer(request.user, eng, get_object_or_404(Buyer, pk=bid, engagement=eng))
+        return R(status=204)
+
+
+class SupplyAreas(APIView):
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.supply_dict(s.save_supply_area(request.user, eng, request.data)), status=201)
+
+
+class SupplyAreaOne(APIView):
+    def patch(self, request, pk, aid):
+        eng = load(request, pk, staff=True)
+        a = get_object_or_404(SupplyArea, pk=aid, engagement=eng)
+        return R(s.supply_dict(s.save_supply_area(request.user, eng, request.data, a)))
+
+    def delete(self, request, pk, aid):
+        eng = load(request, pk, staff=True)
+        s.delete_supply_area(request.user, eng, get_object_or_404(SupplyArea, pk=aid, engagement=eng))
+        return R(status=204)
+
+
+class Qualitative(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"pack": qual.qual_pack(eng), "kinds": [{"code": c, "label": n} for c, n in QualSource.KINDS],
+                  "verdict_options": [{"code": c, "label": n} for c, n in Triangulation.VERDICTS]})
+
+    def put(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"robust_share": str(qual.save_settings(request.user, eng, request.data).robust_share)})
+
+
+def _crud(model, save, delete, dictf, name):
+    """Create / patch / delete views for one qualitative record kind, always scoped to the engagement in the URL."""
+    class Many(APIView):
+        def post(self, request, pk):
+            eng = load(request, pk, staff=True)
+            return R(dictf(save(request.user, eng, request.data)), status=201)
+
+    class One(APIView):
+        def patch(self, request, pk, rid):
+            eng = load(request, pk, staff=True)
+            return R(dictf(save(request.user, eng, request.data, get_object_or_404(model, pk=rid, engagement=eng))))
+
+        def delete(self, request, pk, rid):
+            eng = load(request, pk, staff=True)
+            delete(request.user, eng, get_object_or_404(model, pk=rid, engagement=eng))
+            return R(status=204)
+
+    Many.__name__, One.__name__ = f"{name}Many", f"{name}One"
+    return Many, One
+
+
+def _theme_dict(t):
+    return {"id": t.pk, "code": t.code, "title": t.title, "description": t.description, "sources": t.sources}
+
+
+QualSources, QualSourceOne = _crud(QualSource, qual.save_source, qual.delete_source, qual.source_dict, "QualSource")
+QualThemes, QualThemeOne = _crud(QualTheme, qual.save_theme, qual.delete_theme, _theme_dict, "QualTheme")
+Triangulations, TriangulationOne = _crud(Triangulation, qual.save_triangulation, qual.delete_triangulation, qual.triangulation_dict, "Triangulation")
+Contradictions, ContradictionOne = _crud(Contradiction, qual.save_contradiction, qual.delete_contradiction, qual.contradiction_dict, "Contradiction")
+
+
+class QualQuotes(APIView):
+    def post(self, request, pk, rid):
+        eng = load(request, pk, staff=True)
+        return R(qual.quote_dict(qual.save_quote(request.user, eng, get_object_or_404(QualTheme, pk=rid, engagement=eng), request.data)), status=201)
+
+
+class QualQuoteOne(APIView):
+    def delete(self, request, pk, rid, qid):
+        eng = load(request, pk, staff=True)
+        qual.delete_quote(request.user, eng, get_object_or_404(QualQuote, pk=qid, theme__pk=rid, theme__engagement=eng))
+        return R(status=204)
