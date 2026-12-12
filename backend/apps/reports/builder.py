@@ -1126,4 +1126,44 @@ def vcam_pack(data, draft, plans=(), baseline=None):
     return doc
 
 
-BUILDERS = {"owner": owner_brief, "funder": funder_brief, "full": full_report, "risk": risk_report, "annexure": technical_annexure}
+def investment_case(data, draft):
+    """The enterprise put to a funder: what it is, whether it can lawfully take support, what is proposed, what the market
+    can carry, how support is released and when it ends. Assembled from the sections the other reports already use."""
+    doc = Doc("Investment Case", data["engagement"]["client"], data, draft)
+    c = data["calc"]
+    doc.callout(conclusion(data), "bad" if c.get("open_critical_gaps") else "info", "Where the enterprise stands")
+    glance(doc, data)
+    e = data.get("envelope")
+    doc.h1("The proposal")
+    if e and e["priced"]:
+        doc.p(f"SCM proposes {_rand(e['total'])} of service and resource support across {e['priced']} approved actions, released against "
+              "evidence and not paid out as cash.")
+    else:
+        doc.p("No budget has yet been placed against the approved actions, so no support amount is proposed.")
+    top = ordered_interventions(data)[:5]
+    if top:
+        doc.table(["Priority", "Action", "Owner", "Due"], [[i["priority"] or "—", i["action"], i["owner"] or "To be agreed", i["due"] or "To be agreed"] for i in top])
+    envelope_section(doc, data)
+    doc.h1("Can support lawfully be given?")
+    gates_chart(doc, data)
+    doc.table(["Gate", "Status", "Condition / due"], [[g["code"] + " " + g["name"], g["status"].title(),
+                                                    (g["condition"] + (f" (by {g['due']})" if g["due"] else "")).strip()] for g in data["gates"]])
+    gaps = c.get("open_critical_gaps", [])
+    doc.bullets([f"Critical gap open: {g}. Containment comes before any other support." for g in gaps] or ["No critical gaps are open."])
+    market_section(doc, data)
+    doc.h1("What could go wrong")
+    doc.bullets([f"{x['title']}: {x['implication'] or x['symptom']}" for x in data.get("findings", [])[:4]] or ["No findings recorded."])
+    robustness(doc, data)
+    roadmap_section(doc, data)
+    milestones_section(doc, data)
+    programme_context_section(doc, data)
+    cond = [g for g in data["gates"] if g["status"] == "conditional"]
+    if cond:
+        doc.h2("Conditions precedent")
+        doc.bullets([f"{g['code']}: {g['condition']}" for g in cond])
+    photo_plates_section(doc, data)
+    limitations(doc, data)
+    return doc
+
+
+BUILDERS = {"owner": owner_brief, "investment": investment_case, "funder": funder_brief, "full": full_report, "risk": risk_report, "annexure": technical_annexure}

@@ -4,6 +4,7 @@ import { Alert, Badge, Table, can, isStaff, useAction } from "../ui";
 const TYPES: [string, string][] = [
   ["owner", "SMME Owner Feedback Brief"],
   ["funder", "Funder / Executive Brief"],
+  ["investment", "Investment Case"],
   ["full", "Full Diagnostic Report"],
   ["risk", "Risk Assessment & Corrective Action Report"],
   ["vcam", "VCAM Hand-over Pack"],
