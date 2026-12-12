@@ -930,3 +930,38 @@ export function QualitativeThemes({ eng }: { eng: any }) {
     </section>
   );
 }
+
+const TRADING_LABEL: Record<string, string> = { "": "Not recorded", not_started: "Not yet trading", trial: "Trial trading", trading: "Trading", paused: "Paused", closed: "Closed" };
+
+/** Is the business trading, how do we know, and what has it actually sold. Revenue is only from months with a recorded figure. */
+export function TradingCard({ eng, tile, onSaved }: { eng: any; tile: any; onSaved: () => void }) {
+  const act = useAction();
+  const editable = editableNow(eng);
+  const [status, setStatus] = useState<string>(eng.trading_status ?? "");
+  const [basis, setBasis] = useState<string>(eng.trading_basis || "reported");
+  const [asAt, setAsAt] = useState<string>(eng.trading_as_at ?? "");
+  const save = () => act.run(() => api(`engagements/${eng.id}/`, { method: "PATCH", body: { trading_status: status, trading_basis: status ? basis : "", trading_as_at: asAt || null } }).then(onSaved), "Trading status saved");
+  return (
+    <section className="card">
+      <h2>Trading and revenue</h2>
+      {tile && (
+        <div className="kpis">
+          <div><small>Status</small><strong style={{ fontSize: "1.05rem" }}>{tile.status_label || "Not recorded"}</strong><small>{tile.confirmed ? "Confirmed by inspection" : tile.basis ? "Reported by the owner" : ""}{tile.as_at ? ` · ${tile.as_at}` : ""}</small></div>
+          <div><small>Latest month</small><strong style={{ fontSize: "1.05rem" }}>{tile.latest_revenue ? rand(tile.latest_revenue) : "No sales recorded"}</strong><small>{tile.latest_month ?? ""}</small></div>
+          <div><small>Monthly average</small><strong style={{ fontSize: "1.05rem" }}>{tile.average_monthly ? rand(tile.average_monthly) : "—"}</strong><small>{tile.months_recorded ? `latest ${tile.average_over} months with figures` : ""}</small></div>
+          <div><small>Declared turnover (year)</small><strong style={{ fontSize: "1.05rem" }}>{tile.declared_turnover ? rand(tile.declared_turnover) : "—"}</strong></div>
+        </div>
+      )}
+      {(tile?.notes ?? []).map((n: string) => <Alert key={n} tone="amber">{n}</Alert>)}
+      {editable && (
+        <div className="form-grid">
+          <Field label="Is the business trading?"><select value={status} onChange={(e) => setStatus(e.target.value)}>{Object.entries(TRADING_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          {status && <Field label="How do we know?"><select value={basis} onChange={(e) => setBasis(e.target.value)}><option value="reported">Reported by the owner</option><option value="inspected">Confirmed by inspection</option></select></Field>}
+          {status && <Field label={basis === "inspected" ? "Inspection date" : "As at"}><input type="date" value={asAt} onChange={(e) => setAsAt(e.target.value)} /></Field>}
+          <div className="form-actions"><button disabled={act.busy} onClick={save}>Save</button><Alert>{act.error}</Alert></div>
+        </div>
+      )}
+      <p className="muted">Revenue comes from the sales figures entered with the monthly material flow. A month without a figure is left out, never counted as nil.</p>
+    </section>
+  );
+}

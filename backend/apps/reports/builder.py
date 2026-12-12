@@ -165,6 +165,11 @@ def glance(doc, data):
              {"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")},
              {"label": "Open critical gaps", "value": len(gaps), "sub": "must be contained first" if gaps else "none open",
               "tone": "bad" if gaps else "good"}]
+    tr = data.get("trading")
+    if tr:
+        cards.append({"label": "Trading", "value": tr["status_label"] or "Not recorded",
+                      "sub": ("confirmed by inspection" if tr["confirmed"] else "reported by the owner" if tr["basis"] else "")
+                             + (f" · latest month R{float(tr['latest_revenue']):,.0f}" if tr["latest_revenue"] else "")})
     doc.kpis(cards)
     if cov is not None:
         doc.progress("Assessment coverage", cov, f"{f(cov * 100)}% (80% needed)", "good" if cov >= 0.8 else "warn", mark=0.8)
@@ -867,6 +872,18 @@ def full_report(data, draft):
                                    ["Methodology", data["methodology"]["code"]],
                                    ["Legal register", f"{sum(1 for x in data['legal_register'] if x['review_status'] == 'reviewed')} of "
                                                       f"{len(data['legal_register'])} entries reviewed"]])
+    tr = data.get("trading")
+    if tr:
+        rows = [["Trading status", (tr["status_label"] or "Not recorded") + (f", {'confirmed by inspection' if tr['confirmed'] else 'reported by the owner'}" if tr["basis"] else "")
+                 + (f" (as at {tr['as_at']})" if tr["as_at"] else "")]]
+        if tr["months_recorded"]:
+            rows.append(["Recorded sales", f"R{float(tr['revenue_total']):,.0f} over {tr['months_recorded']} month{'s' if tr['months_recorded'] != 1 else ''} with figures; "
+                                           f"average R{float(tr['average_monthly']):,.0f} a month over the latest {tr['average_over']} with figures"])
+        if tr["declared_turnover"]:
+            rows.append(["Declared annual turnover", f"R{float(tr['declared_turnover']):,.0f}"])
+        doc.table(["Trading", "Detail"], rows)
+        for n in tr["notes"]:
+            doc.p(n)
     doc.note("Scoring: 0–5 maturity per indicator with evidence grades A–D; missing is never zero; N/A needs approved rationale.")
     doc.h1("Licence-to-operate and safety")
     doc.table(["Gate", "Test", "Status"], [[g["code"], g["name"], g["status"].title()] for g in data["gates"]])

@@ -1,7 +1,7 @@
 import { round1, useLoad } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
-import { Movement, Robustness } from "./Additions";
+import { Movement, Robustness, TradingCard } from "./Additions";
 
 const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
 const bandOf = (s: number) => (s >= 90 ? "Transformational" : s >= 80 ? "Advanced" : s >= 60 ? "Established" : s >= 40 ? "Developing" : s >= 20 ? "Vulnerable" : "Critical");
@@ -31,7 +31,7 @@ export default function Dashboard({ eng }: { eng: any }) {
     );
   }
   if (c.status !== "ok" && c.tier !== 1) {
-    return <section className="card"><EmptyState icon="chart" title="Nothing to show yet" text="Score some indicators in the Assessment tab and the dashboard fills in." /></section>;
+    return <><section className="card"><EmptyState icon="chart" title="Nothing to show yet" text="Score some indicators in the Assessment tab and the dashboard fills in." /></section>{eng.edition !== "programme" && <TradingCard eng={eng} tile={d.data.trading} onSaved={d.reload} />}</>;
   }
 
   const domains: [string, any][] = Object.entries(c.domains ?? {});
@@ -69,6 +69,8 @@ export default function Dashboard({ eng }: { eng: any }) {
           </>
         )}
       </section>
+
+      {eng.edition !== "programme" && <TradingCard eng={eng} tile={d.data.trading} onSaved={d.reload} />}
 
       <div className="grid2">
         <section className="card">

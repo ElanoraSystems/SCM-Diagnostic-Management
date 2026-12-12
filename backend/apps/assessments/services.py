@@ -115,6 +115,16 @@ def _clean_engagement(methodology, data, partial):
             out[f] = v.day(data.get(f), f)
     if "scope" in data or not partial:
         out["scope"] = v.text(data.get("scope", ""), "scope", 5000)
+    if any(k in data for k in ("trading_status", "trading_basis", "trading_as_at")):
+        status = v.choice(data.get("trading_status") or "", "trading_status", [c for c, _ in Engagement.TRADING])
+        basis = data.get("trading_basis") or ("reported" if status else "")
+        v.choice(basis, "trading_basis", ["", "reported", "inspected"])
+        as_at = v.day(data.get("trading_as_at"), "trading_as_at")
+        if basis == "inspected" and not as_at:
+            v.fail("trading_as_at", "Say when the inspection took place.")
+        if not status:
+            basis, as_at = "", None
+        out.update(trading_status=status, trading_basis=basis, trading_as_at=as_at)
     if "profile" in data or not partial:
         prof = data.get("profile", {})
         if prof is None:
@@ -524,6 +534,9 @@ def dashboard(eng):
         from apps.delivery.services import priority_distribution
 
         out["priorities"] = priority_distribution(eng)
+        from apps.delivery.services import is_programme, trading_tile
+
+        out["trading"] = None if is_programme(eng) else trading_tile(eng)
     except ImportError:  # pragma: no cover
         out["priorities"] = {}
     return out

@@ -46,6 +46,12 @@ class Engagement(TenantModel):
     period_start = models.DateField(null=True, blank=True)
     period_end = models.DateField(null=True, blank=True)
     scope = models.TextField(blank=True)
+    # Is the business trading today, and how do we know? "Inspected" means the assessment team saw it; "reported" means the owner said so.
+    TRADING = (("", "Not recorded"), ("not_started", "Not yet trading"), ("trial", "Trial trading"), ("trading", "Trading"),
+               ("paused", "Paused"), ("closed", "Closed"))
+    trading_status = models.CharField(max_length=12, choices=TRADING, blank=True, default="")
+    trading_basis = models.CharField(max_length=10, blank=True, default="")  # reported | inspected
+    trading_as_at = models.DateField(null=True, blank=True)
     profile = models.JSONField(default=dict, blank=True)  # legal form, registrations, ownership, materials, contracts
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     revision = models.PositiveIntegerField(default=1)

@@ -364,6 +364,37 @@ def flow_summary(eng):
     return rows
 
 
+def trading_tile(eng):
+    """Whether the business is trading and what it has actually sold. Revenue comes only from months where sales were
+    recorded: a month with no figure stays out of the average instead of counting as nil. None when nothing is recorded."""
+    sales = defaultdict(Decimal)
+    for f in eng.flows.exclude(sales_zar=None):
+        sales[f.period] += f.sales_zar
+    if not eng.trading_status and not sales:
+        return None
+    labels = dict(eng.TRADING)
+    months = sorted(sales)
+    last3 = months[-3:]
+    declared = eng.turnover_zar
+    out = {"status": eng.trading_status, "status_label": labels.get(eng.trading_status, ""), "basis": eng.trading_basis,
+           "as_at": str(eng.trading_as_at or ""), "confirmed": eng.trading_basis == "inspected",
+           "months_recorded": len(months), "revenue_total": str(sum(sales.values(), Decimal(0))) if months else None,
+           "latest_month": months[-1].isoformat() if months else None, "latest_revenue": str(sales[months[-1]]) if months else None,
+           "average_monthly": str((sum(sales[m] for m in last3) / len(last3)).quantize(Decimal("0.01"))) if months else None,
+           "average_over": len(last3), "declared_turnover": None if declared is None else str(declared), "notes": []}
+    if eng.trading_status == "trading" and eng.trading_basis != "inspected":
+        out["notes"].append("Trading is reported by the owner and has not been confirmed by inspection.")
+    if eng.trading_status in ("trading", "trial") and not months:
+        out["notes"].append("No sales figures are recorded, so revenue cannot be shown.")
+    if eng.trading_status in ("not_started", "closed") and months:
+        out["notes"].append("Sales are recorded although the business is shown as not trading: check the status.")
+    if declared and months and len(months) >= 3:
+        annualised = out["average_monthly"] and Decimal(out["average_monthly"]) * 12
+        if annualised is not None and declared > 0 and abs(annualised - declared) / declared > Decimal("0.5"):
+            out["notes"].append("Recorded sales differ from the declared annual turnover by more than half: confirm which is right.")
+    return out
+
+
 def kpi_series(eng, kpi):
     """Missing periods are returned as gaps, never interpolated (7.4)."""
     obs = {o.period: o for o in eng.kpis.filter(kpi=kpi)}
@@ -665,6 +696,7 @@ def snapshot_extras(eng):
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "programme_context": [] if is_programme(eng) else programme_context(eng),
+            "trading": None if is_programme(eng) else trading_tile(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
             "qualitative": qual_pack(eng), "envelope": support_envelope(eng, ("approved",)),
             "market": market_map(eng),
