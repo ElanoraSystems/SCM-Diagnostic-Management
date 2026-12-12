@@ -87,6 +87,9 @@ def to_docx(doc):
             d.add_paragraph(f"{b['label']}: {b['text']}")
         elif k == "img":
             d.add_picture(io.BytesIO(b["png"]), width=Cm(16))
+        elif k == "plate":
+            d.add_picture(io.BytesIO(b["jpg"]), width=Cm(12))
+            d.add_paragraph(b["caption"] + (f" ({b['sub']})" if b.get("sub") else ""))
         elif k == "break":
             d.add_page_break()
     buf = io.BytesIO()
@@ -390,6 +393,9 @@ def to_pdf(doc):
                 flow.append(t)
         elif k == "img":
             flow.append(picture(b["png"]))
+        elif k == "plate":
+            cap = [Paragraph(_esc(b["caption"]), st["exh"])] + ([Paragraph(_esc(b["sub"]), st["note"])] if b.get("sub") else [])
+            flow.append(KeepTogether([picture(b["jpg"], maxh=10 * cm, maxw=12 * cm)] + cap + [Spacer(1, 8)]))
         elif k == "break":
             flow.append(PageBreak())
 

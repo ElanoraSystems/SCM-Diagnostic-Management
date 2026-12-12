@@ -309,7 +309,7 @@ def _lookup_ok(list_key, value):
 
 def _clean_evidence_meta(meta):
     m = dict(meta)
-    for f, n in (("title", 200), ("source", 200), ("location_ref", 200)):
+    for f, n in (("title", 200), ("source", 200), ("location_ref", 200), ("caption", 300)):
         if f in m:
             m[f] = v.text(m[f], f, n)
     m["grade"] = v.choice(m.get("grade") or "C", "grade", ("A", "B", "C", "D"))
@@ -329,6 +329,66 @@ def _clean_evidence_meta(meta):
     return m
 
 
+PLATE_TYPES = {".jpg", ".jpeg", ".png"}
+
+
+def plate_problem(ev):
+    """Why this evidence cannot be printed as a photo plate, or None. Reports go to clients and funders, so a plate must be an
+    image that was marked open; anything confidential or holding personal data stays in the register."""
+    if ev.kind != Evidence.Kind.PHOTO:
+        return "Only evidence of type Photo can be a photo plate."
+    if not ev.file_path or "." not in ev.file_name or "." + ev.file_name.rsplit(".", 1)[-1].lower() not in PLATE_TYPES:
+        return "A photo plate needs a JPEG or PNG image file."
+    if ev.access != Evidence.Access.OPEN:
+        return "Only photos marked Open can be printed in a report. Photos of people or personal data must not be."
+    if ev.scan_status != "clean":
+        return "That file did not pass the upload scan."
+    if not ev.caption:
+        return "Add a caption saying what the photo shows and where."
+    return None
+
+
+def _flag(value, field):
+    if isinstance(value, bool):
+        return value
+    if str(value).lower() in ("true", "on", "1", "yes"):
+        return True
+    if str(value).lower() in ("false", "off", "0", "no", ""):
+        return False
+    v.fail(field, "Send true or false.")
+
+
+def set_plate(user, eng, ev, data):
+    """Edit the caption and whether the photo is printed in reports."""
+    require_role(user, "assessor", "engagement_lead", "reviewer")
+    ensure_editable(eng)
+    if "caption" in data:
+        ev.caption = v.text(data["caption"], "caption", 300)
+    if "plate" in data:
+        ev.plate = _flag(data["plate"], "plate")
+    if ev.plate:
+        why = plate_problem(ev)
+        if why:
+            v.fail("plate", why)
+    ev.save()
+    AuditLog.record(user, "photo_plate", ev, {"plate": ev.plate})
+    return ev
+
+
+def photo_plates(eng):
+    """Photos to print, as the snapshot keeps them: the file is looked up again when the report is built."""
+    out = []
+    for e in eng.evidence.filter(plate=True).order_by("evidence_date", "id"):
+        if plate_problem(e):
+            continue  # access was tightened after the photo was chosen: it drops out rather than being printed
+        out.append({"id": e.pk, "title": e.title, "caption": e.caption, "source": e.source, "date": str(e.evidence_date or ""),
+                    "location": e.location_ref, "file_path": e.file_path, "sha256": e.sha256})
+    return out[:PLATE_LIMIT]
+
+
+PLATE_LIMIT = 24
+
+
 def add_evidence(user, eng, meta, upload=None, responses=()):
     require_role(user, "assessor", "engagement_lead", "reviewer")
     if not _lookup_ok("evidence_kind", meta.get("kind", "document")):
@@ -341,10 +401,15 @@ def add_evidence(user, eng, meta, upload=None, responses=()):
                   source=meta.get("source", ""), evidence_date=meta.get("evidence_date"),
                   location_ref=meta.get("location_ref", ""), grade=meta.get("grade", "C"),
                   access=meta.get("access", "confidential"), gps_lat=meta.get("gps_lat"),
-                  gps_lon=meta.get("gps_lon"), captured_at=meta.get("captured_at"))
+                  gps_lon=meta.get("gps_lon"), captured_at=meta.get("captured_at"),
+                  caption=meta.get("caption", ""), plate=_flag(meta.get("plate", False), "plate"))
     if upload is not None:
         check_upload(upload)
         ev.store(upload)
+    if ev.plate:
+        why = plate_problem(ev)
+        if why:
+            v.fail("plate", why)
     ev.save()
     ev.responses.set(Response.objects.filter(engagement=eng, indicator__code__in=responses))
     AuditLog.record(user, "evidence", ev, {"sha256": ev.sha256})
@@ -585,6 +650,7 @@ def build_snapshot_data(eng, final_blockers):
         "evidence": [{"id": e.pk, "title": e.title, "kind": e.kind, "grade": e.grade, "sha256": e.sha256,
                       "verified": e.verified, "date": str(e.evidence_date or ""), "source": e.source}
                      for e in eng.evidence.all()],
+        "plates": photo_plates(eng),
         "history": [{"from": v.from_status, "to": v.to_status, "by": v.by.username if v.by else "",
                      "at": v.at.isoformat(), "comment": v.comment} for v in eng.events.select_related("by")],
         "limitations": [b["message"] for b in final_blockers],

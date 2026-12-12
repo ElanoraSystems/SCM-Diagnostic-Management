@@ -362,6 +362,46 @@ def qualitative_section(doc, data):
                     "Resolved" if c["resolved"] else "To resolve"] for c in cn])
 
 
+def _plate_image(p):
+    """The stored photo, scaled down and re-encoded as JPEG. Re-encoding drops EXIF data, which can carry the GPS position and
+    the camera owner. None when the file is gone or is not an image."""
+    import io
+
+    from django.core.files.storage import default_storage
+    from PIL import Image, ImageOps
+
+    try:
+        with default_storage.open(p["file_path"]) as fh:
+            raw = fh.read()
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        im.thumbnail((1000, 1000))
+        out = io.BytesIO()
+        im.convert("RGB").save(out, format="JPEG", quality=82)
+        return out.getvalue()
+    except Exception:
+        return None
+
+
+def photo_plates_section(doc, data):
+    """Photographs the assessment team chose to show. Only open images with a caption reach the snapshot."""
+    rows = data.get("plates") or []
+    if not rows:
+        return
+    doc.h1("Photographic plates")
+    doc.p("Photographs taken or collected during the assessment. Only images marked open are shown; none shows an identifiable person, "
+          "and no position data is printed.")
+    missing = []
+    for n, p in enumerate(rows, 1):
+        jpg = _plate_image(p)
+        if jpg is None:
+            missing.append(p["title"])
+            continue
+        meta = " · ".join(x for x in (p["location"], p["date"], ("Source: " + p["source"]) if p["source"] else "") if x)
+        doc.blocks.append({"t": "plate", "jpg": jpg, "caption": f"Plate {n}. {p['caption']}", "sub": meta})
+    if missing:
+        doc.p("The image file could not be read for: " + ", ".join(missing) + ".")
+
+
 def hub_market_section(doc, data):
     """Market and economics for an enterprise's own site: distance to a buyer, what the area generates, what a trip costs
     and what monthly load covers the costs. Every figure is the entered assumption worked through; nothing is a forecast."""
@@ -810,6 +850,7 @@ def full_report(data, draft):
     qualitative_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
+    photo_plates_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:

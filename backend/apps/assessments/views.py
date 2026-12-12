@@ -37,7 +37,8 @@ def resp_dict(r):
 def ev_dict(e):
     return {"id": e.pk, "kind": e.kind, "title": e.title, "source": e.source, "evidence_date": e.evidence_date,
             "location_ref": e.location_ref, "grade": e.grade, "access": e.access, "file_name": e.file_name,
-            "sha256": e.sha256, "size": e.size, "verified": e.verified, "gps": [e.gps_lat, e.gps_lon],
+            "sha256": e.sha256, "size": e.size, "verified": e.verified, "caption": e.caption, "plate": e.plate,
+            "plate_problem": s.plate_problem(e) if e.kind == "photo" else None, "gps": [e.gps_lat, e.gps_lon],
             "responses": [r.indicator.code for r in e.responses.select_related("indicator")]}
 
 
@@ -167,6 +168,13 @@ class EvidenceList(APIView):
         codes = request.data.getlist("responses") if hasattr(request.data, "getlist") else request.data.get("responses", [])
         ev = s.add_evidence(request.user, eng, meta, request.FILES.get("file"), codes)
         return R(ev_dict(ev), status=201)
+
+
+class EvidenceOne(APIView):
+    def patch(self, request, pk, eid):
+        eng = load(request, pk, staff=True)
+        ev = get_object_or_404(Evidence, pk=eid, engagement=eng)
+        return R(ev_dict(s.set_plate(request.user, eng, ev, request.data)))
 
 
 class EvidenceDownload(APIView):

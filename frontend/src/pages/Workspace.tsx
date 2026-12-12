@@ -3,7 +3,7 @@ import { FormEvent, useMemo, useRef, useState } from "react";
 import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
@@ -220,6 +220,7 @@ function Evidence({ eng }: { eng: any }) {
     f.delete("responses");
     codes.forEach((c) => f.append("responses", c));
     if (!(f.get("file") as File)?.size) f.delete("file");
+    if (f.get("plate") !== "on") f.delete("plate");
     await act.run(() => api(`engagements/${eng.id}/evidence/`, { form: f }).then(() => { form.reset(); list.reload(); }), "Evidence added");
   }
   return (
@@ -239,15 +240,28 @@ function Evidence({ eng }: { eng: any }) {
           <Field label="Date"><input name="evidence_date" type="date" /></Field>
           <Field label="Linked indicators" hint="Codes separated by commas, e.g. D02-G, D03-G"><input name="responses" /></Field>
           <Field label="File (PDF, image, DOCX, XLSX, CSV; up to 10 MB)"><input name="file" type="file" /></Field>
+          <Field label="Caption" hint="For photos: what it shows and where. Printed under the picture."><input name="caption" maxLength={300} /></Field>
+          <label className="inline span2"><input type="checkbox" name="plate" /> Print this photo in reports (needs type Photo, access Open, a JPEG or PNG file and a caption; no identifiable people)</label>
           <div className="form-actions span2"><button disabled={act.busy}><Icon name="upload" size={16} /> Add evidence</button><Alert>{act.error}</Alert></div>
         </form>
       )}
       <Alert>{list.error}</Alert>
       <Table
         empty="No evidence on file yet. Add a document, photo or note above, then link it to the indicators it supports."
-        head={["#", "Title", "Type", "Grade", "Linked to", "Verified", ""]}
+        head={["#", "Title", "Type", "Grade", "Linked to", "Photo plate", "Verified", ""]}
         rows={(list.data ?? []).map((e) => [
           e.id, e.title, lk.list("evidence_kind").find((k) => k.code === e.kind)?.label ?? e.kind, e.grade, e.responses.join(", ") || "—",
+          e.kind !== "photo" ? "—" : (
+            <span>
+              <label className="inline"><input type="checkbox" aria-label={`Print ${e.title} in reports`} checked={e.plate} disabled={!can("assessor", "engagement_lead", "reviewer") || !["draft", "returned"].includes(eng.status)}
+                onChange={async (ev) => {
+                  let caption: string | undefined;
+                  if (ev.target.checked && !e.caption) { const c = await ask("Caption for this photo", { message: "What it shows and where. Printed under the picture.", multiline: false }); if (!c) return; caption = c; }
+                  act.run(() => api(`engagements/${eng.id}/evidence/${e.id}/`, { method: "PATCH", body: { plate: ev.target.checked, ...(caption ? { caption } : {}) } }).then(list.reload), "Saved");
+                }} /> In reports</label>
+              {!e.plate && e.plate_problem && <div><small className="muted">{e.plate_problem}</small></div>}
+            </span>
+          ),
           e.verified ? <Badge tone="green">verified</Badge> : can("reviewer", "engagement_lead") ? (
             <button className="link" onClick={() => api(`engagements/${eng.id}/evidence/${e.id}/verify/`, { method: "POST" }).then(list.reload)}>Verify</button>
           ) : "no",

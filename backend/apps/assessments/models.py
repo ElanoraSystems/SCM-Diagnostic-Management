@@ -141,6 +141,8 @@ class Evidence(TenantModel):
     gps_lat = models.FloatField(null=True, blank=True)
     gps_lon = models.FloatField(null=True, blank=True)
     captured_at = models.DateTimeField(null=True, blank=True)
+    caption = models.CharField(max_length=300, blank=True)  # what the picture shows, printed under it as a photo plate
+    plate = models.BooleanField(default=False)  # put this photo in generated reports (open images only)
     verified = models.BooleanField(default=False)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     scan_status = models.CharField(max_length=12, default="clean")  # clean | rejected
