@@ -58,7 +58,7 @@ named). **Missing** = no equivalent. "Reuse" says which existing module to exten
 | 35 | Market access (19/22 supply sufficient, 15/22 beyond 100 km, hubs) | Market mapping | Covered | none |
 | 36 | Recovery trajectory (current → P1 actions → all actions → target) | `calc.project`, `roadmap()` scenarios, checkpoints | Covered | none |
 | 37 | Governance framework (design risks, decisions, cadence, ToR) | Governance pack (`GovernanceItem`) | Covered | none |
-| 38 | Stakeholder register and responsibility matrix (14C) | None | Missing | Reuse `GovernanceItem` (new kind, e.g. `stakeholder` with role per action), not a new table |
+| 38 | Stakeholder register and responsibility matrix (14C) | None | Covered: `GovernanceItem` kind `stakeholder` | Done: engagement status, role per action (R/A/C/I), one-accountable check, report matrix |
 | 39 | Root-cause hypotheses with validation tests | `RootCause` (status, test, result) | Covered | none |
 | 40 | Evidence requests and data gaps | `EvidenceRequest` | Covered | none |
 | 41 | Executive summary as a 10-slide deck | PDF and Word output only | Missing | Optional: slides as a report type later; low priority |

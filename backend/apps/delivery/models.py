@@ -401,13 +401,16 @@ class GovernanceItem(models.Model):
     must take, and the rhythm of oversight. One register, four kinds, so a pack reads as one document."""
 
     KINDS = (("deliverable", "Planned deliverable"), ("design_risk", "Design risk against evidence"),
-             ("decision", "Decision for the client"), ("cadence", "Governance cadence"))
+             ("decision", "Decision for the client"), ("cadence", "Governance cadence"),
+             ("stakeholder", "Stakeholder and responsibilities"))
+    ROLES = (("R", "Responsible: does the work"), ("A", "Accountable: answers for it"), ("C", "Consulted"), ("I", "Informed"))
     STATUSES = {
         "deliverable": (("not_evidenced", "Not evidenced"), ("draft", "Draft"), ("partly", "Partly delivered"), ("delivered", "Delivered")),
         "design_risk": (("not_in_place", "Not in place"), ("partly", "Partly in place"), ("in_place", "In place"),
                         ("unverified", "Unverified"), ("warning", "Warning sign"), ("materialised", "Materialised")),
         "decision": (("pending", "Awaiting decision"), ("approved", "Approved"), ("amended", "Approved with amendment"), ("deferred", "Deferred")),
         "cadence": (("not_started", "Not started"), ("active", "Active")),
+        "stakeholder": (("not_engaged", "Not yet engaged"), ("engaged", "Engaged"), ("committed", "Committed in writing"), ("withdrawn", "Disengaged")),
     }
 
     engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="governance_items")
@@ -420,6 +423,7 @@ class GovernanceItem(models.Model):
     status = models.CharField(max_length=14)
     due_date = models.DateField(null=True, blank=True)
     decided_on = models.DateField(null=True, blank=True)
+    responsibilities = models.JSONField(default=list, blank=True)  # stakeholder: [{"action": text, "role": R|A|C|I, "intervention": id or null}]
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 

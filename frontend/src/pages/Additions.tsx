@@ -268,6 +268,7 @@ const GOV_TITLES: Record<string, [string, string]> = {
   deliverable: ["Planned deliverables", "What the programme design said would be produced, and whether evidence of it has been supplied."],
   cadence: ["Governance cadence", "The rhythm of oversight: how often, which forum, what happens."],
   decision: ["Decisions for the client", "Printed as a decision sheet in the report. The outcome and date are recorded when taken."],
+  stakeholder: ["Stakeholders and responsibilities", "Who has a part in the work, and their role for each action: R does it, A answers for it (exactly one per action), C is consulted, I is informed."],
 };
 
 /** The governance pack: design versus evidence, deliverables, cadence and the decision sheet. */
@@ -277,6 +278,24 @@ export function Governance({ eng }: { eng: any }) {
   const editable = editableNow(eng);
   const [kind, setKind] = useState("design_risk");
   const statuses: Record<string, any[]> = list.data?.statuses ?? {};
+  const ivs = useLoad<any[]>(`engagements/${eng.id}/interventions/`);
+  const approved = (ivs.data ?? []).filter((i) => i.status === "approved" || i.status === "done");
+  const roles: any[] = list.data?.roles ?? [];
+  async function addResp(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const fd = new FormData(form);
+    const st = (list.data?.stakeholder ?? []).find((x: any) => String(x.id) === fd.get("who"));
+    if (!st) return;
+    const pick = String(fd.get("action") ?? "");
+    const iv = approved.find((i) => i.action === pick);
+    const entry: any = { action: pick, role: fd.get("role") };
+    if (iv) entry.intervention = iv.id;
+    await act.run(() => api(`engagements/${eng.id}/governance/${st.id}/`, { method: "PATCH", body: { responsibilities: [...(st.responsibilities ?? []).filter((r: any) => r.action !== pick), entry] } }).then(() => { form.reset(); list.reload(); }), "Responsibility saved");
+  }
+  async function dropResp(st: any, action: string) {
+    await act.run(() => api(`engagements/${eng.id}/governance/${st.id}/`, { method: "PATCH", body: { responsibilities: st.responsibilities.filter((r: any) => r.action !== action) } }).then(list.reload), "Removed");
+  }
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -292,6 +311,7 @@ export function Governance({ eng }: { eng: any }) {
     deliverable: ["Deliverable", "Reference", "What it should contain"],
     cadence: ["Activity", "How often (e.g. Monthly)", "Detail"],
     decision: ["Decision", "Links to (indicators or gates)", "What it commits"],
+    stakeholder: ["Stakeholder", "Type (e.g. Municipality)", "Why they matter"],
   };
   const l = labels[kind];
   return (
@@ -306,11 +326,22 @@ export function Governance({ eng }: { eng: any }) {
           <Field label={l[1]}><input name="reference" maxLength={80} /></Field>
           <Field label={l[2]}><input name="detail" /></Field>
           {kind === "design_risk" || kind === "deliverable" ? <Field label="What the evidence shows"><input name="evidence_note" /></Field> : null}
-          {kind === "cadence" ? <Field label="Forum or owner"><input name="owner" /></Field> : null}
+          {kind === "cadence" || kind === "stakeholder" ? <Field label={kind === "cadence" ? "Forum or owner" : "Our contact"}><input name="owner" /></Field> : null}
+          {kind === "stakeholder" ? <Field label="Their position or commitment"><input name="evidence_note" /></Field> : null}
           {kind === "decision" ? <Field label="Due"><input name="due_date" type="date" /></Field> : null}
           <div className="form-actions span2"><button disabled={act.busy}>Add</button><Alert>{act.error}</Alert></div>
         </form>
       )}
+      {editable && (list.data?.stakeholder ?? []).length > 0 && (
+        <form className="form-grid" onSubmit={addResp}>
+          <Field label="Give a stakeholder a role"><select name="who" required>{(list.data?.stakeholder ?? []).map((x: any) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></Field>
+          <Field label="For this action" hint="Pick an approved intervention or type your own"><input name="action" list="gov-actions" required maxLength={300} /></Field>
+          <datalist id="gov-actions">{approved.map((i) => <option key={i.id} value={i.action} />)}</datalist>
+          <Field label="Role"><select name="role" defaultValue="R">{roles.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></Field>
+          <div className="form-actions"><button disabled={act.busy}>Save role</button></div>
+        </form>
+      )}
+      {(list.data?.responsibility_gaps ?? []).map((g: any) => <Alert key={g.action} tone="amber">{g.action}: {g.problem.toLowerCase()}{g.accountable.length ? ` (${g.accountable.join(", ")})` : ""}.</Alert>)}
       {Object.keys(GOV_TITLES).map((k) => {
         const rows: any[] = list.data?.[k] ?? [];
         const sm = list.data?.summary?.[k];
@@ -319,11 +350,11 @@ export function Governance({ eng }: { eng: any }) {
             <h3>{GOV_TITLES[k][0]} {sm?.total ? <Badge tone="grey">{sm.settled} of {sm.total} settled</Badge> : null}</h3>
             <p className="muted">{GOV_TITLES[k][1]}</p>
             <Table empty="None recorded."
-              head={["Item", k === "cadence" ? "How often · forum" : k === "decision" ? "Links to" : "Rating", "Detail", "Evidence", "Status", ""]}
+              head={["Item", k === "cadence" ? "How often · forum" : k === "decision" ? "Links to" : k === "stakeholder" ? "Type" : "Rating", k === "stakeholder" ? "Responsible for" : "Detail", k === "stakeholder" ? "Position" : "Evidence", "Status", ""]}
               rows={rows.map((r) => [
                 <strong>{r.title}</strong>,
                 k === "cadence" ? [r.reference, r.owner].filter(Boolean).join(" · ") || "—" : r.reference || "—",
-                r.detail || "—", r.evidence_note || "—",
+                k === "stakeholder" ? <span>{r.detail || ""}{(r.responsibilities ?? []).map((x: any) => <div key={x.action}><Badge tone="grey">{x.role}</Badge> {x.action}{editable && <button className="link" aria-label={`Remove ${x.action} from ${r.title}`} onClick={() => dropResp(r, x.action)}> remove</button>}</div>)}</span> : r.detail || "—", r.evidence_note || "—",
                 editable ? (
                   <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
                     {(statuses[k] ?? []).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}

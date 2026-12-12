@@ -1035,9 +1035,11 @@ def programme_score(eng, calc):
 
 
 # ---------------------------------------------------------------- governance pack
-GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started"}
+GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started",
+             "stakeholder": "not_engaged"}
 GOV_TEXT = (("detail", 4000), ("evidence_note", 4000), ("reference", 80), ("owner", 200))
-GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"}}
+GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"},
+            "stakeholder": {"committed"}}
 
 
 def gov_dict(x, today=None):
@@ -1046,6 +1048,7 @@ def gov_dict(x, today=None):
     return {"id": x.pk, "kind": x.kind, "title": x.title, "detail": x.detail, "evidence_note": x.evidence_note,
             "reference": x.reference, "owner": x.owner, "status": x.status, "status_label": labels.get(x.status, x.status),
             "due_date": str(x.due_date or ""), "decided_on": str(x.decided_on or ""), "order": x.order,
+            "responsibilities": x.responsibilities or [],
             "overdue": bool(x.due_date and x.due_date < today and x.status not in GOV_GOOD[x.kind] and x.status != "deferred")}
 
 
@@ -1055,7 +1058,48 @@ def governance_pack(eng):
     for x in eng.governance_items.all():
         out[x.kind].append(gov_dict(x))
     summary = {k: {"total": len(v), "settled": sum(i["status"] in GOV_GOOD[k] for i in v)} for k, v in out.items()}
-    return {**out, "summary": summary}
+    return {**out, "summary": summary, "responsibility_gaps": responsibility_gaps(out["stakeholder"])}
+
+
+def responsibility_gaps(stakeholders):
+    """Every action needs exactly one accountable party. Returns the actions that have none, or more than one."""
+    held = {}
+    for st in stakeholders:
+        if st["status"] == "withdrawn":
+            continue
+        for r in st["responsibilities"]:
+            held.setdefault(r["action"], []).append((st["title"], r["role"]))
+    gaps = []
+    for action, rows in held.items():
+        owners = [n for n, role in rows if role == "A"]
+        if len(owners) != 1:
+            gaps.append({"action": action, "accountable": owners, "problem": "No one is accountable" if not owners else "More than one party is accountable"})
+    return gaps
+
+
+def _responsibilities(eng, value):
+    if not isinstance(value, list) or len(value) > 60:
+        cv.fail("responsibilities", "Send a list of responsibilities.")
+    valid = {c for c, _ in GovernanceItem.ROLES}
+    out, seen = [], set()
+    for r in value:
+        if not isinstance(r, dict):
+            cv.fail("responsibilities", "Each responsibility needs an action and a role.")
+        iv = r.get("intervention")
+        action = cv.text(r.get("action"), "responsibilities", 300)
+        if iv not in (None, ""):
+            i = eng.interventions.filter(pk=cv.integer(iv, "responsibilities", 1, blank_ok=False)).first()
+            if i is None:
+                cv.fail("responsibilities", "That intervention is not part of this assessment.")
+            action = action or i.action[:300]
+        if not action:
+            cv.fail("responsibilities", "Say which action each responsibility is for.")
+        role = cv.choice(r.get("role"), "responsibilities", sorted(valid))
+        if action.lower() in seen:
+            cv.fail("responsibilities", f"'{action}' is listed twice for one stakeholder.")
+        seen.add(action.lower())
+        out.append({"action": action, "role": role, "intervention": int(iv) if iv not in (None, "") else None})
+    return out
 
 
 @transaction.atomic
@@ -1073,6 +1117,10 @@ def save_governance_item(user, eng, data, item=None):
     for f, limit in GOV_TEXT:
         if f in data:
             setattr(item, f, cv.text(data[f], f, limit))
+    if "responsibilities" in data:
+        if item.kind != "stakeholder":
+            cv.fail("responsibilities", "Only a stakeholder carries responsibilities.")
+        item.responsibilities = _responsibilities(eng, data["responsibilities"])
     if "status" in data:
         item.status = cv.choice(data["status"], "status", [c for c, _ in GovernanceItem.STATUSES[item.kind]])
         if item.kind == "decision":

@@ -44,3 +44,37 @@ def test_governance_pack_reaches_the_snapshot_and_report(world, eng):
     assert "Governance pack" in heads and "Decision sheet" in heads
     old = {k: v for k, v in data.items() if k != "governance"}
     builder.full_report(old, False)  # older snapshots still render
+
+
+def test_stakeholders_carry_a_role_per_action_and_gaps_are_flagged(world, eng):
+    from apps.delivery.models import Intervention
+    from apps.reports import builder
+    a = api(world.assessor)
+    iv = Intervention.objects.create(engagement_id=eng["id"], kind="recommendation", action="Obtain the municipal waste permit", status="approved", priority="P1", vcam_stage=2)
+    s1 = a.post(u(eng, "governance/"), {"kind": "stakeholder", "title": "Greater Letaba Municipality", "reference": "Municipality",
+                                        "detail": "Issues the permit"}, format="json").json()
+    assert s1["status"] == "not_engaged" and s1["responsibilities"] == []
+    s2 = a.post(u(eng, "governance/"), {"kind": "stakeholder", "title": "Hub owner", "reference": "Enterprise"}, format="json").json()
+    url = lambda x: u(eng, f"governance/{x['id']}/")
+    assert a.patch(url(s1), {"responsibilities": [{"intervention": iv.pk, "role": "C"}]}, format="json").status_code == 200
+    assert a.get(u(eng, "governance/")).json()["responsibility_gaps"][0]["problem"] == "No one is accountable"
+    assert a.patch(url(s2), {"responsibilities": [{"intervention": iv.pk, "role": "A"}]}, format="json").status_code == 200
+    pack = a.get(u(eng, "governance/")).json()
+    assert pack["responsibility_gaps"] == [] and pack["stakeholder"][1]["responsibilities"][0]["action"] == "Obtain the municipal waste permit"
+    # a second accountable party is a gap again
+    a.patch(url(s1), {"responsibilities": [{"intervention": iv.pk, "role": "A"}]}, format="json")
+    assert a.get(u(eng, "governance/")).json()["responsibility_gaps"][0]["problem"] == "More than one party is accountable"
+    for bad in ([{"action": "x", "role": "Z"}], [{"role": "R"}], [{"action": "x", "role": "R"}, {"action": "X", "role": "A"}], "no",
+                [{"intervention": 99999, "role": "R"}]):
+        assert a.patch(url(s1), {"responsibilities": bad}, format="json").status_code == 400, bad
+    risk = a.post(u(eng, "governance/"), {"kind": "design_risk", "title": "r"}, format="json").json()
+    assert a.patch(url(risk), {"responsibilities": []}, format="json").status_code == 400  # only stakeholders
+    assert a.patch(url(s1), {"status": "committed"}, format="json").json()["status_label"] == "Committed in writing"
+    assert a.get(u(eng, "governance/")).json()["summary"]["stakeholder"] == {"total": 2, "settled": 1}
+    score_all(world.assessor, eng["id"])
+    assert _approve(world, eng["id"]).status_code == 200
+    data = Snapshot.objects.filter(engagement_id=eng["id"]).latest("id").data
+    text = " ".join(str(b) for b in builder.full_report(data, False).blocks)
+    assert "Stakeholders and responsibilities" in text and "1 of 2 stakeholders have committed" in text and "Obtain the municipal waste permit (A)" in text
+    old = {**data, "governance": {k: v for k, v in data["governance"].items() if k not in ("stakeholder", "responsibility_gaps")}}
+    builder.full_report(old, False)

@@ -685,7 +685,7 @@ def milestones_section(doc, data):
 def governance_section(doc, data):
     """The governance pack: design versus evidence, planned deliverables, cadence, and the decision sheet to sign."""
     g = data.get("governance")
-    if not g or not any(g.get(k) for k in ("deliverable", "design_risk", "decision", "cadence")):
+    if not g or not any(g.get(k) for k in ("deliverable", "design_risk", "decision", "cadence", "stakeholder")):
         return
     doc.h1("Governance pack")
     sm = g["summary"]
@@ -705,6 +705,22 @@ def governance_section(doc, data):
         doc.h2("Governance cadence")
         doc.table(["How often", "Forum", "What happens", "Status"],
                   [[x["reference"] or "—", x["owner"] or "—", x["title"] + (": " + x["detail"] if x["detail"] else ""), x["status_label"]] for x in g["cadence"]])
+    sts = g.get("stakeholder") or []
+    if sts:
+        doc.h2("Stakeholders and responsibilities")
+        sm2 = g["summary"].get("stakeholder", {"settled": 0, "total": len(sts)})
+        doc.p(f"{sm2['settled']} of {sm2['total']} stakeholders have committed in writing. R = does the work, A = accountable, C = consulted, I = informed.")
+        doc.table(["Stakeholder", "Type", "What they are responsible for", "Position", "Status"],
+                  [[x["title"], x["reference"] or "—",
+                    "; ".join(f"{r['action']} ({r['role']})" for r in x["responsibilities"]) or (x["detail"] or "—"),
+                    x["evidence_note"] or "—", x["status_label"]] for x in sts])
+        active = [x for x in sts if x["status"] != "withdrawn" and x["responsibilities"]]
+        actions = sorted({r["action"] for x in active for r in x["responsibilities"]})
+        if actions and len(active) <= 6:
+            doc.table(["Action"] + [x["title"] for x in active],
+                      [[a] + [next((r["role"] for r in x["responsibilities"] if r["action"] == a), "—") for x in active] for a in actions])
+        for gp in g.get("responsibility_gaps") or []:
+            doc.p(f"{gp['action']}: {gp['problem'].lower()}" + (f" ({', '.join(gp['accountable'])})." if gp["accountable"] else "."))
     if g["decision"]:
         doc.h2("Decision sheet")
         doc.p("For completion at the review meeting. Each decision links to the indicators or gates it affects, so its effect on the rating can be traced.")

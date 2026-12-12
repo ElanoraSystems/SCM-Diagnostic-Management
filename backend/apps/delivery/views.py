@@ -447,7 +447,8 @@ class Governance(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
         return R({**s.governance_pack(eng), "kinds": [{"code": c, "label": n} for c, n in GovernanceItem.KINDS],
-                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()}})
+                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()},
+                  "roles": [{"code": c, "label": n} for c, n in GovernanceItem.ROLES]})
 
     def post(self, request, pk):
         eng = load(request, pk, staff=True)
