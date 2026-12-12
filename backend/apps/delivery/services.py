@@ -666,8 +666,8 @@ def snapshot_extras(eng):
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
             "qualitative": qual_pack(eng), "envelope": support_envelope(eng, ("approved",)),
-            "market": market_map(eng) if is_programme(eng) else None,
-            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
+            "market": market_map(eng),
+            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -1471,6 +1471,40 @@ def delete_supply_area(user, eng, a):
     asvc.ensure_editable(eng)
     AuditLog.record(user, "supply_area_delete", a, {"name": a.name})
     a.delete()
+
+
+def hub_site_dict(x):
+    return {"id": x.pk, "name": x.name, "address": x.address, "municipality": x.municipality, "district": x.district,
+            "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade}
+
+
+def save_hub_site(user, eng, data, x=None):
+    """An enterprise's own site: where it trades from. A programme's sites belong on its site register."""
+    from apps.assessments.models import Site
+
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if is_programme(eng):
+        cv.fail("engagement", "A programme's sites are kept on its site register.")
+    x = x or Site(engagement=eng)
+    if x.pk is None or "name" in data:
+        x.name = cv.text(data.get("name"), "name", 200, required=True)
+    for f, n in (("address", 300), ("municipality", 120), ("district", 120)):
+        if f in data:
+            setattr(x, f, cv.text(data[f], f, n))
+    if "geocode_grade" in data:
+        x.geocode_grade = cv.choice(data["geocode_grade"] or "", "geocode_grade", ["", "A", "B", "C"])
+    _coords(data, x)
+    x.save()
+    AuditLog.record(user, "hub_site", x, {"name": x.name})
+    return x
+
+
+def delete_hub_site(user, eng, x):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "hub_site_delete", x, {"name": x.name})
+    x.delete()
 
 
 def save_market_model(user, eng, data):

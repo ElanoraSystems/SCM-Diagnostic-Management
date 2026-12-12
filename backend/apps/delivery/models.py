@@ -557,6 +557,14 @@ class MarketModel(models.Model):
     target_income_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     operating_cost_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     price_source = models.CharField(max_length=300, blank=True)
+    # Hub economics: what a trip costs, what the material costs to buy, and which scenarios to show. Blank means not entered.
+    cost_per_km = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    trips_per_month = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    purchase_price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    target_volume_kg_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    capture_scenarios = models.JSONField(default=list, blank=True)  # percentages; blank = 1, 2.5 and 5
+    price_points = models.JSONField(default=list, blank=True)       # rand per kg to test; blank = the price above
+    load_sizes = models.JSONField(default=list, blank=True)         # kg per trip; blank = 250, 500, 1000 and 1500
     note = models.TextField(blank=True)
 
 

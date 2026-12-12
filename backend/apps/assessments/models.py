@@ -72,6 +72,9 @@ class Site(models.Model):
     address = models.CharField(max_length=300, blank=True)
     lat = models.FloatField(null=True, blank=True)
     lon = models.FloatField(null=True, blank=True)
+    municipality = models.CharField(max_length=120, blank=True)  # matched to a supply area in the market module
+    district = models.CharField(max_length=120, blank=True)
+    geocode_grade = models.CharField(max_length=1, blank=True)  # A street address, B village or suburb, C nearest town (about 10 km)
 
 
 class Response(models.Model):

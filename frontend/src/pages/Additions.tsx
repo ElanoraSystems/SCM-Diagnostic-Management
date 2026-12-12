@@ -577,6 +577,58 @@ const BAND_LABEL: Record<string, string> = { near: "Near", mid: "Middle distance
 const BAND_TONE: Record<string, string> = { near: "green", mid: "amber", far: "red", no_buyer: "grey", not_located: "grey" };
 
 /** Market mapping: where each site is, which buyers are in reach, whether the area supplies enough, and break-even. */
+function HubForm({ onSubmit, busy }: { onSubmit: (e: FormEvent<HTMLFormElement>) => void; busy: boolean }) {
+  return (
+    <form className="form-grid" onSubmit={onSubmit}>
+      <Field label="Site"><input name="name" required maxLength={200} placeholder="e.g. the container or depot" /></Field>
+      <Field label="Municipality" hint="Matches a supply estimate below"><input name="municipality" maxLength={120} /></Field>
+      <Field label="District"><input name="district" maxLength={120} /></Field>
+      <Field label="Latitude"><input name="lat" type="number" step="any" /></Field>
+      <Field label="Longitude"><input name="lon" type="number" step="any" /></Field>
+      <Field label="Position is"><select name="geocode_grade" defaultValue=""><option value="">—</option><option value="A">A street address</option><option value="B">B village or suburb</option><option value="C">C nearest town</option></select></Field>
+      <div className="form-actions span2"><button disabled={busy}>Add site</button></div>
+    </form>
+  );
+}
+
+/** What one hub's market means in rand and kilograms. Every number is the entered assumptions worked through. */
+function HubEconomics({ m }: { m: any }) {
+  return (
+    <>
+      {m.rows.map((r: any) => {
+        const e = r.economics;
+        return (
+          <div key={r.id} className="card tight">
+            <h3>{r.name}{r.municipality ? ` (${r.municipality})` : ""}</h3>
+            {e.supply.length > 0 && (
+              <>
+                <p className="muted">The area generates an estimated {Number(e.generation_t_year).toLocaleString()} tonnes a year{e.generation_basis ? ` (${e.generation_basis})` : ""}. Generated is not contracted: these are the amounts a site would handle at each capture rate.</p>
+                <Table head={["Capture", "Tonnes a year", "Tonnes a month", ...(e.supply[0].gross.map((g: any) => `Sales a month at R${g.price}/kg`))]}
+                  rows={e.supply.map((x: any) => [`${x.pct}%`, x.tonnes_year.toLocaleString(), x.tonnes_month.toLocaleString(), ...x.gross.map((g: any) => rand(g.amount))])} />
+              </>
+            )}
+            {e.trip_cost != null && (
+              <>
+                <p>A round trip to {r.nearest} costs about <strong>{rand(e.trip_cost)}</strong> ({r.km * 2} km). Per kilogram:</p>
+                <Table head={["Load (kg)", "Transport per kg"]} rows={e.loads.map((x: any) => [x.kg.toLocaleString(), `R${x.per_kg.toFixed(2)}`])} />
+              </>
+            )}
+            {e.break_even.length > 0 && (
+              <>
+                <p className="muted">Monthly load that covers the target income and running costs{e.includes_transport ? " plus transport" : " (transport not included: no distance or rate yet)"}:</p>
+                <Table head={["Selling price (R/kg)", "Break-even load (kg a month)"]} rows={e.break_even.map((b: any) => [b.price.toFixed(2), b.kg ? b.kg.toLocaleString() : "Never: price does not exceed the cost of the material"])} />
+                {e.ratio != null && <p>The area supplies <strong>{e.ratio}×</strong> the break-even load at the capture rate entered{e.ratio < 1 ? ". Below 1 means it cannot supply enough." : "."}</p>}
+              </>
+            )}
+            {e.ambition?.times_reference != null && <Alert tone="amber">The income and volume wanted imply R{e.ambition.implied_price.toLocaleString()} a kilogram, {e.ambition.times_reference}× the reference price of R{e.ambition.reference_price}. At that price {e.ambition.kg_needed.toLocaleString()} kg a month would be needed.</Alert>}
+            {!e.supply.length && !e.break_even.length && e.trip_cost == null && <p className="muted">Enter the assumptions below, a supply estimate for the municipality and a buyer with a position to see the economics.</p>}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export function MarketMap({ eng }: { eng: any }) {
   const q = useLoad<any>(`engagements/${eng.id}/market/`);
   const act = useAction();
@@ -585,7 +637,9 @@ export function MarketMap({ eng }: { eng: any }) {
   const model = q.data?.model;
   const buyers: any[] = q.data?.buyers ?? [];
   const supply: any[] = q.data?.supply ?? [];
-  const sites = useLoad<any>(`engagements/${eng.id}/programme-sites/`);
+  const hub = eng.edition !== "programme";
+  const sitePath = hub ? "market/hub/" : "programme-sites/";
+  const sites = useLoad<any>(`engagements/${eng.id}/${sitePath}`);
   const run = (fn: () => Promise<any>, ok: string) => act.run(() => fn().then(() => { q.reload(); sites.reload(); }), ok);
   const form = (path: string, ok: string, conv?: (b: any) => any) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -597,14 +651,19 @@ export function MarketMap({ eng }: { eng: any }) {
     e.preventDefault();
     run(() => api(`engagements/${eng.id}/market/`, { method: "PUT", body: Object.fromEntries(new FormData(e.currentTarget).entries()) }), "Assumptions saved");
   };
-  const patchSite = (id: number, body: any) => run(() => api(`engagements/${eng.id}/programme-sites/${id}/`, { method: "PATCH", body }), "Saved");
+  const patchSite = (id: number, body: any) => run(() => api(`engagements/${eng.id}/${sitePath}${id}/`, { method: "PATCH", body }), "Saved");
+  const addHub = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    run(() => api(`engagements/${eng.id}/market/hub/`, { method: "POST", body: Object.fromEntries([...new FormData(f).entries()].filter(([, v]) => v !== "")) }).then(() => f.reset()), "Site added");
+  };
   async function del(path: string, what: string) {
     if (await confirmBox("Delete this?", what, "Delete", true)) run(() => api(`engagements/${eng.id}/market/${path}`, { method: "DELETE" }), "Deleted");
   }
-  if (q.data && !m && !(sites.data?.sites ?? []).length) return <section className="card"><h2>Market mapping</h2><p className="muted">Register the host sites on the Sites tab first.</p></section>;
+  if (q.data && !m && !(sites.data?.sites ?? []).length) return <section className="card"><h2>Market mapping</h2>{hub ? <p className="muted">Add the site this enterprise trades from, below, to measure its distance to buyers and work out its economics.</p> : <p className="muted">Register the host sites on the Sites tab first.</p>}{hub && editable && <HubForm onSubmit={addHub} busy={act.busy} />}</section>;
   return (
     <section className="card">
-      <h2>Market mapping</h2>
+      <h2>{hub ? "Market and economics" : "Market mapping"}</h2>
       <p className="muted">Distances are straight-line distance × a road factor, so they are estimates. Give each site a position and its grade: A street address, B village or suburb, C nearest town.</p>
       <Alert>{q.error || act.error}</Alert>
       {m && (
@@ -618,7 +677,9 @@ export function MarketMap({ eng }: { eng: any }) {
         </>
       )}
 
-      <h3>Site positions</h3>
+      {hub && m && <HubEconomics m={m} />}
+      <h3>{hub ? "Where the enterprise trades from" : "Site positions"}</h3>
+      {hub && editable && <HubForm onSubmit={addHub} busy={act.busy} />}
       <Table empty="No sites." head={["Site", "Municipality", "Latitude", "Longitude", "Grade"]}
         rows={(sites.data?.sites ?? []).map((s: any) => [<strong>{s.name}</strong>,
           editable ? <input defaultValue={s.municipality} onBlur={(e) => e.target.value !== s.municipality && patchSite(s.id, { municipality: e.target.value })} /> : s.municipality || "—",
@@ -637,6 +698,13 @@ export function MarketMap({ eng }: { eng: any }) {
           <Field label="Target income a month (R)"><input name="target_income_monthly" type="number" step="0.01" defaultValue={model.target_income_monthly ?? ""} /></Field>
           <Field label="Running costs a month (R)"><input name="operating_cost_monthly" type="number" step="0.01" defaultValue={model.operating_cost_monthly ?? ""} /></Field>
           <Field label="Where the price comes from"><input name="price_source" defaultValue={model.price_source} /></Field>
+          <Field label="Transport cost (R per km)" hint="Round trip = twice the distance to the nearest specialist buyer"><input name="cost_per_km" type="number" step="0.01" min="0" defaultValue={model.cost_per_km ?? ""} /></Field>
+          <Field label="Trips a month"><input name="trips_per_month" type="number" step="0.5" min="0" defaultValue={model.trips_per_month ?? ""} /></Field>
+          <Field label="Cost of the material (R per kg)" hint="Leave blank if it is free"><input name="purchase_price_per_kg" type="number" step="0.01" min="0" defaultValue={model.purchase_price_per_kg ?? ""} /></Field>
+          <Field label="Volume the owner wants (kg a month)" hint="Checked against the income wanted"><input name="target_volume_kg_monthly" type="number" min="0" defaultValue={model.target_volume_kg_monthly ?? ""} /></Field>
+          <Field label="Capture rates to show (%)" hint="Comma separated"><input name="capture_scenarios" defaultValue={(model.capture_scenarios ?? []).join(", ")} /></Field>
+          <Field label="Prices to test (R per kg)" hint="Comma separated; blank uses the price above"><input name="price_points" defaultValue={(model.price_points ?? []).join(", ")} /></Field>
+          <Field label="Load sizes (kg per trip)" hint="Comma separated"><input name="load_sizes" defaultValue={(model.load_sizes ?? []).join(", ")} /></Field>
           <div className="form-actions span2"><button disabled={act.busy}>Save assumptions</button></div>
         </form>
       )}

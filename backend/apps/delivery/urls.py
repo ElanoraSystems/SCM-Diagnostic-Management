@@ -30,6 +30,8 @@ urlpatterns = [
     path(E + "qualitative/contradictions/", v.Contradictions.as_view()),
     path(E + "qualitative/contradictions/<int:rid>/", v.ContradictionOne.as_view()),
     path(E + "market/", v.Market.as_view()),
+    path(E + "market/hub/", v.HubSites.as_view()),
+    path(E + "market/hub/<int:sid>/", v.HubSiteOne.as_view()),
     path(E + "market/buyers/", v.Buyers.as_view()),
     path(E + "market/buyers/<int:bid>/", v.BuyerOne.as_view()),
     path(E + "market/supply/", v.SupplyAreas.as_view()),

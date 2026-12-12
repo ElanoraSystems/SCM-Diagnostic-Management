@@ -258,6 +258,8 @@ def funder_brief(data, draft):
     doc.h2("Top findings")
     doc.bullets([f"{x['title']}: {x['implication'] or x['symptom']}" for x in data.get("findings", [])[:4]] or ["No findings recorded."])
     envelope_section(doc, data)
+    if (data.get("market") or {}).get("scope") == "hub":
+        hub_market_section(doc, data)
     doc.h2("Conditions precedent")
     cond = [g for g in data["gates"] if g["status"] == "conditional"]
     doc.bullets([f"{g['code']}: {g['condition']}" for g in cond] or ["None recorded."])
@@ -360,11 +362,63 @@ def qualitative_section(doc, data):
                     "Resolved" if c["resolved"] else "To resolve"] for c in cn])
 
 
+def hub_market_section(doc, data):
+    """Market and economics for an enterprise's own site: distance to a buyer, what the area generates, what a trip costs
+    and what monthly load covers the costs. Every figure is the entered assumption worked through; nothing is a forecast."""
+    m = data["market"]
+    mo = m["model"]
+    doc.h1("Market and economics")
+    for r in m["rows"]:
+        doc.h2(r["name"] + (f" ({r['municipality']})" if r["municipality"] else ""))
+        e = r["economics"]
+        if not r["located"]:
+            doc.p("This site has no recorded position, so its distance to a buyer could not be measured.")
+        elif r["km"] is not None:
+            doc.p(f"The nearest specialist buyer on the register is {r['nearest']}, an estimated {r['km']} km by road "
+                  f"({'near' if r['band'] == 'near' else 'a middle distance' if r['band'] == 'mid' else 'far'}; the limits are {m['near_km']} and {m['far_km']} km).")
+        else:
+            doc.p("No specialist buyer with a recorded position is on the register, so no distance could be measured." +
+                  (f" The nearest buyer of any kind is {r['nearest_any']}, about {r['km_any']} km away." if r["nearest_any"] else ""))
+        if e["supply"]:
+            doc.p(f"The area generates an estimated {e['generation_t_year']:,.0f} tonnes a year" + (f" ({e['generation_basis']})" if e["generation_basis"] else "") +
+                  ". Generated material is not contracted supply: the rows below show what a site would handle at each capture rate.")
+            prices = [g["price"] for g in e["supply"][0]["gross"]]
+            doc.table(["Capture", "Tonnes a year", "Tonnes a month"] + [f"Sales a month at R{p:g}/kg" for p in prices],
+                      [[f"{x['pct']:g}%", f"{x['tonnes_year']:,.2f}", f"{x['tonnes_month']:,.2f}"] + [_rand(g["amount"]) for g in x["gross"]] for x in e["supply"]])
+        elif r["municipality"]:
+            doc.p("No supply estimate matches this site's municipality, so capture scenarios are not shown.")
+        if e["trip_cost"] is not None:
+            doc.p(f"A round trip of {r['km'] * 2} km at R{float(mo['cost_per_km']):,.2f} a km costs about {_rand(e['trip_cost'])}. The cost per kilogram falls as the load grows:")
+            doc.table(["Load (kg)", "Transport cost per kg"], [[f"{x['kg']:,}", f"R{x['per_kg']:,.2f}"] for x in e["loads"]])
+        elif mo["cost_per_km"] and r["km"] is None:
+            doc.p("Transport is not costed because no distance to a specialist buyer could be measured.")
+        if e["break_even"]:
+            doc.p("Monthly load that covers the target income and running costs entered" +
+                  (f", plus {float(mo['trips_per_month'] or 1):g} trip(s) a month" if e["includes_transport"] else ", before any transport") +
+                  (f", with material bought at R{float(mo['purchase_price_per_kg']):,.2f}/kg" if mo.get("purchase_price_per_kg") else ", with material obtained free") + ":")
+            doc.table(["Selling price (R/kg)", "Break-even load (kg a month)"],
+                      [[f"{b['price']:,.2f}", f"{b['kg']:,.0f}" if b["kg"] else "Never: the price does not exceed the cost of the material"] for b in e["break_even"]])
+            if e["ratio"] is not None:
+                doc.p(f"At a {float(mo['capture_pct']):g}% capture rate the area supplies {e['ratio']:g} times the break-even load" +
+                      (" (a ratio below 1 means the area cannot supply enough)." if e["ratio"] < 1 else "."))
+        a = e["ambition"]
+        if a and a["times_reference"] is not None:
+            doc.p(f"The ambition entered, {_rand(mo['target_income_monthly'])} a month from {float(mo['target_volume_kg_monthly']):,.0f} kg, implies R{a['implied_price']:,.2f} for every kilogram, "
+                  f"{a['times_reference']:g} times the reference price of R{a['reference_price']:,.2f}. At the reference price, {a['kg_needed']:,.0f} kg a month would be needed.")
+    if mo.get("price_source"):
+        doc.note("Price source: " + mo["price_source"])
+    doc.h2("Limits")
+    for lim in m["limits"] + ["Capture rates, prices and costs are assumptions entered for this assessment; they are scenarios, not forecasts."]:
+        doc.p(lim)
+
+
 def market_section(doc, data):
     """Market mapping: distance to buyers, supply, break-even. Absent when no sites are registered."""
     m = data.get("market")
     if not m:
         return
+    if m.get("scope") == "hub":
+        return hub_market_section(doc, data)
     c, rows = m["counts"], m["rows"]
     located = [r for r in rows if r["located"]]
     doc.h1("Market mapping")

@@ -9,7 +9,7 @@ from rest_framework.response import Response as R
 from rest_framework.views import APIView
 
 from apps.assessments import services as asvc
-from apps.assessments.models import Engagement, Status
+from apps.assessments.models import Engagement, Site, Status
 from apps.assessments.views import load
 from apps.core.security import is_staff, mask, require_role, require_staff
 
@@ -576,6 +576,29 @@ class Market(APIView):
     def put(self, request, pk):
         eng = load(request, pk, staff=True)
         return R(s.model_dict(s.save_market_model(request.user, eng, request.data)))
+
+
+class HubSites(APIView):
+    """An enterprise's own site or sites, the starting points for its market and economics."""
+
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"sites": [s.hub_site_dict(x) for x in eng.sites.all()]})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.hub_site_dict(s.save_hub_site(request.user, eng, request.data)), status=201)
+
+
+class HubSiteOne(APIView):
+    def patch(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        return R(s.hub_site_dict(s.save_hub_site(request.user, eng, request.data, get_object_or_404(Site, pk=sid, engagement=eng))))
+
+    def delete(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        s.delete_hub_site(request.user, eng, get_object_or_404(Site, pk=sid, engagement=eng))
+        return R(status=204)
 
 
 class Buyers(APIView):

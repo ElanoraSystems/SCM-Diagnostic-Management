@@ -12,7 +12,7 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
   const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
   return (
     <>
-      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"], ["governance", "Governance pack"], ["qualitative", "Qualitative themes"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ...(eng.edition === "programme" ? [["sites", "Sites"] as [string, string], ["compliance", "Compliance tracker"] as [string, string], ["market", "Market mapping"] as [string, string]] : [])]} active={tab} onChange={setTab} /></div>
+      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"], ["governance", "Governance pack"], ["qualitative", "Qualitative themes"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ...(eng.edition === "programme" ? [["sites", "Sites"] as [string, string], ["compliance", "Compliance tracker"] as [string, string], ["market", "Market mapping"] as [string, string]] : [["market", "Market and economics"] as [string, string]])]} active={tab} onChange={setTab} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
       {tab === "gates" && <Gates eng={eng} />}
