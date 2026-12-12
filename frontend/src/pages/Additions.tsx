@@ -356,11 +356,18 @@ export function Roadmap({ eng }: { eng: any }) {
     e.preventDefault();
     post("checkpoints/", Object.fromEntries([...new FormData(e.currentTarget).entries()].filter(([, v]) => v !== "")), "Checkpoint added", e.currentTarget);
   }
+  const [kind, setKind] = useState("measure");
+  const all: any[] = d?.measures ?? [];
+  const grad = all.filter((m) => m.kind === "graduation");
+  const stages = all.filter((m) => m.kind === "funnel");
   function addMeasure(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    const targets = Object.fromEntries(cps.map((c) => [String(c.id), String(fd.get(`t:${c.id}`) ?? "")]).filter(([, v]) => v));
-    post("measures/", { name: fd.get("name"), baseline: fd.get("baseline"), targets }, "Measure added", e.currentTarget);
+    const body: any = { name: fd.get("name"), baseline: fd.get("baseline"), kind };
+    if (kind === "measure") body.targets = Object.fromEntries(cps.map((c) => [String(c.id), String(fd.get(`t:${c.id}`) ?? "")]).filter(([, v]) => v));
+    if (kind === "graduation") body.criterion = fd.get("criterion");
+    if (kind === "funnel") { body.count = fd.get("count") === "" ? null : Number(fd.get("count")); if (fd.get("goal") !== "") body.goal = Number(fd.get("goal")); body.nested = fd.get("nested") === "on"; }
+    post("measures/", body, "Added", e.currentTarget);
   }
   return (
     <section className="card">
@@ -395,19 +402,46 @@ export function Roadmap({ eng }: { eng: any }) {
           c.projected ? `${round1(c.projected.ehi)} (${c.projected.class})` : "—",
           editable ? <button className="link" onClick={() => del(`checkpoints/${c.id}/`, c.title)}>Delete</button> : ""])} />
 
-      <h3>Proposed targets by checkpoint</h3>
-      {editable && cps.length > 0 && (
+      <h3>Measures, graduation criteria and activation stages</h3>
+      {editable && (
         <form className="form-grid" onSubmit={addMeasure}>
-          <Field label="Measure"><input name="name" required maxLength={200} placeholder="e.g. Sites fully authorised" /></Field>
-          <Field label="Today"><input name="baseline" maxLength={200} /></Field>
-          {cps.map((c) => <Field key={c.id} label={c.title}><input name={`t:${c.id}`} maxLength={200} /></Field>)}
-          <div className="form-actions span2"><button disabled={act.busy}>Add measure</button></div>
+          <Field label="Kind"><select value={kind} onChange={(e) => setKind(e.target.value)}><option value="measure">Target by checkpoint</option><option value="graduation">Graduation criterion</option><option value="funnel">Activation stage</option></select></Field>
+          <Field label={kind === "funnel" ? "Stage" : "Measure"}><input name="name" required maxLength={200} placeholder={kind === "graduation" ? "e.g. Cash flow" : kind === "funnel" ? "e.g. Buyers engaged" : "e.g. Sites fully authorised"} /></Field>
+          <Field label={kind === "graduation" ? "Position today" : "Today"}><input name="baseline" maxLength={200} /></Field>
+          {kind === "graduation" && <Field label="What must be true" hint="e.g. Three consecutive months of positive cash flow"><input name="criterion" required maxLength={300} /></Field>}
+          {kind === "funnel" && <>
+            <Field label="Count now"><input name="count" type="number" min={0} required /></Field>
+            <Field label="Goal"><input name="goal" type="number" min={0} /></Field>
+            <label className="inline span2"><input type="checkbox" name="nested" /> Counted out of the stage before it (leave off if these are separate measures)</label>
+          </>}
+          {kind === "measure" && cps.map((c) => <Field key={c.id} label={c.title}><input name={`t:${c.id}`} maxLength={200} /></Field>)}
+          <div className="form-actions span2"><button disabled={act.busy}>Add</button></div>
         </form>
       )}
       <Table empty="No measures yet."
         head={["Measure", "Today", ...cps.map((c) => c.title), ""]}
-        rows={(d?.measures ?? []).map((m: any) => [<strong>{m.name}</strong>, m.baseline || "—", ...cps.map((c) => m.targets?.[String(c.id)] || "—"),
+        rows={all.filter((m) => m.kind === "measure").map((m: any) => [<strong>{m.name}</strong>, m.baseline || "—", ...cps.map((c) => m.targets?.[String(c.id)] || "—"),
           editable ? <button className="link" onClick={() => del(`measures/${m.id}/`, m.name)}>Delete</button> : ""])} />
+      {grad.length > 0 && (
+        <>
+          <h3>Graduation criteria</h3>
+          <p className="muted">{grad.filter((m) => m.met).length} of {grad.length} met. Support is withdrawn only when every criterion is met.</p>
+          <Table head={["Criterion", "Position today", "Met", ""]}
+            rows={grad.map((m) => [<span><strong>{m.name}</strong><div><small>{m.criterion}</small></div></span>, m.baseline || "—",
+              <label className="inline"><input type="checkbox" aria-label={`${m.name} met`} checked={m.met} disabled={!editable} onChange={(e) => patch(`measures/${m.id}/`, { met: e.target.checked })} /> {m.met ? `Met${m.met_on ? " " + m.met_on : ""}` : "Not yet"}</label>,
+              editable ? <button className="link" onClick={() => del(`measures/${m.id}/`, m.name)}>Delete</button> : ""])} />
+        </>
+      )}
+      {stages.length > 0 && (
+        <>
+          <h3>Activation stages</h3>
+          <Table head={["Stage", "Now", "Goal", "Conversion", ""]}
+            rows={stages.map((m, i) => [<strong>{m.name}</strong>,
+              editable ? <input type="number" min={0} defaultValue={m.count ?? 0} aria-label={`${m.name} count`} onBlur={(e) => Number(e.target.value) !== m.count && patch(`measures/${m.id}/`, { count: Number(e.target.value) })} /> : m.count,
+              m.goal ?? "—", m.nested && i > 0 && stages[i - 1].count ? `${Math.round((m.count / stages[i - 1].count) * 100)}% of the stage before` : "—",
+              editable ? <button className="link" onClick={() => del(`measures/${m.id}/`, m.name)}>Delete</button> : ""])} />
+        </>
+      )}
     </section>
   );
 }

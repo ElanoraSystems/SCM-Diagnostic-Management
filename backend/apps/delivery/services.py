@@ -1122,7 +1122,8 @@ def checkpoint_dict(c):
 
 
 def measure_dict(m):
-    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order}
+    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order, "kind": m.kind,
+            "criterion": m.criterion, "met": m.met, "met_on": str(m.met_on or ""), "count": m.count, "goal": m.goal, "nested": m.nested}
 
 
 def roadmap(eng):
@@ -1207,6 +1208,29 @@ def save_measure(user, eng, data, m=None):
         m.name = cv.text(data.get("name"), "name", 200, required=True)
     if "baseline" in data:
         m.baseline = cv.text(data["baseline"], "baseline", 200)
+    if "kind" in data:
+        m.kind = cv.choice(data["kind"], "kind", [c for c, _ in RoadmapMeasure.KINDS])
+    if "criterion" in data:
+        m.criterion = cv.text(data["criterion"], "criterion", 300)
+    if m.kind == "graduation" and not m.criterion:
+        cv.fail("criterion", "State what must be true for the enterprise to graduate, e.g. three months of positive cash flow.")
+    for f in ("count", "goal"):
+        if f in data:
+            setattr(m, f, cv.integer(data[f], f, 0, 10_000_000))
+    for f in ("met", "nested"):
+        if f in data:
+            if not isinstance(data[f], bool):
+                cv.fail(f, "Send true or false.")
+            setattr(m, f, data[f])
+    if m.kind == "funnel" and m.count is None:
+        cv.fail("count", "Enter how many there are now at this stage.")
+    if "met_on" in data:
+        m.met_on = cv.day(data["met_on"], "met_on")
+    if m.kind == "graduation":
+        if m.met and not m.met_on:
+            m.met_on = timezone.localdate()
+        if not m.met:
+            m.met_on = None
     if "targets" in data:
         t = data["targets"]
         ids = {str(i) for i in eng.checkpoints.values_list("pk", flat=True)}

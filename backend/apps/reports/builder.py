@@ -647,11 +647,39 @@ def roadmap_section(doc, data):
         doc.table(["Checkpoint", "Date", "Interventions due by then", "Projected index"],
                   [[c["title"] + (f" ({c['note']})" if c["note"] else ""), c["date"], str(c["interventions"]),
                     f"{c['projected']['ehi']:g} ({c['projected']['class']})" if c.get("projected") else "—"] for c in cps])
-        ms = rm.get("measures") or []
+        ms = [m for m in rm.get("measures") or [] if m.get("kind", "measure") == "measure"]
         if ms:
             doc.h2("Proposed targets by checkpoint")
             doc.table(["Measure", "Today"] + [c["title"] for c in cps],
                       [[m["name"], m["baseline"] or "—"] + [m["targets"].get(str(c["id"]), "—") for c in cps] for m in ms])
+
+
+def milestones_section(doc, data):
+    """Graduation criteria and activation stages, recorded as roadmap measures. Absent when none were entered."""
+    ms = (data.get("roadmap") or {}).get("measures") or []
+    grad = [m for m in ms if m.get("kind") == "graduation"]
+    stages = [m for m in ms if m.get("kind") == "funnel"]
+    if not grad and not stages:
+        return
+    doc.h1("Graduation and activation")
+    if grad:
+        done = sum(1 for m in grad if m["met"])
+        doc.h2("Graduation criteria")
+        doc.p(f"{done} of {len(grad)} criteria are met. Graduation is earned: support is withdrawn only when every criterion is met and evidenced.")
+        doc.table(["Criterion", "Position today", "Status"],
+                  [[(m["name"] + ": " if m["name"] else "") + m["criterion"], m["baseline"] or "Not recorded",
+                    "Met" + (f" on {m['met_on']}" if m["met_on"] else "") if m["met"] else "Not yet met"] for m in grad])
+    if stages:
+        doc.h2("Activation stages")
+        rows, top = [], stages[0]["count"]
+        for i, m in enumerate(stages):
+            share = ""
+            if m["nested"] and i and stages[i - 1]["count"]:
+                share = f"{m['count'] / stages[i - 1]['count'] * 100:.0f}% of the stage before"
+            rows.append([m["name"], str(m["count"]), "—" if m["goal"] is None else str(m["goal"]), share or "—"])
+        doc.table(["Stage", "Now", "Goal", "Conversion"], rows)
+        if not any(m["nested"] for m in stages):
+            doc.note("These are separate measures and are not assumed to be steps of one funnel: a site counted at one stage need not be counted at another.")
 
 
 def governance_section(doc, data):
@@ -850,6 +878,7 @@ def full_report(data, draft):
     qualitative_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
+    milestones_section(doc, data)
     photo_plates_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])

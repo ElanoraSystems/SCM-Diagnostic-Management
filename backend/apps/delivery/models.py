@@ -450,6 +450,16 @@ class RoadmapMeasure(models.Model):
     baseline = models.CharField(max_length=200, blank=True)
     targets = models.JSONField(default=dict, blank=True)
     order = models.PositiveIntegerField(default=0)
+    # What sort of measure this is: an ordinary target by checkpoint, a condition that must hold before an enterprise
+    # graduates from support, or one stage of an activation funnel with a count against a goal.
+    KINDS = (("measure", "Target by checkpoint"), ("graduation", "Graduation criterion"), ("funnel", "Activation stage"))
+    kind = models.CharField(max_length=12, choices=KINDS, default="measure")
+    criterion = models.CharField(max_length=300, blank=True)  # graduation: what must be true, in the assessors' words
+    met = models.BooleanField(default=False)
+    met_on = models.DateField(null=True, blank=True)
+    count = models.PositiveIntegerField(null=True, blank=True)  # activation stage: how many now
+    goal = models.PositiveIntegerField(null=True, blank=True)   # activation stage: how many wanted
+    nested = models.BooleanField(default=False)  # activation stage: counted out of the stage before it
 
     class Meta:
         ordering = ["order", "id"]
