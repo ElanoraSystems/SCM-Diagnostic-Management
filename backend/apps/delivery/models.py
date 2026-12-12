@@ -145,6 +145,11 @@ class Intervention(models.Model):
     kpi = models.CharField(max_length=300, blank=True)
     validation_method = models.CharField(max_length=300, blank=True)
     cost_range = models.CharField(max_length=100, blank=True)
+    # The support envelope: what this action is budgeted at, which line of the envelope it sits under, and what must be
+    # shown before the money is released. A budget is a proposal for the funder to approve, never a grant.
+    cost_zar = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    funding_line = models.CharField(max_length=80, blank=True)
+    release_condition = models.CharField(max_length=300, blank=True)
     benefit = models.TextField(blank=True)
     equipment_risk = models.BooleanField(default=False)
     market_linkage = models.BooleanField(default=False)

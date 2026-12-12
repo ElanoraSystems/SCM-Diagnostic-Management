@@ -1,6 +1,7 @@
 import { FormEvent, useRef, useState } from "react";
 
 import { api, round1, useLoad, useLookups } from "../api";
+import { SupportEnvelope } from "./Additions";
 import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
@@ -168,6 +169,7 @@ function Interventions({ eng, editable }: { eng: any; editable: boolean }) {
       </div>
       <p className="muted">Precedence: critical-risk containment, then evidence insufficiency, then validated cause, then maturity-based. Every intervention carries a VCAM stage. The system proposes; the consultant decides and records why.</p>
       <Alert>{act.error || list.error}</Alert>
+      {isStaff() && <SupportEnvelope eng={eng} stamp={JSON.stringify((list.data ?? []).map((i) => [i.id, i.status, i.cost_zar, i.funding_line, i.release_condition]))} />}
       {(list.data ?? []).map((i) => <InterventionRow key={i.id + i.status + (i.ips_score ?? "")} eng={eng} i={i} editable={editable} reload={list.reload} />)}
     </section>
   );
@@ -183,7 +185,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
   const save = () =>
     act.run(() => api(url, { method: "PATCH", body: {
       action: v.action, owner: v.owner, start_date: v.start_date || null, due_date: v.due_date || null, kpi: v.kpi, validation_method: v.validation_method,
-      containment_action: v.containment_action, benefit: v.benefit, cost_range: v.cost_range, alternatives: v.alternatives,
+      containment_action: v.containment_action, benefit: v.benefit, cost_range: v.cost_range, cost_zar: v.cost_zar === "" ? null : v.cost_zar, funding_line: v.funding_line, release_condition: v.release_condition, alternatives: v.alternatives,
       ...(stage !== i.vcam_stage ? { vcam_stage: stage, vcam_reason: reason } : {}),
       ...Object.fromEntries(IPS.map(([k]) => [`ips_${k}`, v[`ips_${k}`] === "" ? null : v[`ips_${k}`]])),
     } }).then(reload), "Saved");
@@ -217,6 +219,9 @@ function InterventionRow({ eng, i, editable, reload }: any) {
         <Field label="Success KPI"><input disabled={ro} value={v.kpi ?? ""} onChange={(e) => set("kpi", e.target.value)} /></Field>
         <Field label="Validation method"><input disabled={ro} value={v.validation_method ?? ""} onChange={(e) => set("validation_method", e.target.value)} /></Field>
         <Field label="Cost range (only if evidenced)"><input disabled={ro} value={v.cost_range ?? ""} onChange={(e) => set("cost_range", e.target.value)} /></Field>
+        <Field label="Budget (R)" hint="Leave blank if not yet costed; blank is never counted as zero"><input disabled={ro} type="number" min="0" step="0.01" value={v.cost_zar ?? ""} onChange={(e) => set("cost_zar", e.target.value)} /></Field>
+        <Field label="Funding line" hint="The line of the support envelope this belongs under"><input disabled={ro} maxLength={80} value={v.funding_line ?? ""} onChange={(e) => set("funding_line", e.target.value)} /></Field>
+        <Field label="Released only when" hint="Evidence needed before the money is released"><input disabled={ro} maxLength={300} value={v.release_condition ?? ""} onChange={(e) => set("release_condition", e.target.value)} /></Field>
         <Field label="Benefit assumption"><input disabled={ro} value={v.benefit ?? ""} onChange={(e) => set("benefit", e.target.value)} /></Field>
       </div>
       <details open={target || undefined}>

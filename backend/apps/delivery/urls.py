@@ -51,6 +51,7 @@ urlpatterns = [
     path(E + "interventions/", v.Interventions.as_view()),
     path(E + "interventions/<int:iid>/", v.InterventionOne.as_view()),
     path(E + "interventions/<int:iid>/decide/", v.InterventionDecide.as_view()),
+    path(E + "envelope/", v.Envelope.as_view()),
     path(E + "kpis/", v.KPIs.as_view()),
     path(E + "flow/", v.Flow.as_view()),
     path(E + "beneficiaries/", v.Beneficiaries.as_view()),

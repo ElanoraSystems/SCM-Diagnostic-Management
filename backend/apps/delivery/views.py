@@ -37,7 +37,7 @@ MRESP = ("version", "stance", "text", "committed_action", "owner", "due_date", "
 IV = ("kind", "indicator_code", "action", "rationale", "alternatives", "vcam_stage", "vcam_reason", "ips_strategic",
       "ips_stakeholder", "ips_urgency", "ips_feasibility", "ips_dependency", "ips_risk", "ips_value", "ips_score",
       "priority", "override_p1", "containment_action", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
-      "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
+      "cost_zar", "funding_line", "release_condition", "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
 
 
 def iv_dict(i):
@@ -205,6 +205,12 @@ class InterventionOne(APIView):
         eng = load(request, pk, staff=True)
         return R(iv_dict(s.update_intervention(request.user, get_object_or_404(Intervention, pk=iid, engagement=eng),
                                                request.data)))
+
+
+class Envelope(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.support_envelope(eng))
 
 
 class InterventionDecide(APIView):

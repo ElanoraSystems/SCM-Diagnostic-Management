@@ -464,10 +464,29 @@ export function ComplianceTracker({ eng }: { eng: any }) {
   );
 }
 
-const rand = (v: any) => {
+export const rand = (v: any) => {
   const n = Number(v);
   return Math.abs(n) >= 1_000_000 ? `R${(n / 1_000_000).toFixed(2)}m` : Math.abs(n) >= 10_000 ? `R${Math.round(n / 1000).toLocaleString()}k` : `R${Math.round(n).toLocaleString()}`;
 };
+
+/** The proposed support envelope: budgets on the recommended actions, grouped by funding line. Reloads when `stamp` changes. */
+export function SupportEnvelope({ eng, stamp }: { eng: any; stamp: string }) {
+  const q = useLoad<any>(`engagements/${eng.id}/envelope/`, [stamp]);
+  const e = q.data;
+  if (!e || !e.priced) return <p className="muted">No action carries a budget yet. Add one under each action to build the support envelope.</p>;
+  return (
+    <div className="card tight">
+      <h3>Proposed support envelope</h3>
+      <p className="muted">A proposal for the funder to approve, not a cash grant. Budgets are planning figures until quotations are obtained. Rejected actions are left out.</p>
+      <span className="badges">
+        <Badge tone="blue">Total: {rand(e.total)}</Badge><Badge tone="green">Approved: {rand(e.approved)}</Badge><Badge tone="amber">Proposed: {rand(e.proposed)}</Badge>
+        <Badge tone="neutral">Released against evidence: {rand(e.conditional)}</Badge>{e.unpriced ? <Badge tone="amber">{e.unpriced} without a budget</Badge> : null}
+      </span>
+      {e.requested != null && <p>The client asked for {rand(e.requested)}; the envelope is {rand(Math.abs(Number(e.against_request)))} {Number(e.against_request) > 0 ? "above" : Number(e.against_request) < 0 ? "below" : "equal to"} the request.</p>}
+      <Table head={["Funding line", "Actions", "Amount", "Released against evidence"]} rows={e.lines.map((r: any) => [r.line, r.actions, rand(r.amount), Number(r.conditional) ? rand(r.conditional) : "No condition"])} />
+    </div>
+  );
+}
 
 /** Spend and unit costs: money by phase and category, the counts it is divided by, and how far the figures can be trusted. */
 export function Spend({ eng }: { eng: any }) {

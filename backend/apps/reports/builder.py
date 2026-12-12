@@ -257,6 +257,7 @@ def funder_brief(data, draft):
     doc.bullets([f"Critical gap open: {g}" for g in gaps] or ["No critical gaps are open."])
     doc.h2("Top findings")
     doc.bullets([f"{x['title']}: {x['implication'] or x['symptom']}" for x in data.get("findings", [])[:4]] or ["No findings recorded."])
+    envelope_section(doc, data)
     doc.h2("Conditions precedent")
     cond = [g for g in data["gates"] if g["status"] == "conditional"]
     doc.bullets([f"{g['code']}: {g['condition']}" for g in cond] or ["None recorded."])
@@ -414,6 +415,30 @@ def _rand(v):
     if abs(v) >= 10_000:
         return f"R{v / 1000:,.0f}k"
     return f"R{v:,.0f}"
+
+
+def envelope_section(doc, data):
+    """The proposed support envelope; absent when no action carries a budget."""
+    e = data.get("envelope")
+    if not e or not e["priced"]:
+        return
+    doc.h1("Proposed support envelope")
+    doc.p(f"Total {_rand(e['total'])} across {e['priced']} approved actions. This is a proposed service and resource envelope for the funder to "
+          "approve, not a cash grant. Amounts are planning budgets until quotations are obtained and eligibility is verified.")
+    doc.table(["Funding line", "Actions", "Amount", "Released against evidence"],
+              [[r["line"], r["actions"], _rand(r["amount"]), _rand(r["conditional"]) if float(r["conditional"]) else "No condition"]
+               for r in e["lines"]] + [["Total", e["priced"], _rand(e["total"]), _rand(e["conditional"])]])
+    if e.get("requested") is not None:
+        diff = float(e["against_request"])
+        doc.p(f"The client asked for {_rand(e['requested'])}. The envelope is {_rand(abs(diff))} "
+              f"{'above' if diff > 0 else 'below' if diff < 0 else 'equal to'} the request." if diff else
+              f"The client asked for {_rand(e['requested'])}; the envelope equals the request.")
+    held = [i for i in e["items"] if i["release_condition"]]
+    if held:
+        doc.h2("Release conditions")
+        doc.table(["Action", "Amount", "Released only when"], [[i["action"][:90], _rand(i["amount"]), i["release_condition"]] for i in held])
+    if e["unpriced"]:
+        doc.p(f"{e['unpriced']} approved actions carry no budget and are not included in the total.")
 
 
 def spend_section(doc, data):
@@ -736,6 +761,7 @@ def full_report(data, draft):
     doc.exhibit("Containment first, then capability, planning, resources and performance", "Longer-term items follow the approved sequencing rules.")
     doc.figure(charts.gantt([(i["action"], "30" if i["containment"] else ("60" if i["priority"] == "P2" else "90" if i["priority"] == "P3" else "long"), i["stage"])
                              for i in ivs][:14]))
+    envelope_section(doc, data)
     doc.h1("Value case")
     doc.p("Benefit assumptions are shown only where supported by evidence. Liquidity and profit effects are reported separately.")
     doc.table(["Action", "Benefit assumption", "Cost range"], [[i["action"][:80], i["benefit"] or "Not quantified", i["cost"] or "Not quantified"] for i in ivs[:10]])

@@ -198,6 +198,12 @@ def update_intervention(user, iv, data):
     for k in ("start_date", "due_date"):
         if k in data:
             setattr(iv, k, cv.day(data[k], k))
+    if "cost_zar" in data:
+        iv.cost_zar = cv.decimal(data["cost_zar"], "cost_zar")
+    if "funding_line" in data:
+        iv.funding_line = cv.text(data["funding_line"], "funding_line", 80)
+    if "release_condition" in data:
+        iv.release_condition = cv.text(data["release_condition"], "release_condition", 300)
     if iv.start_date and iv.due_date and iv.due_date < iv.start_date:
         cv.fail("due_date", "The due date cannot be before the start date.")
     if "vcam_stage" in data and int(data["vcam_stage"]) != iv.vcam_stage:
@@ -216,6 +222,42 @@ def update_intervention(user, iv, data):
     if "depends_on" in data:
         iv.depends_on.set(Intervention.objects.filter(engagement=iv.engagement, pk__in=data["depends_on"]).exclude(pk=iv.pk))
     return iv
+
+
+def support_envelope(eng, statuses=("proposed", "approved")):
+    """The proposed support envelope: every recommended action that carries a budget, grouped by funding line, with how
+    much of it is released only against evidence. Rejected actions are left out. A budget is a proposal for the funder
+    to approve, not a grant; actions without a budget are counted, never priced at zero."""
+    ivs = list(eng.interventions.filter(status__in=statuses).order_by("funding_line", "id"))
+    lines, items = {}, []
+    total = approved = proposed = conditional = Decimal("0")
+    unpriced = 0
+    for i in ivs:
+        if i.cost_zar is None:
+            unpriced += 1
+            continue
+        c = i.cost_zar
+        key = i.funding_line.strip() or "Unassigned"
+        row = lines.setdefault(key, {"line": key, "amount": Decimal("0"), "actions": 0, "conditional": Decimal("0")})
+        row["amount"] += c
+        row["actions"] += 1
+        total += c
+        if i.status == "approved":
+            approved += c
+        else:
+            proposed += c
+        if i.release_condition:
+            row["conditional"] += c
+            conditional += c
+        items.append({"id": i.pk, "action": i.action, "line": key, "amount": str(c), "status": i.status, "priority": i.priority,
+                      "release_condition": i.release_condition})
+    req = eng.funding_requested_zar
+    return {"total": str(total), "approved": str(approved), "proposed": str(proposed), "conditional": str(conditional),
+            "unpriced": unpriced, "priced": len(items),
+            "lines": sorted(({**r, "amount": str(r["amount"]), "conditional": str(r["conditional"])} for r in lines.values()),
+                            key=lambda r: -Decimal(r["amount"])),
+            "items": items, "requested": None if req is None else str(req),
+            "against_request": None if req is None else str(total - req)}
 
 
 def sequencing_blockers(iv):
@@ -623,7 +665,7 @@ def snapshot_extras(eng):
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
-            "qualitative": qual_pack(eng),
+            "qualitative": qual_pack(eng), "envelope": support_envelope(eng, ("approved",)),
             "market": market_map(eng) if is_programme(eng) else None,
             "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
