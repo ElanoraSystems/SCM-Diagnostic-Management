@@ -69,9 +69,21 @@ export function Overlays() {
 }
 
 /* ------------------------------------------------------------------ building blocks */
+/** Arrow keys, Home and End move between tabs, as screen-reader users expect of a tab list. */
+function tabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+  if (!keys.includes(e.key)) return;
+  const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+  const i = tabs.indexOf(document.activeElement as HTMLElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const n = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  tabs[n].focus(); tabs[n].click();
+}
+
 export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; active: string; onChange: (k: string) => void }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={tabKeys}>
       {tabs.map(([k, label]) => (
         <button key={k} role="tab" aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
           {label}
@@ -87,7 +99,7 @@ const STATE_WORD: Record<TabState, string> = { empty: "nothing entered yet", sta
 /** Tabs gathered under short headings, each with a small marker saying whether anything has been entered (never colour alone). */
 export function GroupedTabs({ groups, active, onChange, states }: { groups: { label: string; tabs: [string, string][] }[]; active: string; onChange: (k: string) => void; states?: Record<string, TabState> }) {
   return (
-    <div className="tab-groups" role="tablist">
+    <div className="tab-groups" role="tablist" onKeyDown={tabKeys}>
       {groups.filter((g) => g.tabs.length).map((g) => (
         <div key={g.label} className="tab-group">
           <span className="tab-group-label">{g.label}</span>
@@ -154,7 +166,7 @@ export function Table({ head, rows, onRow, empty, hint }: { head: string[]; rows
             </tr>
           )}
           {rows.map((r, i) => (
-            <tr key={i} className={onRow ? "clickable" : ""} onClick={onRow ? () => onRow(i) : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+            <tr key={i} className={onRow ? "clickable" : ""} onClick={onRow ? () => onRow(i) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onRow(i); } } : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
           ))}
         </tbody>
       </table>

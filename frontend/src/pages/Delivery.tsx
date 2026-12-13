@@ -331,7 +331,7 @@ function Plans({ eng }: { eng: any }) {
                 <div key={st}><h4>{STAGES[st]}</h4>
                   <Table head={["Action", "Horizon", "Owner", "Due", "Status"]} rows={rows.map((a: any) => [a.title, a.horizon, a.owner || "—", a.target_date || "—",
                     isStaff() && can("assessor", "engagement_lead") ? (
-                      <select value={a.status} onChange={(e) => api(`engagements/${eng.id}/plans/${p.id}/actions/${a.id}/`, { method: "PATCH", body: { status: e.target.value } }).then(plans.reload)}>
+                      <select aria-label={`Status of ${a.title}`} value={a.status} onChange={(e) => api(`engagements/${eng.id}/plans/${p.id}/actions/${a.id}/`, { method: "PATCH", body: { status: e.target.value } }).then(plans.reload)}>
                         {["planned", "in_progress", "done", "blocked"].map((s) => <option key={s}>{s}</option>)}
                       </select>) : a.status])} />
                 </div>

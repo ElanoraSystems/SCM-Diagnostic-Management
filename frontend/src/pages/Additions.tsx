@@ -118,7 +118,7 @@ export function AuthoredRisks({ eng }: { eng: any }) {
           r.containment || r.mitigation || "—", r.owner || "—",
           r.due_date ? <span>{r.due_date}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span> : "—",
           editable ? (
-            <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+            <select aria-label={`Status of ${r.title ?? r.name ?? "this row"}`} value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
               <option value="open">Open</option><option value="mitigating">Being mitigated</option><option value="closed">Closed</option>
             </select>
           ) : r.status,
@@ -167,7 +167,7 @@ export function EvidenceRequests({ eng }: { eng: any }) {
           r.due_date ? <span>{r.due_date}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span> : "—",
           r.indicator_codes.length ? r.indicator_codes.map((c: string) => <Badge key={c} tone={r.unlocks.includes(c) ? "amber" : "grey"}>{c}</Badge>) : "—",
           editable ? (
-            <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+            <select aria-label={`Status of ${r.title ?? r.name ?? "this row"}`} value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
               <option value="open">Outstanding</option><option value="received">Received</option><option value="waived">Not needed</option>
             </select>
           ) : r.status,
@@ -253,7 +253,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
         head={["Site", "District", "Activity", "Authorisations", "Barriers", "Enterprise assessment", "Inspected", ""]}
         rows={rows.map((r) => [
           <strong>{r.name}</strong>, r.district || "—",
-          editable ? <select value={r.activity} onChange={(e) => patch(r.id, { activity: e.target.value })}>{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : ACTIVITY_LABEL[r.activity],
+          editable ? <select aria-label={`Activity at ${r.name}`} value={r.activity} onChange={(e) => patch(r.id, { activity: e.target.value })}>{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> : ACTIVITY_LABEL[r.activity],
           <span>{auths.map((a) => <div key={a.code}><small className="muted">{a.label}: </small>{AUTH_LABEL[r.authorisations?.[a.code]?.status ?? "not_started"]}</div>)}</span>,
           r.barriers.length ? r.barriers.map((c: string) => <Badge key={c} tone="amber">{barrierOptions.find((b) => b.code === c)?.label ?? c}</Badge>) : "—",
           <span>
@@ -262,7 +262,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
             </select> : (r.enterprise ? r.enterprise.name : "—")}
             {r.enterprise && <div><small>{r.enterprise.headline ?? "No classification yet"}{r.enterprise.ehi != null ? ` · EHI ${r.enterprise.ehi}` : ""}</small>{r.enterprise.name_mismatch && <Badge tone="amber">Name differs: confirm</Badge>}</div>}
           </span>,
-          editable ? <input type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
+          editable ? <input aria-label={`${r.name} inspected`} type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",
         ])} />
     </section>
@@ -362,7 +362,7 @@ export function Governance({ eng }: { eng: any }) {
                 k === "cadence" ? [r.reference, r.owner].filter(Boolean).join(" · ") || "—" : r.reference || "—",
                 k === "stakeholder" ? <span>{r.detail || ""}{(r.responsibilities ?? []).map((x: any) => <div key={x.action}><Badge tone="grey">{x.role}</Badge> {x.action}{editable && <button className="link" aria-label={`Remove ${x.action} from ${r.title}`} onClick={() => dropResp(r, x.action)}> remove</button>}</div>)}</span> : r.detail || "—", r.evidence_note || "—",
                 editable ? (
-                  <select value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
+                  <select aria-label={`Status of ${r.title ?? r.name ?? "this row"}`} value={r.status} onChange={(e) => patch(r.id, { status: e.target.value })}>
                     {(statuses[k] ?? []).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
                   </select>
                 ) : <span>{r.status_label}{r.overdue ? <Badge tone="red">overdue</Badge> : null}</span>,
@@ -518,13 +518,13 @@ export function ComplianceTracker({ eng }: { eng: any }) {
             rows={t.rows.map((r: any) => [
               <span><strong>{r.name}</strong>{r.district ? <small className="muted"> · {r.district}</small> : null}</span>,
               ...t.authorisations.map((a: any) => editable ? (
-                <select style={{ minWidth: 130 }} value={r.authorisations[a.code].status} onChange={(e) => patch(r.id, { authorisations: { [a.code]: { status: e.target.value } } })}>
+                <select aria-label={`${a.label} authorisation at ${r.name}`} style={{ minWidth: 130 }} value={r.authorisations[a.code].status} onChange={(e) => patch(r.id, { authorisations: { [a.code]: { status: e.target.value } } })}>
                   {states.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
                 </select>
               ) : (states.find((o) => o.code === r.authorisations[a.code].status)?.label ?? "—")),
               editable ? <input style={{ minWidth: 160 }} defaultValue={r.gating_issue} onBlur={(e) => e.target.value !== r.gating_issue && patch(r.id, { gating_issue: e.target.value })} /> : (r.gating_issue || "—"),
               editable ? (
-                <select style={{ minWidth: 170 }} value={r.primary_blocker} onChange={(e) => patch(r.id, { primary_blocker: e.target.value })}>
+                <select aria-label={`Main barrier at ${r.name}`} style={{ minWidth: 170 }} value={r.primary_blocker} onChange={(e) => patch(r.id, { primary_blocker: e.target.value })}>
                   <option value="">None</option>{barriers.map((b) => <option key={b.code} value={b.code}>{b.label}</option>)}
                 </select>
               ) : (r.primary_blocker_label || "—"),
@@ -765,10 +765,10 @@ export function MarketMap({ eng }: { eng: any }) {
       {hub && editable && <HubForm onSubmit={addHub} busy={act.busy} />}
       <Table empty="No sites." head={["Site", "Municipality", "Latitude", "Longitude", "Grade"]}
         rows={(sites.data?.sites ?? []).map((s: any) => [<strong>{s.name}</strong>,
-          editable ? <input defaultValue={s.municipality} onBlur={(e) => e.target.value !== s.municipality && patchSite(s.id, { municipality: e.target.value })} /> : s.municipality || "—",
-          editable ? <input type="number" step="any" defaultValue={s.lat ?? ""} onBlur={(e) => String(s.lat ?? "") !== e.target.value && patchSite(s.id, { lat: e.target.value })} /> : s.lat ?? "—",
-          editable ? <input type="number" step="any" defaultValue={s.lon ?? ""} onBlur={(e) => String(s.lon ?? "") !== e.target.value && patchSite(s.id, { lon: e.target.value })} /> : s.lon ?? "—",
-          editable ? <select value={s.geocode_grade} onChange={(e) => patchSite(s.id, { geocode_grade: e.target.value })}><option value="">—</option><option>A</option><option>B</option><option>C</option></select> : s.geocode_grade || "—"])} />
+          editable ? <input aria-label={`Municipality of ${s.name}`} defaultValue={s.municipality} onBlur={(e) => e.target.value !== s.municipality && patchSite(s.id, { municipality: e.target.value })} /> : s.municipality || "—",
+          editable ? <input aria-label={`Latitude of ${s.name}`} type="number" step="any" defaultValue={s.lat ?? ""} onBlur={(e) => String(s.lat ?? "") !== e.target.value && patchSite(s.id, { lat: e.target.value })} /> : s.lat ?? "—",
+          editable ? <input aria-label={`Longitude of ${s.name}`} type="number" step="any" defaultValue={s.lon ?? ""} onBlur={(e) => String(s.lon ?? "") !== e.target.value && patchSite(s.id, { lon: e.target.value })} /> : s.lon ?? "—",
+          editable ? <select aria-label={`Position grade for ${s.name}`} value={s.geocode_grade} onChange={(e) => patchSite(s.id, { geocode_grade: e.target.value })}><option value="">—</option><option>A</option><option>B</option><option>C</option></select> : s.geocode_grade || "—"])} />
 
       <h3>Assumptions</h3>
       {model && editable && (
@@ -942,7 +942,7 @@ export function QualitativeThemes({ eng }: { eng: any }) {
       )}
       <Table empty="None logged." head={["Topic", "Said", "Record shows", "Reading", "Resolved", ""]}
         rows={(pack?.contradictions ?? []).map((c: any) => [<strong>{c.topic}</strong>, c.said, c.record, c.reading || "—",
-          editable ? <input type="checkbox" checked={c.resolved} onChange={(e) => run(`contradictions/${c.id}/`, "PATCH", { resolved: e.target.checked }, "Saved")} /> : (c.resolved ? "Yes" : "No"),
+          editable ? <input aria-label={`Resolved: ${c.topic}`} type="checkbox" checked={c.resolved} onChange={(e) => run(`contradictions/${c.id}/`, "PATCH", { resolved: e.target.checked }, "Saved")} /> : (c.resolved ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => del(`contradictions/${c.id}/`, c.topic)}>Delete</button> : ""])} />
     </section>
   );

@@ -565,3 +565,4 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .fgroup legend { padding: 0 6px; font-size: 0.78rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .fgroup legend em { text-transform: none; letter-spacing: 0; font-style: normal; font-weight: 500; }
 .fgroup-hint { margin: 0 0 10px; font-size: 0.85rem; }
+tr.clickable:focus-visible { outline: 3px solid var(--blue-500); outline-offset: -3px; }
