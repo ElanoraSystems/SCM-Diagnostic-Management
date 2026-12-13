@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { api, download, errText, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget, useGuided, Term } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget, useGuided, Term, statusLabel } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
@@ -156,7 +156,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
           {can("engagement_lead", "methodology_admin") && <> <a href="#/settings/indicators">Change what is scored in Settings</a></>}
         </div>
       </div>
-      {!editable && <Alert tone="info">This engagement is {eng.status.replace("_", " ")}; scores are read-only.</Alert>}
+      {!editable && <Alert tone="info">This engagement is {statusLabel(eng.status).toLowerCase()}; scores are read-only.</Alert>}
       {editable && prefillable > 0 && (
         <div className="basis">
           <Icon name="info" size={18} />

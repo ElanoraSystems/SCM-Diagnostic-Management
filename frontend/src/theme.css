@@ -711,3 +711,4 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .palette-foot { margin: 8px 4px 0; font-size: 0.78rem; }
 @media print { .palette-wrap, .bulk-bar { display: none !important; } }
 .print-link { margin: 0 0 8px; text-align: right; font-size: 0.86rem; }
+.trend { margin: 4px 0 10px; max-width: 420px; } .trend svg { width: 100%; height: auto; } .trend figcaption { font-size: 0.8rem; }

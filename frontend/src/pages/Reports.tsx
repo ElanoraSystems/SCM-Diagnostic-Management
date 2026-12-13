@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { api, download, niceDate, niceDateTime, useLoad } from "../api";
-import { Alert, Badge, Table, can, isStaff, useAction } from "../ui";
+import { Alert, Badge, Table, statusLabel, can, isStaff, useAction } from "../ui";
 
 const TYPES: [string, string][] = [
   ["owner", "SMME Owner Feedback Brief"],
@@ -55,7 +55,7 @@ export default function Reports({ eng }: { eng: any }) {
         head={["Report", "Status", "Generated", "Snapshot", "Download", ""]}
         rows={(list.data ?? []).map((r) => [
           label[r.type],
-          <span><Badge tone={r.status === "approved" ? "green" : r.status === "superseded" ? "red" : "grey"}>{r.status}</Badge> {r.provisional && <Badge tone="amber">provisional</Badge>}</span>,
+          <span><Badge tone={r.status === "approved" ? "green" : r.status === "superseded" ? "red" : "grey"}>{statusLabel(r.status)}</Badge> {r.provisional && <Badge tone="amber">provisional</Badge>}</span>,
           niceDateTime(r.created_at),
           `#${r.snapshot}`,
           <span>

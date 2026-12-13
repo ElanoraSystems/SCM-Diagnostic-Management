@@ -113,6 +113,9 @@ def test_movement_compares_with_the_previous_round_and_never_changes_scores(worl
     assert any(c["code"] == "D03-G" and c["direction"] == "up" for c in m["changes"])
     assert m["delta"] is not None and m["delta"] > 0
     assert m["summary"]["up"] >= 1 and m["summary"]["down"] == 0
+    h = m["history"]  # trend: the earlier approved round, then the live value
+    assert [x["label"] for x in h] == [Engagement.objects.get(pk=eng["id"]).reference, "Now"]
+    assert h[0]["ehi"] == m["ehi_before"] and h[1]["ehi"] == m["ehi_now"]
 
 
 def test_reports_carry_the_new_sections(world, eng):

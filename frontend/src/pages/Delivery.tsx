@@ -2,7 +2,7 @@ import { FormEvent, useRef, useState } from "react";
 
 import { api, errText, niceDate, round1, useLoad, useLookups } from "../api";
 import { SupportEnvelope } from "./Additions";
-import { Alert, Badge, Field, STAGES, Table, Tabs, Term, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, Badge, Field, STAGES, Table, Tabs, Term, ask, statusLabel, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
@@ -139,7 +139,7 @@ function CauseRow({ eng, f, c, reload, editable }: any) {
   const url = `engagements/${eng.id}/findings/${f.id}/causes/${c.id}/`;
   return (
     <div className="resp">
-      <Badge tone={c.status === "validated" ? "green" : c.status === "rejected" ? "red" : "grey"}>{c.status}</Badge> {c.hypothesis}
+      <Badge tone={c.status === "validated" ? "green" : c.status === "rejected" ? "red" : "grey"}>{statusLabel(c.status)}</Badge> {c.hypothesis}
       <p className="muted">For: {c.supporting || "—"} · Against: {c.contradicting || "—"} · Test: {c.validation_test || "—"} · Result: {c.validation_result || "—"}</p>
       {editable && c.status === "hypothesis" && (
         <div className="row">
@@ -226,7 +226,7 @@ function InterventionRow({ eng, i, editable, reload }: any) {
       <div className="row">
         <Badge tone={i.priority === "P1" ? "red" : i.priority === "P2" ? "amber" : "grey"}>{i.priority || "unrated"}</Badge>
         <Badge tone="blue">{i.kind}</Badge> <strong>{i.indicator_code}</strong>
-        <Badge tone={i.status === "approved" ? "green" : i.status === "rejected" ? "red" : "grey"}>{i.status}</Badge>
+        <Badge tone={i.status === "approved" ? "green" : i.status === "rejected" ? "red" : "grey"}>{statusLabel(i.status)}</Badge>
         {i.ips_score && <span className="muted"><Term k="IPS">Priority score</Term> {round1(i.ips_score)}</span>}
         {i.override_p1 && <Badge tone="red">critical override</Badge>}
       </div>
@@ -345,7 +345,7 @@ function Plans({ eng }: { eng: any }) {
         <Alert>{act.error || plans.error}</Alert>
         {(plans.data ?? []).map((p: any) => (
           <div key={p.id} className="ind">
-            <div className="row"><strong>{p.kind}{p.owner ? ` · ${p.owner}` : ""}</strong> v{p.version} <Badge tone={p.status === "approved" ? "green" : "grey"}>{p.status}</Badge>
+            <div className="row"><strong>{p.kind}{p.owner ? ` · ${p.owner}` : ""}</strong> v{p.version} <Badge tone={p.status === "approved" ? "green" : "grey"}>{statusLabel(p.status)}</Badge>
               {lead && p.status === "draft" && <button className="secondary" onClick={() => act.run(() => api(`engagements/${eng.id}/plans/${p.id}/approve/`, { method: "POST" }).then(() => { plans.reload(); base.reload(); info.reload(); }), "Approved: baseline locked, re-assessments scheduled")}>Approve</button>}
             </div>
             {[2, 3, 4, 5].map((st) => {
