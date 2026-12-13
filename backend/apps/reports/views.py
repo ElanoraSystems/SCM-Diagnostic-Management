@@ -35,7 +35,7 @@ def can_see(user, eng, rtype):
 def rdict(r):
     return {"id": r.pk, "type": r.type, "status": r.status, "template_version": r.template_version,
             "snapshot": r.snapshot_id, "created_at": r.created_at, "approved_at": r.approved_at,
-            "docx_sha256": r.docx_sha256, "pdf_sha256": r.pdf_sha256,
+            "docx_sha256": r.docx_sha256, "pdf_sha256": r.pdf_sha256, "pptx_sha256": r.pptx_sha256,
             "provisional": not r.snapshot.final, "narrative_edits": r.narrative_edits}
 
 
@@ -58,6 +58,8 @@ class Reports(APIView):
         rtype = request.data.get("type")
         if rtype not in TYPE_KEYS:
             raise ValidationError({"type": f"Choose one of {TYPE_KEYS}."})
+        if eng.purpose == "risk" and rtype in ("funder", "investment"):
+            raise ValidationError({"type": "This is a risk and maturity audit with no funding decision, so the funder and investment reports do not apply."})
         snap = eng.snapshots.filter(superseded=False).order_by("-id").first()
         if snap is None:
             raise ValidationError("Reports are generated from an approved snapshot; approve the assessment first.")
@@ -68,12 +70,19 @@ class Reports(APIView):
             plans = [plan_dict(p) for p in eng.plans.filter(status="approved").prefetch_related("actions", "owner")]
             base = getattr(eng, "baseline", None)
             doc = builder.vcam_pack(snap.data, draft, plans, base.data if base else None)
+        elif rtype == "slides":
+            from . import slides
+
+            doc = slides.deck(snap.data, draft)
         else:
             doc = builder.BUILDERS[rtype](snap.data, draft)
-        docx, pdf = render.to_docx(doc), render.to_pdf(doc)
         r = Report(engagement=eng, snapshot=snap, type=rtype, generated_by=request.user)
-        r.docx_path, r.docx_sha256 = _store(f"{eng.reference}-{rtype}.docx", docx)
-        r.pdf_path, r.pdf_sha256 = _store(f"{eng.reference}-{rtype}.pdf", pdf)
+        if rtype == "slides":
+            r.pptx_path, r.pptx_sha256 = _store(f"{eng.reference}-{rtype}.pptx", doc)
+        else:
+            docx, pdf = render.to_docx(doc), render.to_pdf(doc)
+            r.docx_path, r.docx_sha256 = _store(f"{eng.reference}-{rtype}.docx", docx)
+            r.pdf_path, r.pdf_sha256 = _store(f"{eng.reference}-{rtype}.pdf", pdf)
         r.save()
         AuditLog.record(request.user, "report_generated", r, {"type": rtype, "snapshot": snap.pk})
         return R(rdict(r), status=201)
@@ -115,8 +124,10 @@ class ReportDownload(APIView):
             raise PermissionDenied()
         if not is_staff(request.user) and r.status != "approved":
             raise PermissionDenied("Only approved reports can be downloaded.")
-        if fmt not in ("docx", "pdf"):
-            raise ValidationError("Format must be docx or pdf.")
-        path = r.docx_path if fmt == "docx" else r.pdf_path
+        if fmt not in ("docx", "pdf", "pptx"):
+            raise ValidationError("Format must be docx, pdf or pptx.")
+        path = {"docx": r.docx_path, "pdf": r.pdf_path, "pptx": r.pptx_path}[fmt]
+        if not path:
+            raise ValidationError(f"This report has no {fmt} version.")
         AuditLog.record(request.user, "report_download", r, {"format": fmt})
         return FileResponse(default_storage.open(path), as_attachment=True, filename=f"{eng.reference}-{r.type}.{fmt}")

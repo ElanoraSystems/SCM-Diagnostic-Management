@@ -145,6 +145,11 @@ class Intervention(models.Model):
     kpi = models.CharField(max_length=300, blank=True)
     validation_method = models.CharField(max_length=300, blank=True)
     cost_range = models.CharField(max_length=100, blank=True)
+    # The support envelope: what this action is budgeted at, which line of the envelope it sits under, and what must be
+    # shown before the money is released. A budget is a proposal for the funder to approve, never a grant.
+    cost_zar = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    funding_line = models.CharField(max_length=80, blank=True)
+    release_condition = models.CharField(max_length=300, blank=True)
     benefit = models.TextField(blank=True)
     equipment_risk = models.BooleanField(default=False)
     market_linkage = models.BooleanField(default=False)
@@ -371,6 +376,8 @@ class ProgrammeSite(models.Model):
     district = models.CharField(max_length=120, blank=True)
     municipality = models.CharField(max_length=120, blank=True)
     host_site = models.CharField(max_length=200, blank=True)
+    # The enterprise assessment of the business that runs this site, if it has been assessed on its own.
+    enterprise = models.ForeignKey(Engagement, null=True, blank=True, on_delete=models.SET_NULL, related_name="programme_links")
     authorisations = models.JSONField(default=dict, blank=True)  # {code: {"status": ..., "ref": ...}}
     activity = models.CharField(max_length=10, choices=ACTIVITY, default="planned")
     barriers = models.JSONField(default=list, blank=True)
@@ -394,13 +401,16 @@ class GovernanceItem(models.Model):
     must take, and the rhythm of oversight. One register, four kinds, so a pack reads as one document."""
 
     KINDS = (("deliverable", "Planned deliverable"), ("design_risk", "Design risk against evidence"),
-             ("decision", "Decision for the client"), ("cadence", "Governance cadence"))
+             ("decision", "Decision for the client"), ("cadence", "Governance cadence"),
+             ("stakeholder", "Stakeholder and responsibilities"))
+    ROLES = (("R", "Responsible: does the work"), ("A", "Accountable: answers for it"), ("C", "Consulted"), ("I", "Informed"))
     STATUSES = {
         "deliverable": (("not_evidenced", "Not evidenced"), ("draft", "Draft"), ("partly", "Partly delivered"), ("delivered", "Delivered")),
         "design_risk": (("not_in_place", "Not in place"), ("partly", "Partly in place"), ("in_place", "In place"),
                         ("unverified", "Unverified"), ("warning", "Warning sign"), ("materialised", "Materialised")),
         "decision": (("pending", "Awaiting decision"), ("approved", "Approved"), ("amended", "Approved with amendment"), ("deferred", "Deferred")),
         "cadence": (("not_started", "Not started"), ("active", "Active")),
+        "stakeholder": (("not_engaged", "Not yet engaged"), ("engaged", "Engaged"), ("committed", "Committed in writing"), ("withdrawn", "Disengaged")),
     }
 
     engagement = models.ForeignKey(Engagement, on_delete=models.CASCADE, related_name="governance_items")
@@ -413,6 +423,7 @@ class GovernanceItem(models.Model):
     status = models.CharField(max_length=14)
     due_date = models.DateField(null=True, blank=True)
     decided_on = models.DateField(null=True, blank=True)
+    responsibilities = models.JSONField(default=list, blank=True)  # stakeholder: [{"action": text, "role": R|A|C|I, "intervention": id or null}]
     order = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -443,6 +454,16 @@ class RoadmapMeasure(models.Model):
     baseline = models.CharField(max_length=200, blank=True)
     targets = models.JSONField(default=dict, blank=True)
     order = models.PositiveIntegerField(default=0)
+    # What sort of measure this is: an ordinary target by checkpoint, a condition that must hold before an enterprise
+    # graduates from support, or one stage of an activation funnel with a count against a goal.
+    KINDS = (("measure", "Target by checkpoint"), ("graduation", "Graduation criterion"), ("funnel", "Activation stage"))
+    kind = models.CharField(max_length=12, choices=KINDS, default="measure")
+    criterion = models.CharField(max_length=300, blank=True)  # graduation: what must be true, in the assessors' words
+    met = models.BooleanField(default=False)
+    met_on = models.DateField(null=True, blank=True)
+    count = models.PositiveIntegerField(null=True, blank=True)  # activation stage: how many now
+    goal = models.PositiveIntegerField(null=True, blank=True)   # activation stage: how many wanted
+    nested = models.BooleanField(default=False)  # activation stage: counted out of the stage before it
 
     class Meta:
         ordering = ["order", "id"]
@@ -535,6 +556,11 @@ class SupplyArea(models.Model):
     district = models.CharField(max_length=120, blank=True)
     tonnes_per_year = models.DecimalField(max_digits=12, decimal_places=2)
     basis = models.CharField(max_length=300, blank=True)
+    # Who lives there, entered with where the figures came from. All optional.
+    population = models.PositiveIntegerField(null=True, blank=True)
+    households = models.PositiveIntegerField(null=True, blank=True)
+    poverty_pct = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    context_source = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["district", "name"]
@@ -552,6 +578,14 @@ class MarketModel(models.Model):
     target_income_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     operating_cost_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     price_source = models.CharField(max_length=300, blank=True)
+    # Hub economics: what a trip costs, what the material costs to buy, and which scenarios to show. Blank means not entered.
+    cost_per_km = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    trips_per_month = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    purchase_price_per_kg = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    target_volume_kg_monthly = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    capture_scenarios = models.JSONField(default=list, blank=True)  # percentages; blank = 1, 2.5 and 5
+    price_points = models.JSONField(default=list, blank=True)       # rand per kg to test; blank = the price above
+    load_sizes = models.JSONField(default=list, blank=True)         # kg per trip; blank = 250, 500, 1000 and 1500
     note = models.TextField(blank=True)
 
 

@@ -1,7 +1,7 @@
 import { round1, useLoad } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
-import { Movement, Robustness } from "./Additions";
+import { Movement, Robustness, TradingCard } from "./Additions";
 
 const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
 const bandOf = (s: number) => (s >= 90 ? "Transformational" : s >= 80 ? "Advanced" : s >= 60 ? "Established" : s >= 40 ? "Developing" : s >= 20 ? "Vulnerable" : "Critical");
@@ -31,7 +31,7 @@ export default function Dashboard({ eng }: { eng: any }) {
     );
   }
   if (c.status !== "ok" && c.tier !== 1) {
-    return <section className="card"><EmptyState icon="chart" title="Nothing to show yet" text="Score some indicators in the Assessment tab and the dashboard fills in." /></section>;
+    return <><section className="card"><EmptyState icon="chart" title="Nothing to show yet" text="Score some indicators in the Assessment tab and the dashboard fills in." /></section>{eng.edition !== "programme" && <TradingCard eng={eng} tile={d.data.trading} onSaved={d.reload} />}</>;
   }
 
   const domains: [string, any][] = Object.entries(c.domains ?? {});
@@ -60,15 +60,17 @@ export default function Dashboard({ eng }: { eng: any }) {
             <div className="kpis">
               <Kpi label="Enterprise Health Index" value={num(c.ehi)} />
               <Kpi label="Coverage" value={c.coverage ? Number(c.coverage) * 100 : null} suffix="%" />
-              <Kpi label="Funding Readiness" value={num(c.fri)} />
-              <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>
-              <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>
+              {eng.purpose !== "risk" && <Kpi label="Funding Readiness" value={num(c.fri)} />}
+              {eng.purpose !== "risk" && <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>}
+              {eng.purpose !== "risk" && <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>}
               <Kpi label="Total maturity gap" value={num(c.total_gap)} decimals={0} />
             </div>
             {(c.open_critical_gaps ?? []).length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}. See Risk and actions for what each one means and the fix. These cap the classification and need containment first.</Alert>}
           </>
         )}
       </section>
+
+      {eng.edition !== "programme" && <TradingCard eng={eng} tile={d.data.trading} onSaved={d.reload} />}
 
       <div className="grid2">
         <section className="card">

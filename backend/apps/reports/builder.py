@@ -162,16 +162,27 @@ def glance(doc, data):
     cards = [{"label": "EHI", "value": "n/a" if c.get("ehi") is None else f(c["ehi"]), "sub": headline(data)},
              {"label": "Coverage", "value": "n/a" if cov is None else f"{f(cov * 100)}%", "sub": "of weighted indicators scored",
               "tone": "neutral" if cov is None else ("good" if cov >= 0.8 else "warn")},
-             {"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")},
+             *([] if _risk_only(data) else [{"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")}]),
              {"label": "Open critical gaps", "value": len(gaps), "sub": "must be contained first" if gaps else "none open",
               "tone": "bad" if gaps else "good"}]
+    tr = data.get("trading")
+    if tr:
+        cards.append({"label": "Trading", "value": tr["status_label"] or "Not recorded",
+                      "sub": ("confirmed by inspection" if tr["confirmed"] else "reported by the owner" if tr["basis"] else "")
+                             + (f" · latest month R{float(tr['latest_revenue']):,.0f}" if tr["latest_revenue"] else "")})
     doc.kpis(cards)
     if cov is not None:
         doc.progress("Assessment coverage", cov, f"{f(cov * 100)}% (80% needed)", "good" if cov >= 0.8 else "warn", mark=0.8)
     if c.get("ehi") is not None:
         doc.progress("Enterprise Health Index", float(c["ehi"]) / 100, f"{f(c['ehi'])} of 100", "info")
-    if c.get("fri") is not None:
+    if c.get("fri") is not None and not _risk_only(data):
         doc.progress("Funding Readiness Index", float(c["fri"]) / 100, f"{f(c['fri'])} of 100", "info")
+
+
+def _risk_only(data):
+    """A risk and maturity audit has no funding decision, so gates and funding readiness are left out. Snapshots approved
+    before this setting existed carry no purpose and read as funding."""
+    return (data.get("engagement") or {}).get("purpose") == "risk"
 
 
 def gates_chart(doc, data):
@@ -257,6 +268,9 @@ def funder_brief(data, draft):
     doc.bullets([f"Critical gap open: {g}" for g in gaps] or ["No critical gaps are open."])
     doc.h2("Top findings")
     doc.bullets([f"{x['title']}: {x['implication'] or x['symptom']}" for x in data.get("findings", [])[:4]] or ["No findings recorded."])
+    envelope_section(doc, data)
+    if (data.get("market") or {}).get("scope") == "hub":
+        hub_market_section(doc, data)
     doc.h2("Conditions precedent")
     cond = [g for g in data["gates"] if g["status"] == "conditional"]
     doc.bullets([f"{g['code']}: {g['condition']}" for g in cond] or ["None recorded."])
@@ -359,11 +373,120 @@ def qualitative_section(doc, data):
                     "Resolved" if c["resolved"] else "To resolve"] for c in cn])
 
 
+def _plate_image(p):
+    """The stored photo, scaled down and re-encoded as JPEG. Re-encoding drops EXIF data, which can carry the GPS position and
+    the camera owner. None when the file is gone or is not an image."""
+    import io
+
+    from django.core.files.storage import default_storage
+    from PIL import Image, ImageOps
+
+    try:
+        with default_storage.open(p["file_path"]) as fh:
+            raw = fh.read()
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        im.thumbnail((1000, 1000))
+        out = io.BytesIO()
+        im.convert("RGB").save(out, format="JPEG", quality=82)
+        return out.getvalue()
+    except Exception:
+        return None
+
+
+def photo_plates_section(doc, data):
+    """Photographs the assessment team chose to show. Only open images with a caption reach the snapshot."""
+    rows = data.get("plates") or []
+    if not rows:
+        return
+    doc.h1("Photographic plates")
+    doc.p("Photographs taken or collected during the assessment. Only images marked open are shown; none shows an identifiable person, "
+          "and no position data is printed.")
+    missing = []
+    for n, p in enumerate(rows, 1):
+        jpg = _plate_image(p)
+        if jpg is None:
+            missing.append(p["title"])
+            continue
+        meta = " · ".join(x for x in (p["location"], p["date"], ("Source: " + p["source"]) if p["source"] else "") if x)
+        doc.blocks.append({"t": "plate", "jpg": jpg, "caption": f"Plate {n}. {p['caption']}", "sub": meta})
+    if missing:
+        doc.p("The image file could not be read for: " + ", ".join(missing) + ".")
+
+
+def _context_line(doc, c):
+    if not c:
+        return
+    bits = []
+    if c["population"] is not None:
+        bits.append(f"{c['population']:,} people")
+    if c["households"] is not None:
+        bits.append(f"{c['households']:,} households" + (f" ({c['persons_per_household']:g} people each)" if c["persons_per_household"] else ""))
+    if c["poverty_pct"] is not None:
+        bits.append(f"{c['poverty_pct']:g}% of people living in poverty")
+    line = f"{c['area']}: " + ", ".join(bits) + "."
+    if c["kg_per_person_year"] is not None:
+        line += f" The generation estimate works out at {c['kg_per_person_year']:g} kg per person a year."
+    doc.p(line + (f" Source: {c['source']}." if c["source"] else " The source of these figures was not recorded."))
+
+
+def hub_market_section(doc, data):
+    """Market and economics for an enterprise's own site: distance to a buyer, what the area generates, what a trip costs
+    and what monthly load covers the costs. Every figure is the entered assumption worked through; nothing is a forecast."""
+    m = data["market"]
+    mo = m["model"]
+    doc.h1("Market and economics")
+    for r in m["rows"]:
+        doc.h2(r["name"] + (f" ({r['municipality']})" if r["municipality"] else ""))
+        e = r["economics"]
+        if not r["located"]:
+            doc.p("This site has no recorded position, so its distance to a buyer could not be measured.")
+        elif r["km"] is not None:
+            doc.p(f"The nearest specialist buyer on the register is {r['nearest']}, an estimated {r['km']} km by road "
+                  f"({'near' if r['band'] == 'near' else 'a middle distance' if r['band'] == 'mid' else 'far'}; the limits are {m['near_km']} and {m['far_km']} km).")
+        else:
+            doc.p("No specialist buyer with a recorded position is on the register, so no distance could be measured." +
+                  (f" The nearest buyer of any kind is {r['nearest_any']}, about {r['km_any']} km away." if r["nearest_any"] else ""))
+        if e["supply"]:
+            doc.p(f"The area generates an estimated {e['generation_t_year']:,.0f} tonnes a year" + (f" ({e['generation_basis']})" if e["generation_basis"] else "") +
+                  ". Generated material is not contracted supply: the rows below show what a site would handle at each capture rate.")
+            _context_line(doc, r.get("context"))
+            prices = [g["price"] for g in e["supply"][0]["gross"]]
+            doc.table(["Capture", "Tonnes a year", "Tonnes a month"] + [f"Sales a month at R{p:g}/kg" for p in prices],
+                      [[f"{x['pct']:g}%", f"{x['tonnes_year']:,.2f}", f"{x['tonnes_month']:,.2f}"] + [_rand(g["amount"]) for g in x["gross"]] for x in e["supply"]])
+        elif r["municipality"]:
+            doc.p("No supply estimate matches this site's municipality, so capture scenarios are not shown.")
+        if e["trip_cost"] is not None:
+            doc.p(f"A round trip of {r['km'] * 2} km at R{float(mo['cost_per_km']):,.2f} a km costs about {_rand(e['trip_cost'])}. The cost per kilogram falls as the load grows:")
+            doc.table(["Load (kg)", "Transport cost per kg"], [[f"{x['kg']:,}", f"R{x['per_kg']:,.2f}"] for x in e["loads"]])
+        elif mo["cost_per_km"] and r["km"] is None:
+            doc.p("Transport is not costed because no distance to a specialist buyer could be measured.")
+        if e["break_even"]:
+            doc.p("Monthly load that covers the target income and running costs entered" +
+                  (f", plus {float(mo['trips_per_month'] or 1):g} trip(s) a month" if e["includes_transport"] else ", before any transport") +
+                  (f", with material bought at R{float(mo['purchase_price_per_kg']):,.2f}/kg" if mo.get("purchase_price_per_kg") else ", with material obtained free") + ":")
+            doc.table(["Selling price (R/kg)", "Break-even load (kg a month)"],
+                      [[f"{b['price']:,.2f}", f"{b['kg']:,.0f}" if b["kg"] else "Never: the price does not exceed the cost of the material"] for b in e["break_even"]])
+            if e["ratio"] is not None:
+                doc.p(f"At a {float(mo['capture_pct']):g}% capture rate the area supplies {e['ratio']:g} times the break-even load" +
+                      (" (a ratio below 1 means the area cannot supply enough)." if e["ratio"] < 1 else "."))
+        a = e["ambition"]
+        if a and a["times_reference"] is not None:
+            doc.p(f"The ambition entered, {_rand(mo['target_income_monthly'])} a month from {float(mo['target_volume_kg_monthly']):,.0f} kg, implies R{a['implied_price']:,.2f} for every kilogram, "
+                  f"{a['times_reference']:g} times the reference price of R{a['reference_price']:,.2f}. At the reference price, {a['kg_needed']:,.0f} kg a month would be needed.")
+    if mo.get("price_source"):
+        doc.note("Price source: " + mo["price_source"])
+    doc.h2("Limits")
+    for lim in m["limits"] + ["Capture rates, prices and costs are assumptions entered for this assessment; they are scenarios, not forecasts."]:
+        doc.p(lim)
+
+
 def market_section(doc, data):
     """Market mapping: distance to buyers, supply, break-even. Absent when no sites are registered."""
     m = data.get("market")
     if not m:
         return
+    if m.get("scope") == "hub":
+        return hub_market_section(doc, data)
     c, rows = m["counts"], m["rows"]
     located = [r for r in rows if r["located"]]
     doc.h1("Market mapping")
@@ -391,6 +514,12 @@ def market_section(doc, data):
         doc.p(f"At a price of R{float(mo['price_per_kg']):,.2f} a kilogram, a site must handle about {m['need_t_month']:g} tonnes a month to cover the target income "
               f"and running costs entered. " + (f"At a capture rate of {float(mo['capture_pct']):g}% of what its area generates, {m['enough_supply']} of {m['supply_tested']} "
               "sites with a supply estimate have enough material within reach." if m["supply_tested"] else "No site could be tested for supply because no area estimate matches a site's municipality."))
+        seen = set()
+        for r in rows:
+            c = r.get("context")
+            if c and c["area"] not in seen:
+                seen.add(c["area"])
+                _context_line(doc, c)
         t = [r for r in rows if r["supply_t_month"] is not None]
         if t:
             doc.table(["Site", "Municipality", "Collectable a month (t)", "Needed a month (t)", "Enough"],
@@ -414,6 +543,30 @@ def _rand(v):
     if abs(v) >= 10_000:
         return f"R{v / 1000:,.0f}k"
     return f"R{v:,.0f}"
+
+
+def envelope_section(doc, data):
+    """The proposed support envelope; absent when no action carries a budget."""
+    e = data.get("envelope")
+    if not e or not e["priced"]:
+        return
+    doc.h1("Proposed support envelope")
+    doc.p(f"Total {_rand(e['total'])} across {e['priced']} approved actions. This is a proposed service and resource envelope for the funder to "
+          "approve, not a cash grant. Amounts are planning budgets until quotations are obtained and eligibility is verified.")
+    doc.table(["Funding line", "Actions", "Amount", "Released against evidence"],
+              [[r["line"], r["actions"], _rand(r["amount"]), _rand(r["conditional"]) if float(r["conditional"]) else "No condition"]
+               for r in e["lines"]] + [["Total", e["priced"], _rand(e["total"]), _rand(e["conditional"])]])
+    if e.get("requested") is not None:
+        diff = float(e["against_request"])
+        doc.p(f"The client asked for {_rand(e['requested'])}. The envelope is {_rand(abs(diff))} "
+              f"{'above' if diff > 0 else 'below' if diff < 0 else 'equal to'} the request." if diff else
+              f"The client asked for {_rand(e['requested'])}; the envelope equals the request.")
+    held = [i for i in e["items"] if i["release_condition"]]
+    if held:
+        doc.h2("Release conditions")
+        doc.table(["Action", "Amount", "Released only when"], [[i["action"][:90], _rand(i["amount"]), i["release_condition"]] for i in held])
+    if e["unpriced"]:
+        doc.p(f"{e['unpriced']} approved actions carry no budget and are not included in the total.")
 
 
 def spend_section(doc, data):
@@ -528,17 +681,45 @@ def roadmap_section(doc, data):
         doc.table(["Checkpoint", "Date", "Interventions due by then", "Projected index"],
                   [[c["title"] + (f" ({c['note']})" if c["note"] else ""), c["date"], str(c["interventions"]),
                     f"{c['projected']['ehi']:g} ({c['projected']['class']})" if c.get("projected") else "—"] for c in cps])
-        ms = rm.get("measures") or []
+        ms = [m for m in rm.get("measures") or [] if m.get("kind", "measure") == "measure"]
         if ms:
             doc.h2("Proposed targets by checkpoint")
             doc.table(["Measure", "Today"] + [c["title"] for c in cps],
                       [[m["name"], m["baseline"] or "—"] + [m["targets"].get(str(c["id"]), "—") for c in cps] for m in ms])
 
 
+def milestones_section(doc, data):
+    """Graduation criteria and activation stages, recorded as roadmap measures. Absent when none were entered."""
+    ms = (data.get("roadmap") or {}).get("measures") or []
+    grad = [m for m in ms if m.get("kind") == "graduation"]
+    stages = [m for m in ms if m.get("kind") == "funnel"]
+    if not grad and not stages:
+        return
+    doc.h1("Graduation and activation")
+    if grad:
+        done = sum(1 for m in grad if m["met"])
+        doc.h2("Graduation criteria")
+        doc.p(f"{done} of {len(grad)} criteria are met. Graduation is earned: support is withdrawn only when every criterion is met and evidenced.")
+        doc.table(["Criterion", "Position today", "Status"],
+                  [[(m["name"] + ": " if m["name"] else "") + m["criterion"], m["baseline"] or "Not recorded",
+                    "Met" + (f" on {m['met_on']}" if m["met_on"] else "") if m["met"] else "Not yet met"] for m in grad])
+    if stages:
+        doc.h2("Activation stages")
+        rows, top = [], stages[0]["count"]
+        for i, m in enumerate(stages):
+            share = ""
+            if m["nested"] and i and stages[i - 1]["count"]:
+                share = f"{m['count'] / stages[i - 1]['count'] * 100:.0f}% of the stage before"
+            rows.append([m["name"], str(m["count"]), "—" if m["goal"] is None else str(m["goal"]), share or "—"])
+        doc.table(["Stage", "Now", "Goal", "Conversion"], rows)
+        if not any(m["nested"] for m in stages):
+            doc.note("These are separate measures and are not assumed to be steps of one funnel: a site counted at one stage need not be counted at another.")
+
+
 def governance_section(doc, data):
     """The governance pack: design versus evidence, planned deliverables, cadence, and the decision sheet to sign."""
     g = data.get("governance")
-    if not g or not any(g.get(k) for k in ("deliverable", "design_risk", "decision", "cadence")):
+    if not g or not any(g.get(k) for k in ("deliverable", "design_risk", "decision", "cadence", "stakeholder")):
         return
     doc.h1("Governance pack")
     sm = g["summary"]
@@ -558,6 +739,22 @@ def governance_section(doc, data):
         doc.h2("Governance cadence")
         doc.table(["How often", "Forum", "What happens", "Status"],
                   [[x["reference"] or "—", x["owner"] or "—", x["title"] + (": " + x["detail"] if x["detail"] else ""), x["status_label"]] for x in g["cadence"]])
+    sts = g.get("stakeholder") or []
+    if sts:
+        doc.h2("Stakeholders and responsibilities")
+        sm2 = g["summary"].get("stakeholder", {"settled": 0, "total": len(sts)})
+        doc.p(f"{sm2['settled']} of {sm2['total']} stakeholders have committed in writing. R = does the work, A = accountable, C = consulted, I = informed.")
+        doc.table(["Stakeholder", "Type", "What they are responsible for", "Position", "Status"],
+                  [[x["title"], x["reference"] or "—",
+                    "; ".join(f"{r['action']} ({r['role']})" for r in x["responsibilities"]) or (x["detail"] or "—"),
+                    x["evidence_note"] or "—", x["status_label"]] for x in sts])
+        active = [x for x in sts if x["status"] != "withdrawn" and x["responsibilities"]]
+        actions = sorted({r["action"] for x in active for r in x["responsibilities"]})
+        if actions and len(active) <= 6:
+            doc.table(["Action"] + [x["title"] for x in active],
+                      [[a] + [next((r["role"] for r in x["responsibilities"] if r["action"] == a), "—") for x in active] for a in actions])
+        for gp in g.get("responsibility_gaps") or []:
+            doc.p(f"{gp['action']}: {gp['problem'].lower()}" + (f" ({', '.join(gp['accountable'])})." if gp["accountable"] else "."))
     if g["decision"]:
         doc.h2("Decision sheet")
         doc.p("For completion at the review meeting. Each decision links to the indicators or gates it affects, so its effect on the rating can be traced.")
@@ -614,6 +811,35 @@ def site_register_section(doc, data):
     doc.table(["Site", "District", "Status", "Authorisations", "Inspected"],
               [[x["name"], x["district"] or "—", names.get(x["activity"], x["activity"]),
                 "Complete" if x["authorised"] else "Incomplete", "Yes" if x["inspected"] else "No"] for x in rows])
+    linked = [x for x in rows if x.get("enterprise")]
+    if linked:
+        doc.h2("Enterprise assessments of the hubs")
+        doc.p(f"{len(linked)} of {r['total']} sites have been assessed as enterprises in their own right. Each result below is that "
+              "enterprise's own maturity classification, shown beside the site it runs, and is not part of the programme index.")
+        doc.table(["Site", "Enterprise assessment", "Classification", "EHI", "Open critical gaps"],
+                  [[x["name"], x["enterprise"]["name"] + (" (name differs from the site: confirm the link)" if x["enterprise"]["name_mismatch"] else ""),
+                    x["enterprise"]["headline"] or "Not yet shown", f(x["enterprise"]["ehi"]) if x["enterprise"]["ehi"] is not None else "n/a",
+                    ", ".join(x["enterprise"]["open_critical_gaps"]) or "None"] for x in linked])
+        unlinked = [x["name"] for x in rows if not x.get("enterprise")]
+        if unlinked:
+            doc.p("No enterprise assessment is linked for: " + ", ".join(unlinked) + ".")
+
+
+def programme_context_section(doc, data):
+    """Enterprise assessments: how the programme or programmes this business's site belongs to see it. Absent when none is linked."""
+    rows = data.get("programme_context") or []
+    if not rows:
+        return
+    doc.h1("Programme context")
+    doc.p("This business runs a host site of a wider programme. The programme's own register shows where that site stands; "
+          "it is reported here so the enterprise findings can be read against it.")
+    doc.table(["Programme", "Site", "Status", "Authorisations", "Outstanding barriers"],
+              [[x["programme"], x["site"], x["activity"].title(),
+                "Complete" if x["authorised"] else "Missing: " + (", ".join(x["missing_authorisations"]) or "see register"),
+                ", ".join(x["barriers"]) or "None recorded"] for x in rows])
+    for x in rows:
+        if x["gating_issue"]:
+            doc.p(f"{x['site']}: {x['gating_issue']}")
 
 
 def authored_risks_section(doc, data):
@@ -663,7 +889,7 @@ def full_report(data, draft):
     glance(doc, data)
     doc.table(["Measure", "Result"], [["Classification", headline(data)], ["EHI", f(c.get("ehi"))],
                                       ["Coverage", f"{f(float(c['coverage']) * 100)}%" if c.get("coverage") else "n/a"],
-                                      ["FRI / status", f"{f(c.get('fri'))} / {c.get('fri_status')}"],
+                                      *([] if _risk_only(data) else [["FRI / status", f"{f(c.get('fri'))} / {c.get('fri_status')}"]]),
                                       ["Operational readiness", data.get("readiness", "n/a")]])
     doc.h2("Decisions required")
     doc.bullets([f"Approve containment for {g}" for g in c.get("open_critical_gaps", [])] or ["No urgent decisions."])
@@ -675,9 +901,22 @@ def full_report(data, draft):
                                    ["Methodology", data["methodology"]["code"]],
                                    ["Legal register", f"{sum(1 for x in data['legal_register'] if x['review_status'] == 'reviewed')} of "
                                                       f"{len(data['legal_register'])} entries reviewed"]])
+    tr = data.get("trading")
+    if tr:
+        rows = [["Trading status", (tr["status_label"] or "Not recorded") + (f", {'confirmed by inspection' if tr['confirmed'] else 'reported by the owner'}" if tr["basis"] else "")
+                 + (f" (as at {tr['as_at']})" if tr["as_at"] else "")]]
+        if tr["months_recorded"]:
+            rows.append(["Recorded sales", f"R{float(tr['revenue_total']):,.0f} over {tr['months_recorded']} month{'s' if tr['months_recorded'] != 1 else ''} with figures; "
+                                           f"average R{float(tr['average_monthly']):,.0f} a month over the latest {tr['average_over']} with figures"])
+        if tr["declared_turnover"]:
+            rows.append(["Declared annual turnover", f"R{float(tr['declared_turnover']):,.0f}"])
+        doc.table(["Trading", "Detail"], rows)
+        for n in tr["notes"]:
+            doc.p(n)
     doc.note("Scoring: 0–5 maturity per indicator with evidence grades A–D; missing is never zero; N/A needs approved rationale.")
     doc.h1("Licence-to-operate and safety")
-    doc.table(["Gate", "Test", "Status"], [[g["code"], g["name"], g["status"].title()] for g in data["gates"]])
+    if not _risk_only(data):
+        doc.table(["Gate", "Test", "Status"], [[g["code"], g["name"], g["status"].title()] for g in data["gates"]])
     doc.bullets([f"Critical gap {g}: containment first (see Recommendations)." for g in c.get("open_critical_gaps", [])] or
                 ["No critical gaps are open."])
     doc.h1("Enterprise health")
@@ -692,15 +931,19 @@ def full_report(data, draft):
     doc.figure(charts.heatmap(heat_rows(heat, data), list(DIM_NAMES)))
     doc.exhibit("The gap to approved targets is concentrated in a few domains", "Gap = target minus score, never below zero.")
     doc.figure(charts.gap_chart(c.get("gap_by_domain", {})))
+    domain_rationale_section(doc, data)
     robustness(doc, data)
     movement_section(doc, data)
     site_register_section(doc, data)
+    programme_context_section(doc, data)
     compliance_section(doc, data)
     spend_section(doc, data)
     market_section(doc, data)
     qualitative_section(doc, data)
     governance_section(doc, data)
     roadmap_section(doc, data)
+    milestones_section(doc, data)
+    photo_plates_section(doc, data)
     doc.h1("Material and cash flow")
     flow = data.get("flow", [])
     if flow:
@@ -736,6 +979,7 @@ def full_report(data, draft):
     doc.exhibit("Containment first, then capability, planning, resources and performance", "Longer-term items follow the approved sequencing rules.")
     doc.figure(charts.gantt([(i["action"], "30" if i["containment"] else ("60" if i["priority"] == "P2" else "90" if i["priority"] == "P3" else "long"), i["stage"])
                              for i in ivs][:14]))
+    envelope_section(doc, data)
     doc.h1("Value case")
     doc.p("Benefit assumptions are shown only where supported by evidence. Liquidity and profit effects are reported separately.")
     doc.table(["Action", "Benefit assumption", "Cost range"], [[i["action"][:80], i["benefit"] or "Not quantified", i["cost"] or "Not quantified"] for i in ivs[:10]])
@@ -879,6 +1123,37 @@ def trace_lines(data):
     return out or ["No calculation steps were recorded for this snapshot (approved before the trace was extended). Re-approve to include them."]
 
 
+def domain_rationale_section(doc, data):
+    """Each domain in turn: its score and coverage, then every indicator's score against target with the assessor's reasoning.
+    Unscored indicators are listed as not yet scored, so a gap in the evidence is visible and never read as a zero."""
+    inds = data.get("indicators") or []
+    if not inds:
+        return
+    doc.h1("Domain by domain")
+    doc.p("For each domain, the score given to every indicator, the target set for it, the grade of the evidence behind it and the reasoning. "
+          "▲ marks a critical indicator.")
+    calc_domains = data["calc"].get("domains", {})
+    for code in sorted({i["domain"] for i in inds}, key=indicator_sort_key):
+        rows = sorted([i for i in inds if i["domain"] == code], key=lambda i: indicator_sort_key(i["code"]))
+        d = calc_domains.get(code) or {}
+        score = d.get("score")
+        scored = sum(1 for i in rows if i["score"] is not None and not i["na"])
+        doc.h2(f"{code} {dname(code, data)}")
+        doc.p((f"Domain score {f(score)} out of 100" if score is not None else "No domain score yet") +
+              f"; {scored} of {len(rows)} indicators scored" + (f" ({f(float(d['coverage']) * 100)}% of the weight)." if d.get("coverage") not in (None, "") else "."))
+        body = []
+        for i in rows:
+            if i["na"]:
+                shown, why = "N/A", i.get("na_rationale") or "Not applicable; reason not recorded."
+            elif i["score"] is None:
+                shown, why = "Not scored", i.get("rationale") or "Evidence is not yet sufficient to score this indicator."
+            else:
+                shown, why = str(i["score"]), i.get("rationale") or "No reasoning recorded."
+            body.append([i["code"] + (" ▲" if i["critical"] else ""), i["title"], shown, "—" if i["target"] is None else str(i["target"]),
+                         i["grade"] or "—", why])
+        doc.table(["Indicator", "What is judged", "Score", "Target", "Evidence", "Reasoning"], body, widths=[1.6, 3.4, 1.2, 1.1, 1.2, 8.0])
+
+
 def annexure_into(doc, data, short=False):
     doc.h1("Annexures")
     doc.h2("Indicator scores")
@@ -946,4 +1221,44 @@ def vcam_pack(data, draft, plans=(), baseline=None):
     return doc
 
 
-BUILDERS = {"owner": owner_brief, "funder": funder_brief, "full": full_report, "risk": risk_report, "annexure": technical_annexure}
+def investment_case(data, draft):
+    """The enterprise put to a funder: what it is, whether it can lawfully take support, what is proposed, what the market
+    can carry, how support is released and when it ends. Assembled from the sections the other reports already use."""
+    doc = Doc("Investment Case", data["engagement"]["client"], data, draft)
+    c = data["calc"]
+    doc.callout(conclusion(data), "bad" if c.get("open_critical_gaps") else "info", "Where the enterprise stands")
+    glance(doc, data)
+    e = data.get("envelope")
+    doc.h1("The proposal")
+    if e and e["priced"]:
+        doc.p(f"SCM proposes {_rand(e['total'])} of service and resource support across {e['priced']} approved actions, released against "
+              "evidence and not paid out as cash.")
+    else:
+        doc.p("No budget has yet been placed against the approved actions, so no support amount is proposed.")
+    top = ordered_interventions(data)[:5]
+    if top:
+        doc.table(["Priority", "Action", "Owner", "Due"], [[i["priority"] or "—", i["action"], i["owner"] or "To be agreed", i["due"] or "To be agreed"] for i in top])
+    envelope_section(doc, data)
+    doc.h1("Can support lawfully be given?")
+    gates_chart(doc, data)
+    doc.table(["Gate", "Status", "Condition / due"], [[g["code"] + " " + g["name"], g["status"].title(),
+                                                    (g["condition"] + (f" (by {g['due']})" if g["due"] else "")).strip()] for g in data["gates"]])
+    gaps = c.get("open_critical_gaps", [])
+    doc.bullets([f"Critical gap open: {g}. Containment comes before any other support." for g in gaps] or ["No critical gaps are open."])
+    market_section(doc, data)
+    doc.h1("What could go wrong")
+    doc.bullets([f"{x['title']}: {x['implication'] or x['symptom']}" for x in data.get("findings", [])[:4]] or ["No findings recorded."])
+    robustness(doc, data)
+    roadmap_section(doc, data)
+    milestones_section(doc, data)
+    programme_context_section(doc, data)
+    cond = [g for g in data["gates"] if g["status"] == "conditional"]
+    if cond:
+        doc.h2("Conditions precedent")
+        doc.bullets([f"{g['code']}: {g['condition']}" for g in cond])
+    photo_plates_section(doc, data)
+    limitations(doc, data)
+    return doc
+
+
+BUILDERS = {"owner": owner_brief, "investment": investment_case, "funder": funder_brief, "full": full_report, "risk": risk_report, "annexure": technical_annexure}

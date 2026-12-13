@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { api, useLoad } from "../api";
-import { Alert, Badge, Field, Table, can, goTo, useAction } from "../ui";
+import { api, niceDate, niceDateTime, useLoad } from "../api";
+import { Alert, Badge, Field, Table, can, goTo, statusLabel, useAction, withCodeTips } from "../ui";
 
 const NEXT: Record<string, [string, string, string[]][]> = {
   draft: [["submitted", "Submit for review", ["assessor", "engagement_lead"]]],
@@ -17,6 +17,8 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
   const events = useLoad<any[]>(`engagements/${eng.id}/events/`, [eng.status]);
   const comments = useLoad<any[]>(`engagements/${eng.id}/comments/`);
   const audit = useLoad<any[]>(can("engagement_lead", "reviewer") ? `engagements/${eng.id}/audit/` : null);
+  const cat = useLoad<any>(`methodology/current/?engagement=${eng.id}`);
+  const names: Record<string, string> = Object.fromEntries((cat.data?.indicators ?? []).map((i: any) => [i.code, i.title]));
   const act = useAction();
   const [comment, setComment] = useState("");
   const [code, setCode] = useState("");
@@ -26,8 +28,14 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
   return (
     <>
       <section className="card">
-        <div className="row"><h2>Workflow</h2><Badge tone="blue">{eng.status.replace("_", " ")}</Badge><span className="muted">revision {eng.revision}</span></div>
+        <div className="row"><h2>Workflow</h2><Badge tone="blue">{statusLabel(eng.status)}</Badge><span className="muted">revision {eng.revision}</span></div>
         <p className="muted">Draft → submitted → technical review → returned or approved → published → superseded. The reviewer must differ from the assessor.</p>
+        <h3>Publication checks</h3>
+        {(blockers.data ?? []).length === 0 && !blockers.error && <p>No blockers: final publication is allowed once approved.</p>}
+        <Alert>{blockers.error}</Alert>
+        {(blockers.data ?? []).length > 0 && !["draft", "returned"].includes(eng.status) && <p className="muted">Each check has a link that takes you to the item. Scores and ratings are locked once an assessment is approved, so an engagement lead must reopen it to make the change, then submit and approve it again.</p>}
+        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber plain">{checkLabel(b.code)}</Badge> {withCodeTips(b.message.replace(/([^.])$/, "$1."), names)}{fixLink(b, eng)}</li>)}</ul>
+        <h3>Decision</h3>
         <Field label="Comment for the record"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div className="row">
           {(NEXT[eng.status] ?? []).filter(([, , roles]) => can(...roles)).map(([to, label]) => (
@@ -36,18 +44,14 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
           {eng.status === "approved" && can("engagement_lead") && <button className="secondary" onClick={() => move("published", true)}>Publish as provisional</button>}
         </div>
         <Alert>{act.error}</Alert>
-        <h3>Publication checks</h3>
-        {(blockers.data ?? []).length === 0 && !blockers.error && <p>No blockers: final publication is allowed once approved.</p>}
-        <Alert>{blockers.error}</Alert>
-        {(blockers.data ?? []).length > 0 && !["draft", "returned"].includes(eng.status) && <p className="muted">Each check has a link that takes you to the item. Scores and ratings are locked once an assessment is approved, so an engagement lead must reopen it to make the change, then submit and approve it again.</p>}
-        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber">{b.code.replace(/_/g, " ")}</Badge> {b.message}{fixLink(b, eng)}</li>)}</ul>
+        {eng.status === "approved" && (blockers.data ?? []).length > 0 && <p className="muted">Publishing as final is blocked until the {(blockers.data ?? []).length} check{(blockers.data ?? []).length === 1 ? "" : "s"} above {(blockers.data ?? []).length === 1 ? "is" : "are"} cleared; "Publish as provisional" is the way to release with caveats.</p>}
       </section>
       <section className="card">
         <h2>Review comments</h2>
         {can("reviewer", "engagement_lead", "assessor") && (
           <div className="row">
-            <input placeholder="Indicator (optional)" value={code} onChange={(e) => setCode(e.target.value)} style={{ width: 160 }} />
-            <input placeholder="Comment" value={comment} onChange={(e) => setComment(e.target.value)} style={{ flex: 1 }} />
+            <input aria-label="Indicator code (optional)" placeholder="Indicator (optional)" value={code} onChange={(e) => setCode(e.target.value)} style={{ width: 160 }} />
+            <input aria-label="Review comment" placeholder="Comment" value={comment} onChange={(e) => setComment(e.target.value)} style={{ flex: 1 }} />
             <button onClick={() => act.run(() => api(`engagements/${eng.id}/comments/`, { body: { text: comment, code } }).then(() => { setComment(""); comments.reload(); blockers.reload(); }))}>Add</button>
           </div>
         )}
@@ -56,8 +60,8 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
       </section>
       <section className="card">
         <h2>History</h2>
-        <Table head={["When", "From", "To", "By", "Revision", "Comment"]} rows={(events.data ?? []).map((e) => [e.at.slice(0, 16).replace("T", " "), e.from, e.to, e.by, e.revision, e.comment])} />
-        {audit.data && <details><summary>Audit log (latest 200)</summary><Table head={["When", "User", "Action", "Changes"]} rows={audit.data.map((a: any) => [a.at.slice(0, 19).replace("T", " "), a.user, a.action, JSON.stringify(a.changes)])} /></details>}
+        <Table head={["When", "From", "To", "By", "Revision", "Comment"]} rows={(events.data ?? []).map((e) => [niceDateTime(e.at), statusLabel(e.from), statusLabel(e.to), e.by, e.revision, e.comment])} />
+        {audit.data && <details><summary>Audit log (latest 200)</summary><Table head={["When", "User", "Action", "Changes"]} rows={audit.data.map((a: any) => [niceDateTime(a.at), a.user, a.action, JSON.stringify(a.changes)])} /></details>}
       </section>
     </>
   );
@@ -82,3 +86,6 @@ function fixLink(b: { code: string; message: string }, eng: any) {
   const [label, hash, focus] = to;
   return <button className="link fix-link" onClick={() => goTo(hash, focus)}>{label} →</button>;
 }
+
+const CHECK_LABEL: Record<string, string> = { critical_evidence: "Critical evidence", legal_register: "Legal register", ips_missing: "IPS missing", critical_unassessed: "Critical unassessed", critical_gap_no_p1: "Critical gap, no P1 action", open_comments: "Open review comments" };
+const checkLabel = (code: string) => CHECK_LABEL[code] ?? (code.charAt(0).toUpperCase() + code.slice(1).replace(/_/g, " "));

@@ -46,6 +46,16 @@ class Engagement(TenantModel):
     period_start = models.DateField(null=True, blank=True)
     period_end = models.DateField(null=True, blank=True)
     scope = models.TextField(blank=True)
+    # Is the business trading today, and how do we know? "Inspected" means the assessment team saw it; "reported" means the owner said so.
+    TRADING = (("", "Not recorded"), ("not_started", "Not yet trading"), ("trial", "Trial trading"), ("trading", "Trading"),
+               ("paused", "Paused"), ("closed", "Closed"))
+    # What the assessment is for. "funding": gates, funding readiness and funder reports apply. "risk": a risk and maturity
+    # audit with no funding decision, so those parts are left out.
+    PURPOSES = (("funding", "Funding decision and risk (full)"), ("risk", "Risk and maturity only (no funding decision)"))
+    purpose = models.CharField(max_length=10, choices=PURPOSES, default="funding")
+    trading_status = models.CharField(max_length=12, choices=TRADING, blank=True, default="")
+    trading_basis = models.CharField(max_length=10, blank=True, default="")  # reported | inspected
+    trading_as_at = models.DateField(null=True, blank=True)
     profile = models.JSONField(default=dict, blank=True)  # legal form, registrations, ownership, materials, contracts
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     revision = models.PositiveIntegerField(default=1)
@@ -72,6 +82,9 @@ class Site(models.Model):
     address = models.CharField(max_length=300, blank=True)
     lat = models.FloatField(null=True, blank=True)
     lon = models.FloatField(null=True, blank=True)
+    municipality = models.CharField(max_length=120, blank=True)  # matched to a supply area in the market module
+    district = models.CharField(max_length=120, blank=True)
+    geocode_grade = models.CharField(max_length=1, blank=True)  # A street address, B village or suburb, C nearest town (about 10 km)
 
 
 class Response(models.Model):
@@ -138,6 +151,8 @@ class Evidence(TenantModel):
     gps_lat = models.FloatField(null=True, blank=True)
     gps_lon = models.FloatField(null=True, blank=True)
     captured_at = models.DateTimeField(null=True, blank=True)
+    caption = models.CharField(max_length=300, blank=True)  # what the picture shows, printed under it as a photo plate
+    plate = models.BooleanField(default=False)  # put this photo in generated reports (open images only)
     verified = models.BooleanField(default=False)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     scan_status = models.CharField(max_length=12, default="clean")  # clean | rejected

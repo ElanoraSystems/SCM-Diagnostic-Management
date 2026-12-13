@@ -69,13 +69,52 @@ export function Overlays() {
 }
 
 /* ------------------------------------------------------------------ building blocks */
-export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; active: string; onChange: (k: string) => void }) {
+/** Arrow keys, Home and End move between tabs, as screen-reader users expect of a tab list. */
+function tabKeys(e: React.KeyboardEvent<HTMLElement>) {
+  const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+  if (!keys.includes(e.key)) return;
+  const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+  const i = tabs.indexOf(document.activeElement as HTMLElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const n = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  tabs[n].focus(); tabs[n].click();
+}
+
+export function Tabs({ tabs, active, onChange, states }: { tabs: [string, string][]; active: string; onChange: (k: string) => void; states?: Record<string, TabState> }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" onKeyDown={tabKeys}>
       {tabs.map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
-          {label}
+        <button key={k} role="tab" tabIndex={k === active ? 0 : -1} aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
+          {label}{states?.[k] && <><span className={`tab-dot st-${states[k]}`} aria-hidden="true" /><span className="sr-only"> ({STATE_WORD[states[k]]})</span></>}
         </button>
+      ))}
+    </div>
+  );
+}
+
+export type TabState = "empty" | "started" | "done";
+const STATE_WORD: Record<TabState, string> = { empty: "nothing entered yet", started: "started", done: "complete" };
+
+/** Tabs gathered under short headings, each with a small marker saying whether anything has been entered (never colour alone). */
+export function GroupedTabs({ groups, active, onChange, states }: { groups: { label: string; tabs: [string, string][] }[]; active: string; onChange: (k: string) => void; states?: Record<string, TabState> }) {
+  return (
+    <div className="tab-groups" role="tablist" onKeyDown={tabKeys}>
+      {groups.filter((g) => g.tabs.length).map((g) => (
+        <div key={g.label} className="tab-group">
+          <span className="tab-group-label">{g.label}</span>
+          <div className="tab-group-row">
+            {g.tabs.map(([k, label]) => {
+              const st = states?.[k];
+              return (
+                <button key={k} role="tab" tabIndex={k === active ? 0 : -1} aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
+                  {label}
+                  {st && <><span className={`tab-dot st-${st}`} aria-hidden="true" /><span className="sr-only"> ({STATE_WORD[st]})</span></>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -102,7 +141,18 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Table({ head, rows, onRow, empty }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string }) {
+/** A titled group inside a form-grid; `optional` groups say so and start collapsed-looking but stay open for keyboard users. */
+export function FormGroup({ title, hint, optional, children }: { title: string; hint?: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <fieldset className="fgroup span2">
+      <legend>{title}{optional && <em> · optional</em>}</legend>
+      {hint && <p className="muted fgroup-hint">{hint}</p>}
+      <div className="form-grid">{children}</div>
+    </fieldset>
+  );
+}
+
+export function Table({ head, rows, onRow, empty, hint }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string; hint?: string }) {
   return (
     <div className="scroll">
       <table>
@@ -112,11 +162,11 @@ export function Table({ head, rows, onRow, empty }: { head: string[]; rows: Reac
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={head.length} className="empty-cell">{empty ?? "Nothing here yet."}</td>
+              <td colSpan={head.length} className="empty-cell"><strong>{empty ?? "Nothing here yet."}</strong>{hint && <small>{hint}</small>}</td>
             </tr>
           )}
           {rows.map((r, i) => (
-            <tr key={i} className={onRow ? "clickable" : ""} onClick={onRow ? () => onRow(i) : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
+            <tr key={i} className={onRow ? "clickable" : ""} onClick={onRow ? () => onRow(i) : undefined} tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); onRow(i); } } : undefined}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>
           ))}
         </tbody>
       </table>
@@ -285,4 +335,47 @@ export function useFocusTarget(prefix: string, id: string | number, ref: { curre
     return () => window.clearTimeout(t);
   }, [mine]);  // eslint-disable-line react-hooks/exhaustive-deps
   return mine;
+}
+
+/** Warns before leaving the page or the screen while a form has edits that were not saved. */
+export function useDirtyGuard() {
+  useEffect(() => {
+    let dirty = false;
+    let last = window.location.hash;
+    let where = "";
+    const mark = (e: Event) => {
+      const f = (e.target as HTMLElement)?.closest?.("form");
+      if (!f) return;
+      dirty = true;
+      const h = f.closest("section, .card, .drawer")?.querySelector("h2, h3");
+      where = (h?.textContent ?? "").trim().slice(0, 60);
+    };
+    const clear = () => { dirty = false; };
+    const before = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    let reverting = false;
+    const hash = () => {
+      if (reverting) { reverting = false; return; }
+      if (dirty && !window.confirm(where ? `You have unsaved changes in "${where}". Leave without saving?` : "You have changes that are not saved. Leave without saving?")) { reverting = true; window.location.hash = last; return; }
+      dirty = false; last = window.location.hash;
+    };
+    document.addEventListener("input", mark);
+    document.addEventListener("submit", clear, true);
+    document.addEventListener("reset", clear, true);
+    window.addEventListener("beforeunload", before);
+    window.addEventListener("hashchange", hash);
+    return () => {
+      document.removeEventListener("input", mark); document.removeEventListener("submit", clear, true);
+      document.removeEventListener("reset", clear, true); window.removeEventListener("beforeunload", before); window.removeEventListener("hashchange", hash);
+    };
+  }, []);
+}
+
+const STATUS_WORD: Record<string, string> = { draft: "Draft", submitted: "Submitted", technical_review: "In technical review", returned: "Returned to assessor", approved: "Approved", published: "Published", superseded: "Superseded" };
+/** The one place a workflow status becomes words for people. */
+export const statusLabel = (s: string | null | undefined): string => (s ? STATUS_WORD[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "—");
+
+/** Turns indicator codes in a sentence (P02-G) into hover/focus hints carrying the indicator's name. */
+export function withCodeTips(text: string, names: Record<string, string>): ReactNode {
+  return text.split(/(\b[A-Z]\d{2}-[A-Z]{1,2}\b)/).map((part, i) =>
+    names[part] ? <abbr key={i} className="code-tip" title={names[part]} tabIndex={0}>{part}</abbr> : part);
 }

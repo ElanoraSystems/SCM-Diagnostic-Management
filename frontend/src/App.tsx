@@ -16,7 +16,8 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard } from "./ui";
+import type { TabState } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -30,11 +31,16 @@ function useHash() {
   return h;
 }
 
+const PAGE_TITLE: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: "Detailed findings", review: "Review and approval", reports: "Reports" };
+const ROUTE_TITLE = (r: string) => r.startsWith("/portfolio") ? "Portfolio" : r.startsWith("/settings") ? "Settings" : r.startsWith("/e/") ? "" : "Engagements";
+
 const titleCase = (s: string) => s.replace(/_/g, " ");
 
 export default function App() {
+  useDirtyGuard();
   const route = useHash();
   const [me, setMe] = useState<User | null>(null);
+  useEffect(() => { const t = ROUTE_TITLE(route); if (t && me) document.title = `${t} · SCM Diagnostic System`; }, [route, me]);
   const [checked, setChecked] = useState(false);
   const [backend, setBackend] = useState<"checking" | "ok" | "down">("checking");
   const [menu, setMenu] = useState(false);
@@ -129,12 +135,18 @@ export default function App() {
 
 function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const eng = useLoad<any>(`engagements/${id}/`);
-  useEffect(() => { document.title = eng.data ? `${eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data]);
-  if (eng.error) return <section className="card"><Alert>{eng.error}</Alert><a href="#/">Back to engagements</a></section>;
+  const ready = useLoad<any>(isStaff() ? `engagements/${id}/section-readiness/` : null, [id, tab, eng.data?.status, eng.data?.revision]);
+  useEffect(() => { document.title = eng.data ? `${PAGE_TITLE[tab ?? ""] ?? "Engagement"} · ${eng.data.name || eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data, tab]);
+  if (eng.error) {
+    const missing = /no engagement matches|not found|404/i.test(String(eng.error));
+    return <section className="card"><EmptyState icon="lock" title={missing ? "You can't open this engagement" : "This engagement could not be loaded"}
+      text={missing ? "It may not exist, or you may not have been given access to it. Ask an engagement lead to check that your account is linked to it." : String(eng.error)}
+      action={<a href="#/"><button>Back to engagements</button></a>} /></section>;
+  }
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
   // Pages (routes) keep their old addresses so existing links work; stages group them in the order the work happens.
-  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: isStaff() ? "Findings and working detail" : "Shared findings", review: "Review and approval", reports: "Reports" };
+  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: "Detailed findings", review: "Review and approval", reports: "Reports" };
   const stages: [string, string, string[]][] = isStaff()
     ? [["gather", "1. Gather", ["questionnaire"]], ["assess", "2. Assess", ["workspace"]], ["findings", "3. Findings", ["dashboard", "risk"]],
        ["advise", "4. Recommendations", ["actions", "delivery"]], ["report", "5. Report", ["review", "reports"]]]
@@ -144,29 +156,44 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const tabs: [string, string][] = stages.flatMap(([, , ps]) => ps.map((k) => [k, pages[k]] as [string, string]));
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
   const stage = stages.find(([, , ps]) => ps.includes(active))!;
+  const stageStates: Record<string, TabState> = {};
+  if (isStaff()) {
+    const req = (ready.data?.sections ?? []).filter((x: any) => !x.optional);
+    if (req.length) stageStates.assess = req.every((x: any) => x.state === "done") ? "done" : req.some((x: any) => x.state !== "empty") ? "started" : "empty";
+    stageStates.report = ["approved", "published"].includes(e.status) ? "done" : ["submitted", "technical_review", "returned"].includes(e.status) ? "started" : "empty";
+  }
   return (
     <>
       <section className="card">
-        <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span aria-current="page">{e.reference}</span></nav>
+        <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span>{e.reference}</span><Icon name="chevronRight" size={14} /><span aria-current="page">{stage[1].replace(/^\d\.\s*/, "")} · {pages[active]}</span></nav>
         <div className="eng-head">
           <div>
-            <h1>{e.name}</h1>
+            <h1>{e.name || e.reference}</h1>
             <div className="meta">
-              <Badge tone={statusTone(e.status)}>{titleCase(e.status)}</Badge>
+              <Badge tone={statusTone(e.status)}>{statusLabel(e.status)}</Badge>
               <Badge><Icon name="building" size={12} /> {e.client.name}</Badge>
               <Badge>Tier {e.tier}</Badge>
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
               <Badge>revision {e.revision}</Badge>
+              {e.purpose === "risk" && <Badge tone="blue">Risk and maturity audit</Badge>}
+              {can("engagement_lead") && ["draft", "returned"].includes(e.status) && (
+                <label className="purpose-pick">Purpose
+                  <select value={e.purpose} onChange={(ev) => api(`engagements/${id}/`, { method: "PATCH", body: { purpose: ev.target.value } }).then(() => { eng.reload(); toast("Purpose changed"); })}>
+                    <option value="funding">Funding decision and risk (full)</option>
+                    <option value="risk">Risk and maturity only (no funding decision)</option>
+                  </select>
+                </label>
+              )}
               {isStaff() && (can("engagement_lead")
-                ? <button className="chip" aria-pressed={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
+                ? <button className="chip switch" role="switch" aria-checked={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
                     onClick={() => api(`engagements/${id}/tracking/`, { body: { enabled: !e.tracking_enabled } }).then(() => { eng.reload(); toast(e.tracking_enabled ? "Delivery tracking off" : "Delivery tracking on"); })}>
-                    Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
+                    <span className="switch-knob" aria-hidden="true" />Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
                 : <Badge>{e.tracking_enabled ? "tracking on" : "advisory only"}</Badge>)}
             </div>
           </div>
           <Stepper status={e.status} />
         </div>
-        <Tabs tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
+        <Tabs states={stageStates} tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
         {stage[2].length > 1 && (
           <nav className="subtabs" aria-label={`${stage[1]} sections`}>
             {stage[2].map((k) => <a key={k} href={`#/e/${id}/${k}`} className={k === active ? "on" : ""} aria-current={k === active ? "page" : undefined}>{pages[k]}</a>)}

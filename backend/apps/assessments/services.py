@@ -115,6 +115,16 @@ def _clean_engagement(methodology, data, partial):
             out[f] = v.day(data.get(f), f)
     if "scope" in data or not partial:
         out["scope"] = v.text(data.get("scope", ""), "scope", 5000)
+    if any(k in data for k in ("trading_status", "trading_basis", "trading_as_at")):
+        status = v.choice(data.get("trading_status") or "", "trading_status", [c for c, _ in Engagement.TRADING])
+        basis = data.get("trading_basis") or ("reported" if status else "")
+        v.choice(basis, "trading_basis", ["", "reported", "inspected"])
+        as_at = v.day(data.get("trading_as_at"), "trading_as_at")
+        if basis == "inspected" and not as_at:
+            v.fail("trading_as_at", "Say when the inspection took place.")
+        if not status:
+            basis, as_at = "", None
+        out.update(trading_status=status, trading_basis=basis, trading_as_at=as_at)
     if "profile" in data or not partial:
         prof = data.get("profile", {})
         if prof is None:
@@ -148,6 +158,9 @@ def create_engagement(user, data):
     if programme:
         c["profile"] = {**c["profile"], "edition": "programme"}
     _check_period(c["period_start"], c["period_end"])
+    purpose = data.get("purpose") or "funding"
+    if purpose not in ("funding", "risk"):
+        v.fail("purpose", "Choose funding or risk.")
     ent_ref = v.text(data.get("enterprise_ref"), "enterprise_ref", 30)
     if ent_ref and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ent_ref):
         v.fail("enterprise_ref", "Use letters, numbers, dots, dashes or underscores.")
@@ -161,7 +174,7 @@ def create_engagement(user, data):
         turnover_zar=c["turnover_zar"], funding_requested_zar=c["funding_requested_zar"],
         period_start=c["period_start"], period_end=c["period_end"],
         scope=c["scope"], profile=c["profile"], methodology=methodology,
-        tracking_enabled=data.get("tracking_enabled") is True,
+        tracking_enabled=data.get("tracking_enabled") is True, purpose=purpose,
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
     sync_engagement(eng)
@@ -196,6 +209,10 @@ def update_engagement(user, eng, data):
         c["owner_consents_annexures"] = data["owner_consents_annexures"]
     for f, val in c.items():
         setattr(eng, f, val)
+    if "purpose" in data:
+        if data["purpose"] not in ("funding", "risk"):
+            v.fail("purpose", "Choose funding or risk.")
+        eng.purpose = data["purpose"]
     for f in ("assessor", "reviewer", "lead"):
         if f in data:
             from apps.core.models import User
@@ -309,7 +326,7 @@ def _lookup_ok(list_key, value):
 
 def _clean_evidence_meta(meta):
     m = dict(meta)
-    for f, n in (("title", 200), ("source", 200), ("location_ref", 200)):
+    for f, n in (("title", 200), ("source", 200), ("location_ref", 200), ("caption", 300)):
         if f in m:
             m[f] = v.text(m[f], f, n)
     m["grade"] = v.choice(m.get("grade") or "C", "grade", ("A", "B", "C", "D"))
@@ -329,6 +346,66 @@ def _clean_evidence_meta(meta):
     return m
 
 
+PLATE_TYPES = {".jpg", ".jpeg", ".png"}
+
+
+def plate_problem(ev):
+    """Why this evidence cannot be printed as a photo plate, or None. Reports go to clients and funders, so a plate must be an
+    image that was marked open; anything confidential or holding personal data stays in the register."""
+    if ev.kind != Evidence.Kind.PHOTO:
+        return "Only evidence of type Photo can be a photo plate."
+    if not ev.file_path or "." not in ev.file_name or "." + ev.file_name.rsplit(".", 1)[-1].lower() not in PLATE_TYPES:
+        return "A photo plate needs a JPEG or PNG image file."
+    if ev.access != Evidence.Access.OPEN:
+        return "Only photos marked Open can be printed in a report. Photos of people or personal data must not be."
+    if ev.scan_status != "clean":
+        return "That file did not pass the upload scan."
+    if not ev.caption:
+        return "Add a caption saying what the photo shows and where."
+    return None
+
+
+def _flag(value, field):
+    if isinstance(value, bool):
+        return value
+    if str(value).lower() in ("true", "on", "1", "yes"):
+        return True
+    if str(value).lower() in ("false", "off", "0", "no", ""):
+        return False
+    v.fail(field, "Send true or false.")
+
+
+def set_plate(user, eng, ev, data):
+    """Edit the caption and whether the photo is printed in reports."""
+    require_role(user, "assessor", "engagement_lead", "reviewer")
+    ensure_editable(eng)
+    if "caption" in data:
+        ev.caption = v.text(data["caption"], "caption", 300)
+    if "plate" in data:
+        ev.plate = _flag(data["plate"], "plate")
+    if ev.plate:
+        why = plate_problem(ev)
+        if why:
+            v.fail("plate", why)
+    ev.save()
+    AuditLog.record(user, "photo_plate", ev, {"plate": ev.plate})
+    return ev
+
+
+def photo_plates(eng):
+    """Photos to print, as the snapshot keeps them: the file is looked up again when the report is built."""
+    out = []
+    for e in eng.evidence.filter(plate=True).order_by("evidence_date", "id"):
+        if plate_problem(e):
+            continue  # access was tightened after the photo was chosen: it drops out rather than being printed
+        out.append({"id": e.pk, "title": e.title, "caption": e.caption, "source": e.source, "date": str(e.evidence_date or ""),
+                    "location": e.location_ref, "file_path": e.file_path, "sha256": e.sha256})
+    return out[:PLATE_LIMIT]
+
+
+PLATE_LIMIT = 24
+
+
 def add_evidence(user, eng, meta, upload=None, responses=()):
     require_role(user, "assessor", "engagement_lead", "reviewer")
     if not _lookup_ok("evidence_kind", meta.get("kind", "document")):
@@ -341,10 +418,15 @@ def add_evidence(user, eng, meta, upload=None, responses=()):
                   source=meta.get("source", ""), evidence_date=meta.get("evidence_date"),
                   location_ref=meta.get("location_ref", ""), grade=meta.get("grade", "C"),
                   access=meta.get("access", "confidential"), gps_lat=meta.get("gps_lat"),
-                  gps_lon=meta.get("gps_lon"), captured_at=meta.get("captured_at"))
+                  gps_lon=meta.get("gps_lon"), captured_at=meta.get("captured_at"),
+                  caption=meta.get("caption", ""), plate=_flag(meta.get("plate", False), "plate"))
     if upload is not None:
         check_upload(upload)
         ev.store(upload)
+    if ev.plate:
+        why = plate_problem(ev)
+        if why:
+            v.fail("plate", why)
     ev.save()
     ev.responses.set(Response.objects.filter(engagement=eng, indicator__code__in=responses))
     AuditLog.record(user, "evidence", ev, {"sha256": ev.sha256})
@@ -459,6 +541,9 @@ def dashboard(eng):
         from apps.delivery.services import priority_distribution
 
         out["priorities"] = priority_distribution(eng)
+        from apps.delivery.services import is_programme, trading_tile
+
+        out["trading"] = None if is_programme(eng) else trading_tile(eng)
     except ImportError:  # pragma: no cover
         out["priorities"] = {}
     return out
@@ -469,14 +554,14 @@ def blockers(eng):
     out = []
     res = compute(eng)
     if res.get("status") != "ok" or res.get("unassessed_critical"):
-        out.append(("critical_unassessed", f"Critical indicators unassessed: {res.get('unassessed_critical', 'all')}"))
+        out.append(("critical_unassessed", "Critical indicators unassessed: " + (", ".join(res["unassessed_critical"]) if res.get("unassessed_critical") else "all")))
     crit = eng.responses.filter(indicator__critical=True, indicator__active=True, not_applicable=False).prefetch_related("evidence")
     for r in crit:
         if r.score is not None and (r.grade not in ("A", "B") or not r.evidence.exists()):
             out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
         elif r.score is not None and evidence_is_stale(r):
             out.append(("critical_stale", f"{r.indicator.code} rests on evidence older than a year; refresh it"))
-    for g in eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence"):
+    for g in ([] if eng.purpose == "risk" else eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence")):
         if g.status == "pass" and not g.evidence.exists():
             out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))
     if eng.comments.filter(resolved=False).exists():
@@ -570,7 +655,7 @@ def build_snapshot_data(eng, final_blockers):
     data = {
         "engagement": {"id": eng.pk, "name": eng.name, "reference": eng.reference, "tier": eng.tier,
                        "client": eng.client.name, "segments": eng.segments, "sector": eng.sector,
-                       "size_class": eng.size_class, "size_provisional": eng.size_provisional,
+                       "size_class": eng.size_class, "size_provisional": eng.size_provisional, "purpose": eng.purpose,
                        "period_start": str(eng.period_start or ""), "period_end": str(eng.period_end or ""),
                        "revision": eng.revision, "scope": eng.scope, "profile": eng.profile},
         "methodology": {"code": eng.methodology.code, "status": eng.methodology.status},
@@ -585,6 +670,7 @@ def build_snapshot_data(eng, final_blockers):
         "evidence": [{"id": e.pk, "title": e.title, "kind": e.kind, "grade": e.grade, "sha256": e.sha256,
                       "verified": e.verified, "date": str(e.evidence_date or ""), "source": e.source}
                      for e in eng.evidence.all()],
+        "plates": photo_plates(eng),
         "history": [{"from": v.from_status, "to": v.to_status, "by": v.by.username if v.by else "",
                      "at": v.at.isoformat(), "comment": v.comment} for v in eng.events.select_related("by")],
         "limitations": [b["message"] for b in final_blockers],
@@ -685,3 +771,70 @@ def resolve_comment(user, comment):
     comment.resolved, comment.resolved_by = True, user
     comment.save()
     return comment
+
+
+DOMAIN_NA_PREFIX = "Domain not applicable: "
+
+
+@transaction.atomic
+def set_domain_na(user, eng, domain_code, reason):
+    """Mark every active indicator of one domain Not applicable, with one reason.
+
+    An assessor's mark waits for an engagement lead (same rule as a single indicator); a lead's mark is approved at
+    once. The whole domain then leaves the calculation, or if some indicators were already scored they are set aside
+    (their score is kept in the record but not used while the exclusion stands)."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    reason = v.text(reason or "", "reason", 2000).strip()
+    if not reason:
+        raise ValidationError({"reason": "Say why this domain does not apply."})
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True).select_related("indicator"))
+    if not rows:
+        raise ValidationError({"domain": "No active indicators found for that domain."})
+    approver = user if user.role == "engagement_lead" else None
+    for r in rows:
+        r.not_applicable = True
+        r.na_rationale = DOMAIN_NA_PREFIX + reason
+        r.na_approved_by = approver
+        if approver:
+            r.score, r.grade = None, ""
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "domain_na", eng, {"domain": domain_code, "indicators": len(rows), "approved": bool(approver)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": bool(approver)}
+
+
+@transaction.atomic
+def approve_domain_na(user, eng, domain_code):
+    require_role(user, "engagement_lead")
+    ensure_editable(eng)
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True,
+        not_applicable=True, na_rationale__startswith=DOMAIN_NA_PREFIX))
+    if not rows:
+        raise ValidationError("This domain is not marked not applicable.")
+    for r in rows:
+        r.na_approved_by, r.score, r.grade = user, None, ""
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "approve_domain_na", eng, {"domain": domain_code, "indicators": len(rows)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": True}
+
+
+@transaction.atomic
+def clear_domain_na(user, eng, domain_code):
+    """Put the domain back: only indicators that were excluded by the domain mark are restored."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True,
+        not_applicable=True, na_rationale__startswith=DOMAIN_NA_PREFIX))
+    if not rows:
+        raise ValidationError("This domain is not marked not applicable.")
+    for r in rows:
+        r.not_applicable, r.na_rationale, r.na_approved_by = False, "", None
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "clear_domain_na", eng, {"domain": domain_code, "indicators": len(rows)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": False}

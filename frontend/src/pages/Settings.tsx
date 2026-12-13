@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import DataEditor, { FieldDef } from "../DataEditor";
 import { api, invalidateLookups, useLoad } from "../api";
 import { Icon } from "../icons";
-import { Alert, Badge, Field, PageHeader, STAGES, Table, Tabs, ask, can, toast, useAction } from "../ui";
+import { Alert, Badge, Field, PageHeader, GroupedTabs, STAGES, Table, ask, can, toast, useAction } from "../ui";
 import { OrganisationsAndPeople } from "./Admin";
 
 const TABS: [string, string][] = [
@@ -36,7 +36,11 @@ export default function Settings({ tab, onTab }: { tab?: string; onTab: (t: stri
         title="Settings"
         sub="Everything the diagnostic is built from is data you can change here: who can use it, what is scored, which gates apply and what participants are asked."
       />
-      <div className="card tight"><Tabs tabs={TABS} active={active} onChange={onTab} /></div>
+      <div className="card tight"><GroupedTabs active={active} onChange={onTab} groups={[
+        { label: "People and access", tabs: TABS.filter(([k]) => k === "organisations") },
+        { label: "Methodology", tabs: TABS.filter(([k]) => ["versions", "indicators", "structure", "gates", "questions", "rules"].includes(k)) },
+        { label: "Reference", tabs: TABS.filter(([k]) => ["legal", "reference"].includes(k)) },
+      ]} /></div>
 
       {methodologyTab && current && (
         <div className="version-bar card tight">

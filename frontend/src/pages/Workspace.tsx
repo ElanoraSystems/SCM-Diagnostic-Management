@@ -1,21 +1,68 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
 
-import { api, download, useLoad, useLookups } from "../api";
+import { api, download, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
+const STATE_LABEL: Record<TabState, string> = { empty: "Not started", started: "In progress", done: "Complete" };
+const STATE_TONE: Record<TabState, string> = { empty: "grey", started: "amber", done: "green" };
+
+/** What is filled in and what blocks approval, in one place. Counts come from the server so they match the review checks. */
+function ReadinessPanel({ eng, data, openTab }: { eng: any; data: any; openTab: (k: string) => void }) {
+  if (!data) return null;
+  const secs: any[] = data.sections ?? [];
+  const required = secs.filter((x) => !x.optional);
+  const done = required.filter((x) => x.state === "done").length;
+  const blockers: any[] = data.blockers ?? [];
+  const ready = done === required.length && blockers.length === 0;
+  return (
+    <details className="card readiness">
+      <summary>
+        <span>Before this goes for review</span>
+        <Badge tone={(done === required.length ? "green" : "amber") + " plain"}>{done} of {required.length} required sections complete</Badge>
+        <Badge tone={(blockers.length ? "red" : "green") + " plain"}>{blockers.length ? `${blockers.length} check${blockers.length === 1 ? "" : "s"} blocking approval` : "no approval blockers"}</Badge>
+      </summary>
+      <ul>
+        {secs.map((x) => (
+          <li key={x.tab}>
+            <span className="state"><Badge tone={STATE_TONE[x.state as TabState] + " plain"}>{STATE_LABEL[x.state as TabState]}</Badge></span>
+            <div><button className="link" onClick={() => openTab(x.tab)}>{x.label}</button> <span className="muted">{x.summary}{x.optional ? " · optional" : ""}</span></div>
+          </li>
+        ))}
+      </ul>
+      {blockers.length > 0 && (
+        <>
+          <h4>Checks that block approval</h4>
+          <ul>{blockers.slice(0, 6).map((b, i) => <li key={i}><span className="state"><Badge tone="amber plain">{b.code.replace(/_/g, " ")}</Badge></span><div>{b.message}</div></li>)}</ul>
+          {blockers.length > 6 && <p className="muted">and {blockers.length - 6} more.</p>}
+          <p><button className="link" onClick={() => goTo(`/e/${eng.id}/review`)}>Open the review page for links to each item</button></p>
+        </>
+      )}
+    </details>
+  );
+}
+
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
+  const ready = useLoad<any>(`engagements/${eng.id}/section-readiness/`, [tab, eng.status, eng.revision]);
+  const states = Object.fromEntries((ready.data?.sections ?? []).map((x: any) => [x.tab, x.state])) as Record<string, TabState>;
+  const prog = eng.edition === "programme";
+  const groups = [
+    { label: "Score and evidence", tabs: [["scoring", "Scoring"], ["evidence", "Evidence"], ...(eng.purpose === "risk" ? [] : [["gates", "Gates and funding"]])] as [string, string][] },
+    { label: "Plan and govern", tabs: [["governance", "Governance pack"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ["qualitative", "Qualitative themes"]] as [string, string][] },
+    { label: prog ? "Sites and market" : "Market", tabs: (prog ? [["sites", "Sites"], ["compliance", "Compliance tracker"], ["market", "Market mapping"]] : [["market", "Market and economics"]]) as [string, string][] },
+  ];
   return (
     <>
-      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"], ["governance", "Governance pack"], ["qualitative", "Qualitative themes"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ...(eng.edition === "programme" ? [["sites", "Sites"] as [string, string], ["compliance", "Compliance tracker"] as [string, string], ["market", "Market mapping"] as [string, string]] : [])]} active={tab} onChange={setTab} /></div>
+      <ReadinessPanel eng={eng} data={ready.data} openTab={setTab} />
+      <div className="card tight sticky-tabs"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
-      {tab === "gates" && <Gates eng={eng} />}
+      {tab === "gates" && eng.purpose !== "risk" && <Gates eng={eng} />}
       {tab === "spend" && <Spend eng={eng} />}
       {tab === "roadmap" && <Roadmap eng={eng} />}
       {tab === "qualitative" && <QualitativeThemes eng={eng} />}
@@ -49,7 +96,22 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
     .sort((a: any, b: any) => a.domain.localeCompare(b.domain) || dimOrder.indexOf(a.dimension) - dimOrder.indexOf(b.dimension));
   const domains = [...new Set(inds.map((i) => i.domain))];
   const cur = domain && domains.includes(domain) ? domain : domains[0];
+  const DOMAIN_NA = "Domain not applicable: ";
+  const naInfo = (d: string) => {
+    const rows = inds.filter((i) => i.domain === d).map((i) => byCode[i.code]).filter(Boolean);
+    const all = rows.length > 0 && rows.every((r: any) => r.not_applicable && String(r.na_rationale ?? "").startsWith(DOMAIN_NA));
+    return all ? { reason: String(rows[0].na_rationale).slice(DOMAIN_NA.length), approved: rows.every((r: any) => r.na_approved) } : null;
+  };
+  const domAct = useAction();
+  const markDomainNA = async (d: string) => {
+    const reason = await ask("This domain does not apply", { message: `${domName[d]}: every indicator in it will be set aside and left out of the score. ${can("engagement_lead") ? "It takes effect at once." : "An engagement lead must approve it before it takes effect."} Say why.`, placeholder: "e.g. No vehicles are operated in this programme", confirm: "Mark not applicable", required: true });
+    if (!reason) return;
+    domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/`, { body: { reason } }).then(() => { resp.reload(); reloadEng(); }), "Domain marked not applicable");
+  };
+  const approveDomainNA = (d: string) => domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/approve/`, { method: "POST" }).then(() => { resp.reload(); reloadEng(); }), "Approved");
+  const restoreDomain = (d: string) => domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/`, { method: "DELETE" }).then(() => { resp.reload(); reloadEng(); }), "Domain put back");
   const stats = (d: string) => {
+    if (naInfo(d)) return "not applicable";
     const rows = inds.filter((i) => i.domain === d);
     const done = rows.filter((i) => byCode[i.code]?.score !== null && byCode[i.code]?.score !== undefined).length;
     return `${done}/${rows.length}`;
@@ -93,21 +155,39 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
       <div className="chips area-chips">
         {domains.map((d) => (
-          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${stats(d)} scored`}>
+          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${naInfo(d) ? "not applicable" : `${stats(d)} scored`}`}>
             <span className="chip-name">{domName[d]}{showCodes && <small className="code"> {d}</small>}</span>
             <span className="strip" aria-hidden="true">{inds.filter((i) => i.domain === d).map((i) => <i key={i.code} className={`dot-${dot(i.code)}`} title={`${dimName[i.dimension]}`} />)}</span>
-            <small>{stats(d)} scored</small>
+            <small>{naInfo(d) ? "not applicable" : `${stats(d)} scored`}</small>
           </button>
         ))}
       </div>
       {cur && <h3 className="domain-title">{domName[cur]}{showCodes && <small className="code"> {cur}</small>}</h3>}
+      {cur && naInfo(cur) && (
+        <div className="alert info domain-na" role="status">
+          <strong>This domain does not apply{naInfo(cur)!.approved ? "" : " (waiting for approval)"}.</strong> {naInfo(cur)!.reason}
+          <div className="row">
+            {!naInfo(cur)!.approved && can("engagement_lead") && editable && <button onClick={() => approveDomainNA(cur)} disabled={domAct.busy}>Approve</button>}
+            {editable && <button className="secondary" onClick={() => restoreDomain(cur)} disabled={domAct.busy}>Put the domain back</button>}
+            {!naInfo(cur)!.approved && <small className="muted">Until it is approved the indicators still count in the score.</small>}
+          </div>
+        </div>
+      )}
+      {cur && !naInfo(cur) && editable && can("assessor", "engagement_lead") && <p className="muted"><button className="link" onClick={() => markDomainNA(cur)} disabled={domAct.busy}>This whole domain does not apply</button></p>}
+      <Alert>{domAct.error}</Alert>
       <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
       {domains.length === 0 && <EmptyState icon="clipboard" title="No indicators to score" text="Switch indicators on under Settings > Indicators." />}
-      {inds.filter((i) => i.domain === cur).map((i) => {
+      {inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved)).map((i) => {
         const r = byCode[i.code];
         if (!r || (onlyMissing && r.evidence.length)) return null;
         return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
       })}
+      {cur && (
+        <div className="domain-nav no-print">
+          {domains.indexOf(cur) > 0 && <button className="secondary" onClick={() => { setDomain(domains[domains.indexOf(cur) - 1]); window.scrollTo({ top: 0 }); }}>← {domName[domains[domains.indexOf(cur) - 1]]}</button>}
+          {domains.indexOf(cur) < domains.length - 1 && <button onClick={() => { setDomain(domains[domains.indexOf(cur) + 1]); window.scrollTo({ top: 0 }); }}>Next: {domName[domains[domains.indexOf(cur) + 1]]} →</button>}
+        </div>
+      )}
     </section>
   );
 }
@@ -135,7 +215,12 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
       `${ind.code} saved`,
     );
   return (
-    <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`}>
+    <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`} tabIndex={-1}
+      onKeyDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (!editable || na || e.ctrlKey || e.metaKey || e.altKey || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+        if (/^[0-5]$/.test(e.key)) { setScore(Number(e.key)); e.preventDefault(); }
+      }}>
       <div className="row">
         <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
@@ -151,7 +236,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           <blockquote>“{ANSWER_WORD[String(resp.participant_answer.answer)] ?? String(resp.participant_answer.answer)}”{ind.participant_question && <> <span className="muted">in answer to: {ind.participant_question}</span></>}</blockquote>
           <small className="muted">
             {resp.participant_answer.who ? `${resp.participant_answer.who}${resp.participant_answer.role ? `, ${String(resp.participant_answer.role).replace("_", " ")}` : ""} · ` : ""}
-            {resp.participant_answer.at ? `${new Date(resp.participant_answer.at).toLocaleDateString()} · ` : ""}
+            {resp.participant_answer.at ? `${niceDate(resp.participant_answer.at)} · ` : ""}
             {resp.participant_answer.mode === "assisted" ? "completed with an officer" : "self-completed"} · self-reported, not a score
           </small>
           {!["A", "B"].includes(resp.grade) && <small className="nudge">To reach Grade B, add one reliable document or observation under Evidence and link it to this indicator.</small>}
@@ -164,7 +249,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           </button>
         ))}
         <button disabled={!editable} className="score" onClick={() => setScore(null)} title="Clear: missing is never zero">—</button>
-        <button className="link" onClick={() => setLadder(!ladder)}>{ladder ? "Hide" : "What each score means"}</button>
+        <button className="link" onClick={() => setLadder(!ladder)}>{ladder ? "Hide" : "What each score means"}</button>{editable && <small className="muted kbd-tip">Tip: click a row, then press 0 to 5</small>}
       </div>
       {score !== null && at(score) && <p className="anchor-now"><strong>{score}{at(score).label ? ` · ${at(score).label}` : ""}:</strong> {at(score).description}</p>}
       {ladder && (
@@ -172,7 +257,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           {anchors.map((a) => <li key={a.score} className={a.score === score ? "now" : ""}><strong>{a.score}{a.label ? ` · ${a.label}` : ""}</strong><span>{a.description}</span></li>)}
         </ol>
       )}
-      <div className="grid4">
+      <div className="grid4 ind-main">
         <Field label="Evidence grade">
           <select disabled={!editable || na} value={grade} onChange={(e) => setGrade(e.target.value)}>
             <option value="">—</option>
@@ -182,6 +267,10 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
             <option value="D">D: insufficient (no score)</option>
           </select>
         </Field>
+      </div>
+      <details className="ind-more" open={flag || na || target !== null}>
+        <summary>Target, red flag and not applicable{(flag || na || target !== null) ? <span className="badge plain">set</span> : null}</summary>
+        <div className="grid4">
         <Field label="Target level">
           <select disabled={!editable} value={target ?? ""} onChange={(e) => setTarget(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">—</option>
@@ -190,7 +279,8 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
         </Field>
         <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={flag} onChange={(e) => setFlag(e.target.checked)} /> Critical red flag</label>
         <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={na} onChange={(e) => setNa(e.target.checked)} /> Not applicable</label>
-      </div>
+        </div>
+      </details>
       {na && (
         <Field label="Why is this not applicable?" hint={resp.na_approved ? "Approved by the engagement lead" : "Needs engagement lead approval before it leaves the domain"}>
           <input disabled={!editable} value={naWhy} onChange={(e) => setNaWhy(e.target.value)} />
@@ -220,6 +310,7 @@ function Evidence({ eng }: { eng: any }) {
     f.delete("responses");
     codes.forEach((c) => f.append("responses", c));
     if (!(f.get("file") as File)?.size) f.delete("file");
+    if (f.get("plate") !== "on") f.delete("plate");
     await act.run(() => api(`engagements/${eng.id}/evidence/`, { form: f }).then(() => { form.reset(); list.reload(); }), "Evidence added");
   }
   return (
@@ -239,15 +330,28 @@ function Evidence({ eng }: { eng: any }) {
           <Field label="Date"><input name="evidence_date" type="date" /></Field>
           <Field label="Linked indicators" hint="Codes separated by commas, e.g. D02-G, D03-G"><input name="responses" /></Field>
           <Field label="File (PDF, image, DOCX, XLSX, CSV; up to 10 MB)"><input name="file" type="file" /></Field>
+          <Field label="Caption" hint="For photos: what it shows and where. Printed under the picture."><input name="caption" maxLength={300} /></Field>
+          <label className="inline span2"><input type="checkbox" name="plate" /> Print this photo in reports (needs type Photo, access Open, a JPEG or PNG file and a caption; no identifiable people)</label>
           <div className="form-actions span2"><button disabled={act.busy}><Icon name="upload" size={16} /> Add evidence</button><Alert>{act.error}</Alert></div>
         </form>
       )}
       <Alert>{list.error}</Alert>
       <Table
         empty="No evidence on file yet. Add a document, photo or note above, then link it to the indicators it supports."
-        head={["#", "Title", "Type", "Grade", "Linked to", "Verified", ""]}
+        head={["#", "Title", "Type", "Grade", "Linked to", "Photo plate", "Verified", ""]}
         rows={(list.data ?? []).map((e) => [
           e.id, e.title, lk.list("evidence_kind").find((k) => k.code === e.kind)?.label ?? e.kind, e.grade, e.responses.join(", ") || "—",
+          e.kind !== "photo" ? "—" : (
+            <span>
+              <label className="inline"><input type="checkbox" aria-label={`Print ${e.title} in reports`} checked={e.plate} disabled={!can("assessor", "engagement_lead", "reviewer") || !["draft", "returned"].includes(eng.status)}
+                onChange={async (ev) => {
+                  let caption: string | undefined;
+                  if (ev.target.checked && !e.caption) { const c = await ask("Caption for this photo", { message: "What it shows and where. Printed under the picture.", multiline: false }); if (!c) return; caption = c; }
+                  act.run(() => api(`engagements/${eng.id}/evidence/${e.id}/`, { method: "PATCH", body: { plate: ev.target.checked, ...(caption ? { caption } : {}) } }).then(list.reload), "Saved");
+                }} /> In reports</label>
+              {!e.plate && e.plate_problem && <div><small className="muted">{e.plate_problem}</small></div>}
+            </span>
+          ),
           e.verified ? <Badge tone="green">verified</Badge> : can("reviewer", "engagement_lead") ? (
             <button className="link" onClick={() => api(`engagements/${eng.id}/evidence/${e.id}/verify/`, { method: "POST" }).then(list.reload)}>Verify</button>
           ) : "no",

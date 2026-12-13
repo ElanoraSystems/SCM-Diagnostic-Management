@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 
-import { api, useLoad, useLookups } from "../api";
+import { api, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, Field, useAction } from "../ui";
 import { QuestionnaireForm, type QuestionnaireIO } from "./Participant";
@@ -85,9 +85,9 @@ export default function Invitations({ eng }: { eng: any }) {
                 {i.parts.map((p: any) => <span key={p.part} className={p.answered === p.total ? "done" : p.answered ? "some" : ""}>{PART_NAME[p.part] ?? p.part}: {p.answered}/{p.total}</span>)}
               </div>
               <small className="muted">
-                Sent {new Date(i.created_at).toLocaleDateString()}
-                {i.opened_at ? ` · opened ${new Date(i.opened_at).toLocaleDateString()}` : i.status === "submitted" ? "" : " · not opened yet"}
-                {i.submitted_at ? ` · submitted ${new Date(i.submitted_at).toLocaleDateString()}` : i.status === "expired" ? " · link expired" : ` · link valid until ${new Date(i.expires).toLocaleDateString()}`}
+                Sent {niceDate(i.created_at)}
+                {i.opened_at ? ` · opened ${niceDate(i.opened_at)}` : i.status === "submitted" ? "" : " · not opened yet"}
+                {i.submitted_at ? ` · submitted ${niceDate(i.submitted_at)}` : i.status === "expired" ? " · link expired" : ` · link valid until ${new Date(i.expires).toLocaleDateString()}`}
               </small>
               <div className="form-actions">
                 {i.can_resend && <button className="secondary" disabled={act.busy} onClick={() => act.run(() => api(`engagements/${eng.id}/invitations/${i.id}/resend/`, { method: "POST" }).then(list.reload), "Reminder sent with a new link and code")}>{i.status === "expired" ? "Send a new link" : i.status === "invited" ? "Send reminder" : "Resend link and code"}</button>}

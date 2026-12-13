@@ -198,6 +198,12 @@ def update_intervention(user, iv, data):
     for k in ("start_date", "due_date"):
         if k in data:
             setattr(iv, k, cv.day(data[k], k))
+    if "cost_zar" in data:
+        iv.cost_zar = cv.decimal(data["cost_zar"], "cost_zar")
+    if "funding_line" in data:
+        iv.funding_line = cv.text(data["funding_line"], "funding_line", 80)
+    if "release_condition" in data:
+        iv.release_condition = cv.text(data["release_condition"], "release_condition", 300)
     if iv.start_date and iv.due_date and iv.due_date < iv.start_date:
         cv.fail("due_date", "The due date cannot be before the start date.")
     if "vcam_stage" in data and int(data["vcam_stage"]) != iv.vcam_stage:
@@ -216,6 +222,42 @@ def update_intervention(user, iv, data):
     if "depends_on" in data:
         iv.depends_on.set(Intervention.objects.filter(engagement=iv.engagement, pk__in=data["depends_on"]).exclude(pk=iv.pk))
     return iv
+
+
+def support_envelope(eng, statuses=("proposed", "approved")):
+    """The proposed support envelope: every recommended action that carries a budget, grouped by funding line, with how
+    much of it is released only against evidence. Rejected actions are left out. A budget is a proposal for the funder
+    to approve, not a grant; actions without a budget are counted, never priced at zero."""
+    ivs = list(eng.interventions.filter(status__in=statuses).order_by("funding_line", "id"))
+    lines, items = {}, []
+    total = approved = proposed = conditional = Decimal("0")
+    unpriced = 0
+    for i in ivs:
+        if i.cost_zar is None:
+            unpriced += 1
+            continue
+        c = i.cost_zar
+        key = i.funding_line.strip() or "Unassigned"
+        row = lines.setdefault(key, {"line": key, "amount": Decimal("0"), "actions": 0, "conditional": Decimal("0")})
+        row["amount"] += c
+        row["actions"] += 1
+        total += c
+        if i.status == "approved":
+            approved += c
+        else:
+            proposed += c
+        if i.release_condition:
+            row["conditional"] += c
+            conditional += c
+        items.append({"id": i.pk, "action": i.action, "line": key, "amount": str(c), "status": i.status, "priority": i.priority,
+                      "release_condition": i.release_condition})
+    req = eng.funding_requested_zar
+    return {"total": str(total), "approved": str(approved), "proposed": str(proposed), "conditional": str(conditional),
+            "unpriced": unpriced, "priced": len(items),
+            "lines": sorted(({**r, "amount": str(r["amount"]), "conditional": str(r["conditional"])} for r in lines.values()),
+                            key=lambda r: -Decimal(r["amount"])),
+            "items": items, "requested": None if req is None else str(req),
+            "against_request": None if req is None else str(total - req)}
 
 
 def sequencing_blockers(iv):
@@ -320,6 +362,37 @@ def flow_summary(eng):
                      "mass_balance_variance": None if var is None else str(var),
                      "rejection_rate": str(p["rejected"] / p["tonnes_out"] * 100) if p["tonnes_out"] else None})
     return rows
+
+
+def trading_tile(eng):
+    """Whether the business is trading and what it has actually sold. Revenue comes only from months where sales were
+    recorded: a month with no figure stays out of the average instead of counting as nil. None when nothing is recorded."""
+    sales = defaultdict(Decimal)
+    for f in eng.flows.exclude(sales_zar=None):
+        sales[f.period] += f.sales_zar
+    if not eng.trading_status and not sales:
+        return None
+    labels = dict(eng.TRADING)
+    months = sorted(sales)
+    last3 = months[-3:]
+    declared = eng.turnover_zar
+    out = {"status": eng.trading_status, "status_label": labels.get(eng.trading_status, ""), "basis": eng.trading_basis,
+           "as_at": str(eng.trading_as_at or ""), "confirmed": eng.trading_basis == "inspected",
+           "months_recorded": len(months), "revenue_total": str(sum(sales.values(), Decimal(0))) if months else None,
+           "latest_month": months[-1].isoformat() if months else None, "latest_revenue": str(sales[months[-1]]) if months else None,
+           "average_monthly": str((sum(sales[m] for m in last3) / len(last3)).quantize(Decimal("0.01"))) if months else None,
+           "average_over": len(last3), "declared_turnover": None if declared is None else str(declared), "notes": []}
+    if eng.trading_status == "trading" and eng.trading_basis != "inspected":
+        out["notes"].append("Trading is reported by the owner and has not been confirmed by inspection.")
+    if eng.trading_status in ("trading", "trial") and not months:
+        out["notes"].append("No sales figures are recorded, so revenue cannot be shown.")
+    if eng.trading_status in ("not_started", "closed") and months:
+        out["notes"].append("Sales are recorded although the business is shown as not trading: check the status.")
+    if declared and months and len(months) >= 3:
+        annualised = out["average_monthly"] and Decimal(out["average_monthly"]) * 12
+        if annualised is not None and declared > 0 and abs(annualised - declared) / declared > Decimal("0.5"):
+            out["notes"].append("Recorded sales differ from the declared annual turnover by more than half: confirm which is right.")
+    return out
 
 
 def kpi_series(eng, kpi):
@@ -622,10 +695,12 @@ def snapshot_extras(eng):
     return {"findings": findings, "interventions": ivs, "flow": flow_summary(eng), "risk": register(eng),
             "authored_risks": authored_risks(eng), "evidence_requests": evidence_requests(eng),
             "programme_sites": programme_sites(eng), "site_rollup": site_rollup(eng),
+            "programme_context": [] if is_programme(eng) else programme_context(eng),
+            "trading": None if is_programme(eng) else trading_tile(eng),
             "governance": governance_pack(eng), "roadmap": roadmap(eng), "compliance": compliance_tracker(eng), "spend": spend_summary(eng),
-            "qualitative": qual_pack(eng),
-            "market": market_map(eng) if is_programme(eng) else None,
-            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()] if is_programme(eng) else [],
+            "qualitative": qual_pack(eng), "envelope": support_envelope(eng, ("approved",)),
+            "market": market_map(eng),
+            "market_buyers": [buyer_dict(b) for b in eng.buyers.all()],
             "kpis": {k: kpi_series(eng, k) for k in sorted(set(eng.kpis.values_list("kpi", flat=True)))},
             "readiness": readiness(eng), "impact": impact_scorecard(eng),
             "beneficiaries": {"enrolled": eng.beneficiaries.count() if eng.beneficiaries.count() >= MIN_COHORT else None}}
@@ -758,6 +833,44 @@ def is_programme(eng):
     return eng.methodology.code.startswith("P")
 
 
+def _norm(t):
+    return "".join(ch for ch in (t or "").lower() if ch.isalnum())
+
+
+def hub_link(site, ent=None):
+    """Summary of the linked enterprise assessment, with a flag when the two names do not obviously refer to one business."""
+    ent = ent or site.enterprise
+    if ent is None:
+        return None
+    c = asvc.compute(ent)
+    a, names = _norm(site.host_site or site.name), {_norm(ent.name), _norm(ent.client.name)} - {""}
+    mismatch = bool(a) and not any(a in n or n in a for n in names)
+    return {"id": ent.pk, "name": ent.name, "client": ent.client.name, "reference": ent.reference, "status": ent.status,
+            "ehi": c.get("ehi"), "headline": c.get("headline_display"), "fri_status": c.get("fri_status"),
+            "open_critical_gaps": c.get("open_critical_gaps", []), "name_mismatch": mismatch}
+
+
+def linkable_enterprises(eng):
+    taken = set(eng.programme_sites.exclude(enterprise=None).values_list("enterprise_id", flat=True))
+    return [{"id": e.pk, "name": e.name, "client": e.client.name, "reference": e.reference, "status": e.status, "linked": e.pk in taken}
+            for e in Engagement.objects.filter(tenant=eng.tenant).exclude(methodology__code__startswith="P").exclude(pk=eng.pk)
+            .select_related("client").order_by("name")]
+
+
+def programme_context(ent):
+    """What the programmes this enterprise's site belongs to say about it. Empty for a business no programme has linked."""
+    out = []
+    for x in ent.programme_links.select_related("engagement", "engagement__methodology"):
+        cfg = site_config(x.engagement.methodology)
+        labels = {b["code"]: b["label"] for b in cfg["barriers"]}
+        d = site_dict(x, cfg)
+        out.append({"programme": x.engagement.name, "programme_id": x.engagement.pk, "site": x.name, "district": x.district,
+                    "activity": x.activity, "authorised": d["authorised"], "inspected": x.inspected,
+                    "missing_authorisations": [a["label"] for a in cfg["authorisations"] if d["authorisations"][a["code"]]["status"] not in AUTH_DONE],
+                    "barriers": [labels.get(b, b) for b in x.barriers], "gating_issue": x.gating_issue})
+    return out
+
+
 def site_dict(x, cfg=None):
     cfg = cfg or site_config(x.engagement.methodology)
     held = {}
@@ -767,7 +880,7 @@ def site_dict(x, cfg=None):
     out = {"id": x.pk, "activity": x.activity, "barriers": x.barriers, "inspected": x.inspected,
            "distance_to_buyer_km": x.distance_to_buyer_km, "authorisations": held, "gating_issue": x.gating_issue,
            "primary_blocker": x.primary_blocker, "sequence": x.sequence, "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade,
-           "authorised": all(h["status"] in AUTH_DONE for h in held.values())}
+           "authorised": all(h["status"] in AUTH_DONE for h in held.values()), "enterprise": hub_link(x)}
     for f, _ in SITE_TEXT:
         out[f] = getattr(x, f)
     return out
@@ -776,6 +889,20 @@ def site_dict(x, cfg=None):
 def programme_sites(eng):
     cfg = site_config(eng.methodology)
     return [site_dict(x, cfg) for x in eng.programme_sites.all()]
+
+
+def _enterprise_for(eng, site, value):
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        cv.fail("enterprise", "Choose an enterprise assessment from the list.")
+    ent = Engagement.objects.filter(pk=value, tenant=eng.tenant).select_related("methodology").first()
+    if ent is None or is_programme(ent) or ent.pk == eng.pk:
+        cv.fail("enterprise", "Choose an enterprise assessment from the list.")
+    clash = eng.programme_sites.filter(enterprise=ent).exclude(pk=site.pk or 0).first()
+    if clash:
+        cv.fail("enterprise", f"That assessment is already linked to {clash.name}.")
+    return ent
 
 
 def save_site(user, eng, data, site=None):
@@ -848,6 +975,8 @@ def save_site(user, eng, data, site=None):
         if not isinstance(data["inspected"], bool):
             cv.fail("inspected", "Send true or false.")
         x.inspected = data["inspected"]
+    if "enterprise" in data:
+        x.enterprise = _enterprise_for(eng, x, data["enterprise"])
     x.save()
     log_site_event(user, x, data)
     AuditLog.record(user, "programme_site", x, {"name": x.name})
@@ -880,6 +1009,9 @@ def site_rollup(eng):
     return {"total": len(sites), "equipped": sum(x["activity"] in ("equipped", "trading", "paused") for x in sites),
             "authorised": sum(x["authorised"] for x in sites), "trading": sum(x["activity"] == "trading" for x in sites),
             "inspected": sum(x["inspected"] for x in sites),
+            "linked": [{"site": x["name"], "enterprise": x["enterprise"]["name"], "headline": x["enterprise"]["headline"],
+                        "ehi": x["enterprise"]["ehi"], "name_mismatch": x["enterprise"]["name_mismatch"]}
+                       for x in sites if x["enterprise"]],
             "auth_granted": [{"code": a["code"], "label": a["label"],
                               "sites": sum(x["authorisations"][a["code"]]["status"] in AUTH_DONE for x in sites)}
                              for a in cfg["authorisations"]],
@@ -935,9 +1067,11 @@ def programme_score(eng, calc):
 
 
 # ---------------------------------------------------------------- governance pack
-GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started"}
+GOV_FIRST = {"deliverable": "not_evidenced", "design_risk": "unverified", "decision": "pending", "cadence": "not_started",
+             "stakeholder": "not_engaged"}
 GOV_TEXT = (("detail", 4000), ("evidence_note", 4000), ("reference", 80), ("owner", 200))
-GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"}}
+GOV_GOOD = {"deliverable": {"delivered"}, "design_risk": {"in_place"}, "decision": {"approved", "amended"}, "cadence": {"active"},
+            "stakeholder": {"committed"}}
 
 
 def gov_dict(x, today=None):
@@ -946,6 +1080,7 @@ def gov_dict(x, today=None):
     return {"id": x.pk, "kind": x.kind, "title": x.title, "detail": x.detail, "evidence_note": x.evidence_note,
             "reference": x.reference, "owner": x.owner, "status": x.status, "status_label": labels.get(x.status, x.status),
             "due_date": str(x.due_date or ""), "decided_on": str(x.decided_on or ""), "order": x.order,
+            "responsibilities": x.responsibilities or [],
             "overdue": bool(x.due_date and x.due_date < today and x.status not in GOV_GOOD[x.kind] and x.status != "deferred")}
 
 
@@ -955,7 +1090,48 @@ def governance_pack(eng):
     for x in eng.governance_items.all():
         out[x.kind].append(gov_dict(x))
     summary = {k: {"total": len(v), "settled": sum(i["status"] in GOV_GOOD[k] for i in v)} for k, v in out.items()}
-    return {**out, "summary": summary}
+    return {**out, "summary": summary, "responsibility_gaps": responsibility_gaps(out["stakeholder"])}
+
+
+def responsibility_gaps(stakeholders):
+    """Every action needs exactly one accountable party. Returns the actions that have none, or more than one."""
+    held = {}
+    for st in stakeholders:
+        if st["status"] == "withdrawn":
+            continue
+        for r in st["responsibilities"]:
+            held.setdefault(r["action"], []).append((st["title"], r["role"]))
+    gaps = []
+    for action, rows in held.items():
+        owners = [n for n, role in rows if role == "A"]
+        if len(owners) != 1:
+            gaps.append({"action": action, "accountable": owners, "problem": "No one is accountable" if not owners else "More than one party is accountable"})
+    return gaps
+
+
+def _responsibilities(eng, value):
+    if not isinstance(value, list) or len(value) > 60:
+        cv.fail("responsibilities", "Send a list of responsibilities.")
+    valid = {c for c, _ in GovernanceItem.ROLES}
+    out, seen = [], set()
+    for r in value:
+        if not isinstance(r, dict):
+            cv.fail("responsibilities", "Each responsibility needs an action and a role.")
+        iv = r.get("intervention")
+        action = cv.text(r.get("action"), "responsibilities", 300)
+        if iv not in (None, ""):
+            i = eng.interventions.filter(pk=cv.integer(iv, "responsibilities", 1, blank_ok=False)).first()
+            if i is None:
+                cv.fail("responsibilities", "That intervention is not part of this assessment.")
+            action = action or i.action[:300]
+        if not action:
+            cv.fail("responsibilities", "Say which action each responsibility is for.")
+        role = cv.choice(r.get("role"), "responsibilities", sorted(valid))
+        if action.lower() in seen:
+            cv.fail("responsibilities", f"'{action}' is listed twice for one stakeholder.")
+        seen.add(action.lower())
+        out.append({"action": action, "role": role, "intervention": int(iv) if iv not in (None, "") else None})
+    return out
 
 
 @transaction.atomic
@@ -973,6 +1149,10 @@ def save_governance_item(user, eng, data, item=None):
     for f, limit in GOV_TEXT:
         if f in data:
             setattr(item, f, cv.text(data[f], f, limit))
+    if "responsibilities" in data:
+        if item.kind != "stakeholder":
+            cv.fail("responsibilities", "Only a stakeholder carries responsibilities.")
+        item.responsibilities = _responsibilities(eng, data["responsibilities"])
     if "status" in data:
         item.status = cv.choice(data["status"], "status", [c for c, _ in GovernanceItem.STATUSES[item.kind]])
         if item.kind == "decision":
@@ -1022,7 +1202,8 @@ def checkpoint_dict(c):
 
 
 def measure_dict(m):
-    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order}
+    return {"id": m.pk, "name": m.name, "baseline": m.baseline, "targets": m.targets, "order": m.order, "kind": m.kind,
+            "criterion": m.criterion, "met": m.met, "met_on": str(m.met_on or ""), "count": m.count, "goal": m.goal, "nested": m.nested}
 
 
 def roadmap(eng):
@@ -1107,6 +1288,29 @@ def save_measure(user, eng, data, m=None):
         m.name = cv.text(data.get("name"), "name", 200, required=True)
     if "baseline" in data:
         m.baseline = cv.text(data["baseline"], "baseline", 200)
+    if "kind" in data:
+        m.kind = cv.choice(data["kind"], "kind", [c for c, _ in RoadmapMeasure.KINDS])
+    if "criterion" in data:
+        m.criterion = cv.text(data["criterion"], "criterion", 300)
+    if m.kind == "graduation" and not m.criterion:
+        cv.fail("criterion", "State what must be true for the enterprise to graduate, e.g. three months of positive cash flow.")
+    for f in ("count", "goal"):
+        if f in data:
+            setattr(m, f, cv.integer(data[f], f, 0, 10_000_000))
+    for f in ("met", "nested"):
+        if f in data:
+            if not isinstance(data[f], bool):
+                cv.fail(f, "Send true or false.")
+            setattr(m, f, data[f])
+    if m.kind == "funnel" and m.count is None:
+        cv.fail("count", "Enter how many there are now at this stage.")
+    if "met_on" in data:
+        m.met_on = cv.day(data["met_on"], "met_on")
+    if m.kind == "graduation":
+        if m.met and not m.met_on:
+            m.met_on = timezone.localdate()
+        if not m.met:
+            m.met_on = None
     if "targets" in data:
         t = data["targets"]
         ids = {str(i) for i in eng.checkpoints.values_list("pk", flat=True)}
@@ -1358,7 +1562,11 @@ def buyer_dict(b):
 
 
 def supply_dict(a):
-    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis}
+    from .market import area_context
+
+    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis,
+            "population": a.population, "households": a.households, "poverty_pct": None if a.poverty_pct is None else str(a.poverty_pct),
+            "context_source": a.context_source, "context": area_context(a)}
 
 
 def _coords(data, obj):
@@ -1416,9 +1624,17 @@ def save_supply_area(user, eng, data, a=None):
         if t is None:
             cv.fail("tonnes_per_year", "Enter the tonnes generated a year.")
         a.tonnes_per_year = t.quantize(Decimal("0.01"))
-    for f, n in (("district", 120), ("basis", 300)):
+    for f, n in (("district", 120), ("basis", 300), ("context_source", 300)):
         if f in data:
             setattr(a, f, cv.text(data[f], f, n))
+    for f in ("population", "households"):
+        if f in data:
+            setattr(a, f, cv.integer(data[f], f, 0, 1_000_000_000))
+    if "poverty_pct" in data:
+        p = cv.decimal(data["poverty_pct"], "poverty_pct", hi=Decimal("100"))
+        a.poverty_pct = None if p is None else p.quantize(Decimal("0.1"))
+    if a.population and a.households and a.households > a.population:
+        cv.fail("households", "There cannot be more households than people.")
     a.save()
     AuditLog.record(user, "supply_area", a, {"name": a.name})
     return a
@@ -1429,6 +1645,40 @@ def delete_supply_area(user, eng, a):
     asvc.ensure_editable(eng)
     AuditLog.record(user, "supply_area_delete", a, {"name": a.name})
     a.delete()
+
+
+def hub_site_dict(x):
+    return {"id": x.pk, "name": x.name, "address": x.address, "municipality": x.municipality, "district": x.district,
+            "lat": x.lat, "lon": x.lon, "geocode_grade": x.geocode_grade}
+
+
+def save_hub_site(user, eng, data, x=None):
+    """An enterprise's own site: where it trades from. A programme's sites belong on its site register."""
+    from apps.assessments.models import Site
+
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    if is_programme(eng):
+        cv.fail("engagement", "A programme's sites are kept on its site register.")
+    x = x or Site(engagement=eng)
+    if x.pk is None or "name" in data:
+        x.name = cv.text(data.get("name"), "name", 200, required=True)
+    for f, n in (("address", 300), ("municipality", 120), ("district", 120)):
+        if f in data:
+            setattr(x, f, cv.text(data[f], f, n))
+    if "geocode_grade" in data:
+        x.geocode_grade = cv.choice(data["geocode_grade"] or "", "geocode_grade", ["", "A", "B", "C"])
+    _coords(data, x)
+    x.save()
+    AuditLog.record(user, "hub_site", x, {"name": x.name})
+    return x
+
+
+def delete_hub_site(user, eng, x):
+    require_role(user, *STAFF_EDIT)
+    asvc.ensure_editable(eng)
+    AuditLog.record(user, "hub_site_delete", x, {"name": x.name})
+    x.delete()
 
 
 def save_market_model(user, eng, data):

@@ -21,9 +21,10 @@ def eng_dict(e):
             "sector": e.sector, "size_class": e.size_class, "size_provisional": e.size_provisional,
             "fte": e.fte, "turnover_zar": e.turnover_zar, "funding_requested_zar": e.funding_requested_zar,
             "period_start": e.period_start, "period_end": e.period_end, "scope": e.scope, "profile": e.profile,
+            "trading_status": e.trading_status, "trading_basis": e.trading_basis, "trading_as_at": e.trading_as_at,
             "status": e.status, "revision": e.revision, "methodology": e.methodology.code, "edition": "programme" if e.methodology.code.startswith("P") else "enterprise",
             "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
-            "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled}
+            "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled, "purpose": e.purpose}
 
 
 def resp_dict(r):
@@ -37,7 +38,8 @@ def resp_dict(r):
 def ev_dict(e):
     return {"id": e.pk, "kind": e.kind, "title": e.title, "source": e.source, "evidence_date": e.evidence_date,
             "location_ref": e.location_ref, "grade": e.grade, "access": e.access, "file_name": e.file_name,
-            "sha256": e.sha256, "size": e.size, "verified": e.verified, "gps": [e.gps_lat, e.gps_lon],
+            "sha256": e.sha256, "size": e.size, "verified": e.verified, "caption": e.caption, "plate": e.plate,
+            "plate_problem": s.plate_problem(e) if e.kind == "photo" else None, "gps": [e.gps_lat, e.gps_lon],
             "responses": [r.indicator.code for r in e.responses.select_related("indicator")]}
 
 
@@ -151,6 +153,21 @@ class ApproveNA(APIView):
         return R(resp_dict(s.approve_na(request.user, load(request, pk, staff=True), code)))
 
 
+class DomainNA(APIView):
+    """POST {reason} marks a whole domain not applicable; DELETE puts it back."""
+
+    def post(self, request, pk, code):
+        return R(s.set_domain_na(request.user, load(request, pk, staff=True), code, request.data.get("reason")))
+
+    def delete(self, request, pk, code):
+        return R(s.clear_domain_na(request.user, load(request, pk, staff=True), code))
+
+
+class ApproveDomainNA(APIView):
+    def post(self, request, pk, code):
+        return R(s.approve_domain_na(request.user, load(request, pk, staff=True), code))
+
+
 class EvidenceList(APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 
@@ -167,6 +184,13 @@ class EvidenceList(APIView):
         codes = request.data.getlist("responses") if hasattr(request.data, "getlist") else request.data.get("responses", [])
         ev = s.add_evidence(request.user, eng, meta, request.FILES.get("file"), codes)
         return R(ev_dict(ev), status=201)
+
+
+class EvidenceOne(APIView):
+    def patch(self, request, pk, eid):
+        eng = load(request, pk, staff=True)
+        ev = get_object_or_404(Evidence, pk=eid, engagement=eng)
+        return R(ev_dict(s.set_plate(request.user, eng, ev, request.data)))
 
 
 class EvidenceDownload(APIView):

@@ -69,6 +69,8 @@ function Orgs({ orgs }: { orgs: ReturnType<typeof useLoad<any[]>> }) {
 function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad<any[]>> }) {
   const act = useAction();
   const [orgId, setOrgId] = useState("");
+  const [roleF, setRoleF] = useState("");
+  const [userQ, setUserQ] = useState("");
   const all = [{ id: "", name: "SCM (our own staff)", kind: "consultancy" }, ...orgs];
   const kind = all.find((o) => String(o.id) === orgId)?.kind ?? "consultancy";
   async function add(e: FormEvent<HTMLFormElement>) {
@@ -96,10 +98,19 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
         <div><button disabled={act.busy}>Invite</button> <span className="muted">{act.note}</span></div>
       </form>
       <Alert>{act.error || users.error}</Alert>
+      <div className="toolbar">
+        <input aria-label="Search people" placeholder="Search by username or email" value={userQ} onChange={(e) => setUserQ(e.target.value)} style={{ maxWidth: 280 }} />
+        <label className="sort-by">Role
+          <select value={roleF} onChange={(e) => setRoleF(e.target.value)}>
+            <option value="">All roles</option>
+            {[...new Set((users.data ?? []).map((u) => u.role))].filter(Boolean).map((r: any) => <option key={r} value={r}>{String(r).replace(/_/g, " ").replace(/^./, (c: string) => c.toUpperCase())}</option>)}
+          </select>
+        </label>
+      </div>
       <Table
         head={["Username", "Email", "Organisation", "Role", "Status", ""]}
-        rows={(users.data ?? []).map((u) => [
-          u.username, u.email || "—", u.organisation?.name ?? "—", u.role.replace("_", " "),
+        rows={(users.data ?? []).filter((u) => (!roleF || u.role === roleF) && (!userQ || `${u.username} ${u.email}`.toLowerCase().includes(userQ.toLowerCase()))).map((u) => [
+          <span className="clip" title={u.username}>{u.username}</span>, <span className="clip" title={u.email}>{u.email || "—"}</span>, u.organisation?.name ?? "—", (u.role || "no role").replace(/_/g, " ").replace(/^./, (c: string) => c.toUpperCase()),
           <span>{u.is_active ? <Badge tone="green">active</Badge> : <Badge tone="red">deactivated</Badge>} {!u.has_password && <Badge tone="amber">invite pending</Badge>}</span>,
           <span>
             <button className="link" onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? "Deactivate" : "Reactivate"}</button>{" "}

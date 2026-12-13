@@ -9,7 +9,7 @@ from rest_framework.response import Response as R
 from rest_framework.views import APIView
 
 from apps.assessments import services as asvc
-from apps.assessments.models import Engagement, Status
+from apps.assessments.models import Engagement, Site, Status
 from apps.assessments.views import load
 from apps.core.security import is_staff, mask, require_role, require_staff
 
@@ -37,7 +37,7 @@ MRESP = ("version", "stance", "text", "committed_action", "owner", "due_date", "
 IV = ("kind", "indicator_code", "action", "rationale", "alternatives", "vcam_stage", "vcam_reason", "ips_strategic",
       "ips_stakeholder", "ips_urgency", "ips_feasibility", "ips_dependency", "ips_risk", "ips_value", "ips_score",
       "priority", "override_p1", "containment_action", "owner", "start_date", "due_date", "kpi", "validation_method", "cost_range",
-      "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
+      "cost_zar", "funding_line", "release_condition", "benefit", "status", "decision_reason", "finding_id", "equipment_risk", "market_linkage")
 
 
 def iv_dict(i):
@@ -205,6 +205,12 @@ class InterventionOne(APIView):
         eng = load(request, pk, staff=True)
         return R(iv_dict(s.update_intervention(request.user, get_object_or_404(Intervention, pk=iid, engagement=eng),
                                                request.data)))
+
+
+class Envelope(APIView):
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.support_envelope(eng))
 
 
 class InterventionDecide(APIView):
@@ -417,7 +423,7 @@ class ProgrammeSites(APIView):
         eng = load(request, pk, staff=True)
         cfg = site_config(eng.methodology)
         return R({"sites": s.programme_sites(eng), "rollup": s.site_rollup(eng), "authorisations": cfg["authorisations"],
-                  "barrier_options": cfg["barriers"],
+                  "barrier_options": cfg["barriers"], "linkable": s.linkable_enterprises(eng),
                   "authorisation_states": [{"code": c, "label": n} for c, n in ProgrammeSite.AUTH]})
 
     def post(self, request, pk):
@@ -441,7 +447,8 @@ class Governance(APIView):
     def get(self, request, pk):
         eng = load(request, pk, staff=True)
         return R({**s.governance_pack(eng), "kinds": [{"code": c, "label": n} for c, n in GovernanceItem.KINDS],
-                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()}})
+                  "statuses": {k: [{"code": c, "label": n} for c, n in v] for k, v in GovernanceItem.STATUSES.items()},
+                  "roles": [{"code": c, "label": n} for c, n in GovernanceItem.ROLES]})
 
     def post(self, request, pk):
         eng = load(request, pk, staff=True)
@@ -572,6 +579,29 @@ class Market(APIView):
         return R(s.model_dict(s.save_market_model(request.user, eng, request.data)))
 
 
+class HubSites(APIView):
+    """An enterprise's own site or sites, the starting points for its market and economics."""
+
+    def get(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R({"sites": [s.hub_site_dict(x) for x in eng.sites.all()]})
+
+    def post(self, request, pk):
+        eng = load(request, pk, staff=True)
+        return R(s.hub_site_dict(s.save_hub_site(request.user, eng, request.data)), status=201)
+
+
+class HubSiteOne(APIView):
+    def patch(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        return R(s.hub_site_dict(s.save_hub_site(request.user, eng, request.data, get_object_or_404(Site, pk=sid, engagement=eng))))
+
+    def delete(self, request, pk, sid):
+        eng = load(request, pk, staff=True)
+        s.delete_hub_site(request.user, eng, get_object_or_404(Site, pk=sid, engagement=eng))
+        return R(status=204)
+
+
 class Buyers(APIView):
     def post(self, request, pk):
         eng = load(request, pk, staff=True)
@@ -661,3 +691,10 @@ class QualQuoteOne(APIView):
         eng = load(request, pk, staff=True)
         qual.delete_quote(request.user, eng, get_object_or_404(QualQuote, pk=qid, theme__pk=rid, theme__engagement=eng))
         return R(status=204)
+
+
+class SectionReadiness(APIView):
+    def get(self, request, pk):
+        from .readiness import readiness
+
+        return R(readiness(load(request, pk, staff=True)))
