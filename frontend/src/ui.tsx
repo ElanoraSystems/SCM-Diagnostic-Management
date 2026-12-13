@@ -131,7 +131,7 @@ export const Alert = ({ children, tone = "error" }: { children?: ReactNode; tone
     </p>
   ) : null;
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: ReactNode; children: ReactNode; hint?: string }) {
   return (
     <label className="field">
       <span>{label}</span>
@@ -387,4 +387,32 @@ export function useGuided(): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(read);
   useEffect(() => { const f = () => setOn(read()); window.addEventListener("scm-guided", f); return () => window.removeEventListener("scm-guided", f); }, []);
   return [on, (v: boolean) => { try { localStorage.setItem(GUIDED_KEY, v ? "on" : "off"); } catch { /* private mode */ } window.dispatchEvent(new Event("scm-guided")); }];
+}
+
+/** Plain-language meanings for the abbreviations and specialist words used across the app. One list feeds both the hover hints and the Help page. */
+export const GLOSSARY: Record<string, { name: string; text: string }> = {
+  EHI: { name: "Enterprise Health Index", text: "One overall score out of 100 for how mature the business is, built from every indicator that has been scored. Higher is healthier." },
+  FRI: { name: "Funding Readiness Index", text: "A score for how ready the business is to receive funding. It looks at a smaller set of indicators that funders care about." },
+  IPS: { name: "Intervention Priority Score", text: "A score that ranks recommended actions, so the most important ones come first. It is worked out from ratings such as importance, urgency and feasibility." },
+  VCAM: { name: "VCAM stages", text: "The staged plan that recommended actions are grouped into, from building capability (stage 2) through to improving performance (stage 5)." },
+  Gate: { name: "Funding gate", text: "A pass or fail test a business must meet before a funder can lawfully and prudently work with it, such as being registered or tax compliant. Gates sit outside the health score." },
+  Indicator: { name: "Indicator", text: "One thing that is checked and scored from 0 to 5, for example 'Capability in financial management'. Each business area has six." },
+  Domain: { name: "Domain (business area)", text: "One of the areas of the business that is assessed, such as finance or operations." },
+  Dimension: { name: "Dimension", text: "The angle an area is judged from, such as capability or compliance. Every area is judged on the same six dimensions." },
+  Anchor: { name: "Score anchor", text: "A short description of what each score from 0 to 5 looks like, so different assessors score the same way." },
+  Rationale: { name: "Rationale", text: "A sentence or two explaining why you gave that score. It is kept as the audit trail and reviewers read it." },
+  Grade: { name: "Evidence grade", text: "How strong the proof behind a score is. A = two or more sources including a document, B = one reliable document or observation, C = interview only, D = not enough to score." },
+  "Red flag": { name: "Critical red flag", text: "Marks a serious problem that must be dealt with first. Critical indicators that score very low cap the overall classification." },
+  "Not applicable": { name: "Not applicable", text: "The indicator does not apply to this business. It is left out of the score once an engagement lead approves the reason." },
+  Coverage: { name: "Coverage", text: "How much of the assessment has been scored. If it is too low, no classification is shown because it would not be reliable." },
+  Sensitivity: { name: "Sensitivity", text: "Whether the indicators not yet scored could change the result. It tells you if more scoring is worth doing." },
+  Engagement: { name: "Engagement", text: "One assessment of one client, from the first questionnaire to the approved report." },
+  Provisional: { name: "Provisional score", text: "A score filled in from the client's own answers. It is a starting point to check and replace, not a verified result." },
+};
+
+/** An abbreviation with its plain-language meaning on hover, keyboard focus and the Help page. */
+export function Term({ k, children }: { k: string; children?: ReactNode }) {
+  const g = GLOSSARY[k];
+  if (!g) return <>{children ?? k}</>;
+  return <abbr className="code-tip term" title={`${g.name}: ${g.text}`} tabIndex={0}>{children ?? k}</abbr>;
 }

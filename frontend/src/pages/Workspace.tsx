@@ -1,9 +1,9 @@
-import { FormEvent, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { api, download, niceDate, useLoad, useLookups } from "../api";
+import { api, download, errText, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget, useGuided } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget, useGuided, Term } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
@@ -189,7 +189,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       {inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved)).map((i) => {
         const r = byCode[i.code];
         if (!r || (onlyMissing && r.evidence.length)) return null;
-        return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
+        return <IndicatorRow key={i.code} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
       })}
       {cur && (
         <div className="domain-nav no-print">
@@ -215,14 +215,59 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
   useFocusTarget("ind:", ind.code, rowRef);
   const anchors: any[] = ind.anchors ?? [];
   const at = (s: number | null) => anchors.find((a) => a.score === s);
-  const save = () =>
-    act.run(
-      () => api(`engagements/${eng.id}/responses/${ind.code}/`, {
-        method: "PUT",
-        body: { score: na ? null : score, grade: na ? "" : grade, rationale, target, not_applicable: na, na_rationale: naWhy, red_flag: flag, revision: resp.revision },
-      }).then(onSaved),
-      `${ind.code} saved`,
-    );
+
+  // Autosave: edits are saved a moment after you stop changing them. The server revision is tracked in a ref so
+  // our own saves never reset what you are typing; a change from elsewhere (pre-fill, another person) does.
+  const payload = JSON.stringify({ score: na ? null : score, grade: na ? "" : grade, rationale, target, not_applicable: na, na_rationale: naWhy, red_flag: flag });
+  const revRef = useRef<number>(resp.revision);
+  const savedRef = useRef<string>(JSON.stringify({ score: resp.not_applicable ? null : resp.score, grade: resp.not_applicable ? "" : resp.grade, rationale: resp.rationale, target: resp.target, not_applicable: resp.not_applicable, na_rationale: resp.na_rationale, red_flag: resp.red_flag }));
+  const [state, setState] = useState<"saved" | "dirty" | "saving" | "error" | "needs-reason" | "needs-grade">("saved");
+  const [err, setErr] = useState("");
+  const savingRef = useRef(false);
+  const errAt = useRef("");
+  const latest = useRef({ payload, editable, na, naWhy });
+  latest.current = { payload, editable, na, naWhy };
+  useEffect(() => {
+    if (resp.revision === revRef.current) return;
+    revRef.current = resp.revision;
+    setScore(resp.score); setGrade(resp.grade); setRationale(resp.rationale); setTarget(resp.target); setNa(resp.not_applicable); setNaWhy(resp.na_rationale); setFlag(resp.red_flag);
+    savedRef.current = JSON.stringify({ score: resp.not_applicable ? null : resp.score, grade: resp.not_applicable ? "" : resp.grade, rationale: resp.rationale, target: resp.target, not_applicable: resp.not_applicable, na_rationale: resp.na_rationale, red_flag: resp.red_flag });
+    setState("saved");
+  }, [resp.revision]);
+  const persist = async () => {
+    const { payload: body, na: isNa, naWhy: why } = latest.current;
+    if (savingRef.current || body === savedRef.current) return;
+    if (isNa && !why.trim()) { setState("needs-reason"); return; }
+    const parsed = JSON.parse(body);
+    if (parsed.score !== null && !parsed.grade) { setState("needs-grade"); return; }
+    savingRef.current = true; setState("saving"); setErr("");
+    try {
+      const r: any = await api(`engagements/${eng.id}/responses/${ind.code}/`, { method: "PUT", body: { ...JSON.parse(body), revision: revRef.current } });
+      revRef.current = r.revision; savedRef.current = body;
+      setState(latest.current.payload === body ? "saved" : "dirty");
+      onSaved();
+    } catch (e: any) {
+      setErr(errText(e.body ?? e.message)); errAt.current = body; setState("error");
+    } finally { savingRef.current = false; }
+  };
+  useEffect(() => {
+    if (!editable) return;
+    if (payload === savedRef.current) { if (state === "dirty" || state === "needs-reason" || state === "needs-grade") setState("saved"); return; }
+    if (state === "error" && payload !== errAt.current) { setState("dirty"); return; }
+    if (state === "saving" || state === "error") return;
+    if (state === "needs-reason" || state === "needs-grade") {
+      const q = JSON.parse(payload); const still = (q.not_applicable && !String(q.na_rationale).trim()) || (q.score !== null && !q.grade);
+      if (still) return;
+    }
+    if (state !== "dirty") setState("dirty");
+    const t = window.setTimeout(persist, 1200);
+    return () => window.clearTimeout(t);
+  }, [payload, state, editable]);
+  useEffect(() => { // never lose a pending edit by navigating away
+    const f = (e: BeforeUnloadEvent) => { if (latest.current.editable && latest.current.payload !== savedRef.current) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", f);
+    return () => { window.removeEventListener("beforeunload", f); if (latest.current.editable && latest.current.payload !== savedRef.current) void persist(); };
+  }, []);
   return (
     <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`} tabIndex={-1}
       onKeyDown={(e) => {
@@ -234,7 +279,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
         <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
         <Badge tone="grey">{dimName}</Badge>
-        {ind.fri_member && <Badge>FRI</Badge>}
+        {ind.fri_member && <Badge><Term k="FRI">FRI</Term></Badge>}
         {resp.evidence.length > 0 && <Badge tone="blue">{resp.evidence.length} evidence</Badge>}
       </div>
       {ind.question && <p className="guidance"><strong>Assess:</strong> {ind.question}</p>}
@@ -267,7 +312,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
         </ol>
       )}
       <div className="grid4 ind-main">
-        <Field label="Evidence grade">
+        <Field label={<Term k="Grade">Evidence grade</Term>}>
           <select disabled={!editable || na} value={grade} onChange={(e) => setGrade(e.target.value)}>
             <option value="">—</option>
             <option value="A">A: two or more sources, one documentary</option>
@@ -280,14 +325,14 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
       <details className="ind-more" open={flag || na || target !== null}>
         <summary>Target, red flag and not applicable{(flag || na || target !== null) ? <span className="badge plain">set</span> : null}</summary>
         <div className="grid4">
-        <Field label="Target level">
+        <Field label="Target level" hint="Where the business should aim to be">
           <select disabled={!editable} value={target ?? ""} onChange={(e) => setTarget(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">—</option>
             {[0, 1, 2, 3, 4, 5].map((s) => <option key={s}>{s}</option>)}
           </select>
         </Field>
-        <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={flag} onChange={(e) => setFlag(e.target.checked)} /> Critical red flag</label>
-        <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={na} onChange={(e) => setNa(e.target.checked)} /> Not applicable</label>
+        <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={flag} onChange={(e) => setFlag(e.target.checked)} /> <Term k="Red flag">Critical red flag</Term></label>
+        <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={na} onChange={(e) => setNa(e.target.checked)} /> <Term k="Not applicable">Not applicable</Term></label>
         </div>
       </details>
       {na && (
@@ -295,13 +340,16 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           <input disabled={!editable} value={naWhy} onChange={(e) => setNaWhy(e.target.value)} />
         </Field>
       )}
-      <Field label="Rationale"><textarea disabled={!editable} value={rationale} onChange={(e) => setRationale(e.target.value)} rows={2} /></Field>
+      <Field label={<Term k="Rationale">Rationale</Term>} hint="Why you gave this score. Reviewers read it."><textarea disabled={!editable} value={rationale} onChange={(e) => setRationale(e.target.value)} rows={2} /></Field>
       <div className="form-actions">
-        {editable && <button onClick={save} disabled={act.busy}>Save</button>}
+        {editable && <span className={`save-state ${state}`} role="status" aria-live="polite">
+          {state === "saving" ? "Saving…" : state === "dirty" ? "Saving shortly…" : state === "needs-reason" ? "Add the reason it is not applicable to save" : state === "needs-grade" ? "Choose an evidence grade to save this score" : state === "error" ? "Not saved" : (resp.score !== null || resp.not_applicable || resp.rationale) ? "✓ Saved" : ""}
+        </span>}
+        {editable && (state === "error" || state === "dirty") && <button className="secondary" onClick={persist}>Save now</button>}
+        {state === "error" && <Alert>{err}</Alert>}
         {na && !resp.na_approved && can("engagement_lead") && (
           <button className="secondary" onClick={() => act.run(() => api(`engagements/${eng.id}/responses/${ind.code}/approve-na/`, { method: "POST" }).then(onSaved), "N/A approved")}>Approve N/A</button>
         )}
-        <Alert>{act.error}</Alert>
       </div>
     </div>
   );

@@ -692,3 +692,7 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .more-sections { margin: 8px 4px 2px; font-size: 0.86rem; }
 @media (max-width: 640px) { .next-body .bigbtn { width: 100%; } }
 .start-here ol { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; } .start-here h2 { margin: 0; }
+.save-state { font-size: 0.86rem; color: var(--muted); font-weight: 600; }
+.save-state.saved { color: var(--success); } .save-state.error, .save-state.needs-reason, .save-state.needs-grade { color: var(--danger, #b3261e); }
+.term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.glossary { display: grid; gap: 12px; margin: 0; } .glossary dt { font-weight: 700; } .glossary dd { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }

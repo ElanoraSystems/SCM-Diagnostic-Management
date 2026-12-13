@@ -2,7 +2,7 @@ import { FormEvent, useRef, useState } from "react";
 
 import { api, niceDate, round1, useLoad, useLookups } from "../api";
 import { SupportEnvelope } from "./Additions";
-import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, Badge, Field, STAGES, Table, Tabs, Term, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
@@ -204,14 +204,14 @@ function InterventionRow({ eng, i, editable, reload }: any) {
         <Badge tone={i.priority === "P1" ? "red" : i.priority === "P2" ? "amber" : "grey"}>{i.priority || "unrated"}</Badge>
         <Badge tone="blue">{i.kind}</Badge> <strong>{i.indicator_code}</strong>
         <Badge tone={i.status === "approved" ? "green" : i.status === "rejected" ? "red" : "grey"}>{i.status}</Badge>
-        {i.ips_score && <span className="muted">IPS {round1(i.ips_score)}</span>}
+        {i.ips_score && <span className="muted"><Term k="IPS">Priority score</Term> {round1(i.ips_score)}</span>}
         {i.override_p1 && <Badge tone="red">critical override</Badge>}
       </div>
       <Field label="Action"><textarea disabled={ro} rows={2} value={v.action} onChange={(e) => set("action", e.target.value)} /></Field>
       {(i.override_p1 || v.containment_action) && <Field label="Containment action (stop the harm now)"><textarea disabled={ro} rows={2} value={v.containment_action} onChange={(e) => set("containment_action", e.target.value)} /></Field>}
       <p className="muted">Why: {i.rationale}</p>
       <div className="grid4">
-        <Field label="VCAM stage"><select disabled={ro} value={stage} onChange={(e) => setStage(Number(e.target.value))}>{Object.entries(STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label={<Term k="VCAM">VCAM stage</Term>}><select disabled={ro} value={stage} onChange={(e) => setStage(Number(e.target.value))}>{Object.entries(STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         {stage !== i.vcam_stage && <Field label="Reason for changing the stage"><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
         <Field label="Owner"><input disabled={ro} value={v.owner ?? ""} onChange={(e) => set("owner", e.target.value)} /></Field>
         <Field label="Start"><input disabled={ro} type="date" value={v.start_date ?? ""} onChange={(e) => set("start_date", e.target.value)} /></Field>

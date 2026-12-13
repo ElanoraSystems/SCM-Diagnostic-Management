@@ -16,6 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
+import Help from "./pages/Help";
 import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard, useGuided } from "./ui";
 import type { TabState } from "./ui";
 
@@ -96,9 +97,10 @@ export default function App() {
     ["/", "Engagements", "clipboard", true],
     ["/portfolio", "Portfolio", "chart", isStaff()],
     ["/settings", "Settings", "sliders", leadish],
+    ["/help", "Help and glossary", "info", true],
   ];
   const st = route.match(/^\/settings(?:\/(\w+))?/);
-  const known = !!m || !!st || ["/", "/portfolio"].includes(route);
+  const known = !!m || !!st || ["/", "/portfolio", "/help"].includes(route);
   return (
     <div className="shell">
       <a href="#content" className="skip">Skip to content</a>
@@ -123,7 +125,7 @@ export default function App() {
         </header>
         <main id="content" className="content">
           <div className="page-enter" key={route.split("/").slice(0, 4).join("/")}>
-            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route.startsWith("/portfolio") ? (isStaff() ? <Portfolio /> : <section className="card"><EmptyState icon="lock" title="Portfolio is for the consulting team" text="Open one of your engagements from the list instead." action={<a href="#/"><button>Back to engagements</button></a>} /></section>) : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
+            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route === "/help" ? <Help /> : route.startsWith("/portfolio") ? (isStaff() ? <Portfolio /> : <section className="card"><EmptyState icon="lock" title="Portfolio is for the consulting team" text="Open one of your engagements from the list instead." action={<a href="#/"><button>Back to engagements</button></a>} /></section>) : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
               <section className="card"><EmptyState icon="search" title="Page not found" text="That address does not exist." action={<a href="#/"><button>Back to engagements</button></a>} /></section>
             )}
           </div>
