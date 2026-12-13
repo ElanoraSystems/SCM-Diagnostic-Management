@@ -6,7 +6,7 @@ from apps.assessments.models import Engagement, Snapshot
 User = settings.AUTH_USER_MODEL
 
 TYPES = [("owner", "SMME Owner Feedback Brief"), ("funder", "Funder / Executive Brief"),
-         ("investment", "Investment Case"), ("full", "Full Diagnostic Report"),
+         ("investment", "Investment Case"), ("slides", "Executive Slides"), ("full", "Full Diagnostic Report"),
          ("risk", "Risk Assessment & Corrective Action Report"), ("vcam", "VCAM Hand-over Pack"), ("annexure", "Technical Annexure")]
 TEMPLATE_VERSION = "1.0"
 
@@ -23,6 +23,8 @@ class Report(models.Model):
     pdf_path = models.CharField(max_length=300, blank=True)
     docx_sha256 = models.CharField(max_length=64, blank=True)
     pdf_sha256 = models.CharField(max_length=64, blank=True)
+    pptx_path = models.CharField(max_length=300, blank=True)  # the slide deck only
+    pptx_sha256 = models.CharField(max_length=64, blank=True)
     narrative_edits = models.JSONField(default=list, blank=True)  # [{section, text, by, at}]
     generated_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
     approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")

@@ -61,7 +61,7 @@ named). **Missing** = no equivalent. "Reuse" says which existing module to exten
 | 38 | Stakeholder register and responsibility matrix (14C) | None | Covered: `GovernanceItem` kind `stakeholder` | Done: engagement status, role per action (R/A/C/I), one-accountable check, report matrix |
 | 39 | Root-cause hypotheses with validation tests | `RootCause` (status, test, result) | Covered | none |
 | 40 | Evidence requests and data gaps | `EvidenceRequest` | Covered | none |
-| 41 | Executive summary as a 10-slide deck | PDF and Word output only | Missing | Optional: slides as a report type later; low priority |
+| 41 | Executive summary as a 10-slide deck | PDF and Word output only | Covered: report type "Executive Slides" (.pptx) | Done: up to 10 slides from the snapshot, empty ones left out |
 | 42 | Workshop confirmation of assumptions, field tests | `QualSource` + `Triangulation` | Covered | none |
 
 ## C. What "do not duplicate" rules out
