@@ -16,7 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, useDirtyGuard } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -33,6 +33,7 @@ function useHash() {
 const titleCase = (s: string) => s.replace(/_/g, " ");
 
 export default function App() {
+  useDirtyGuard();
   const route = useHash();
   const [me, setMe] = useState<User | null>(null);
   const [checked, setChecked] = useState(false);

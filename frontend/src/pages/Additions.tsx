@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 
-import { api, round1, useLoad } from "../api";
+import { api, money, round1, useLoad } from "../api";
 import { Alert, Badge, Field, Table, ask, can, confirmBox, useAction } from "../ui";
 
 const LEVEL_TONE: Record<string, string> = { Critical: "red", High: "red", Medium: "amber", Low: "green" };
@@ -243,7 +243,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
           <div className="form-actions span2"><button disabled={act.busy}>Add site</button><Alert>{act.error}</Alert></div>
         </form>
       )}
-      <Table empty="No sites registered yet."
+      <Table empty="No sites registered yet." hint="Add a site with the form above; it then feeds the map and the report."
         head={["Site", "District", "Activity", "Authorisations", "Barriers", "Enterprise assessment", "Inspected", ""]}
         rows={rows.map((r) => [
           <strong>{r.name}</strong>, r.district || "—",
@@ -540,10 +540,7 @@ export function ComplianceTracker({ eng }: { eng: any }) {
   );
 }
 
-export const rand = (v: any) => {
-  const n = Number(v);
-  return Math.abs(n) >= 1_000_000 ? `R${(n / 1_000_000).toFixed(2)}m` : Math.abs(n) >= 10_000 ? `R${Math.round(n / 1000).toLocaleString()}k` : `R${Math.round(n).toLocaleString()}`;
-};
+export const rand = money;
 
 /** The proposed support envelope: budgets on the recommended actions, grouped by funding line. Reloads when `stamp` changes. */
 export function SupportEnvelope({ eng, stamp }: { eng: any; stamp: string }) {

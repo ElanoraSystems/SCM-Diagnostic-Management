@@ -41,6 +41,7 @@ urlpatterns = [
     path(E + "spend/lines/<int:lid>/", v.SpendLineOne.as_view()),
     path(E + "spend/bases/", v.SpendBases.as_view()),
     path(E + "spend/bases/<int:bid>/", v.SpendBasisOne.as_view()),
+    path(E + "section-readiness/", v.SectionReadiness.as_view()),
     path(E + "compliance/", v.Compliance.as_view()),
     path(E + "programme-sites/<int:sid>/history/", v.SiteHistory.as_view()),
     path(E + "programme-sites/", v.ProgrammeSites.as_view()),

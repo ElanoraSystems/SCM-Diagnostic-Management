@@ -81,6 +81,33 @@ export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; act
   );
 }
 
+export type TabState = "empty" | "started" | "done";
+const STATE_WORD: Record<TabState, string> = { empty: "nothing entered yet", started: "started", done: "complete" };
+
+/** Tabs gathered under short headings, each with a small marker saying whether anything has been entered (never colour alone). */
+export function GroupedTabs({ groups, active, onChange, states }: { groups: { label: string; tabs: [string, string][] }[]; active: string; onChange: (k: string) => void; states?: Record<string, TabState> }) {
+  return (
+    <div className="tab-groups" role="tablist">
+      {groups.filter((g) => g.tabs.length).map((g) => (
+        <div key={g.label} className="tab-group">
+          <span className="tab-group-label">{g.label}</span>
+          <div className="tab-group-row">
+            {g.tabs.map(([k, label]) => {
+              const st = states?.[k];
+              return (
+                <button key={k} role="tab" aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
+                  {label}
+                  {st && <><span className={`tab-dot st-${st}`} aria-hidden="true" /><span className="sr-only"> ({STATE_WORD[st]})</span></>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export const Badge = ({ children, tone = "grey" }: { children: ReactNode; tone?: string }) => (
   <span className={`badge ${tone}`}>{children}</span>
 );
@@ -102,7 +129,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export function Table({ head, rows, onRow, empty }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string }) {
+export function Table({ head, rows, onRow, empty, hint }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string; hint?: string }) {
   return (
     <div className="scroll">
       <table>
@@ -112,7 +139,7 @@ export function Table({ head, rows, onRow, empty }: { head: string[]; rows: Reac
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan={head.length} className="empty-cell">{empty ?? "Nothing here yet."}</td>
+              <td colSpan={head.length} className="empty-cell"><strong>{empty ?? "Nothing here yet."}</strong>{hint && <small>{hint}</small>}</td>
             </tr>
           )}
           {rows.map((r, i) => (
@@ -285,4 +312,30 @@ export function useFocusTarget(prefix: string, id: string | number, ref: { curre
     return () => window.clearTimeout(t);
   }, [mine]);  // eslint-disable-line react-hooks/exhaustive-deps
   return mine;
+}
+
+/** Warns before leaving the page or the screen while a form has edits that were not saved. */
+export function useDirtyGuard() {
+  useEffect(() => {
+    let dirty = false;
+    let last = window.location.hash;
+    const mark = (e: Event) => { if ((e.target as HTMLElement)?.closest?.("form")) dirty = true; };
+    const clear = () => { dirty = false; };
+    const before = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+    let reverting = false;
+    const hash = () => {
+      if (reverting) { reverting = false; return; }
+      if (dirty && !window.confirm("You have changes that are not saved. Leave without saving?")) { reverting = true; window.location.hash = last; return; }
+      dirty = false; last = window.location.hash;
+    };
+    document.addEventListener("input", mark);
+    document.addEventListener("submit", clear, true);
+    document.addEventListener("reset", clear, true);
+    window.addEventListener("beforeunload", before);
+    window.addEventListener("hashchange", hash);
+    return () => {
+      document.removeEventListener("input", mark); document.removeEventListener("submit", clear, true);
+      document.removeEventListener("reset", clear, true); window.removeEventListener("beforeunload", before); window.removeEventListener("hashchange", hash);
+    };
+  }, []);
 }

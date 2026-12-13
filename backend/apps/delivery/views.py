@@ -691,3 +691,10 @@ class QualQuoteOne(APIView):
         eng = load(request, pk, staff=True)
         qual.delete_quote(request.user, eng, get_object_or_404(QualQuote, pk=qid, theme__pk=rid, theme__engagement=eng))
         return R(status=204)
+
+
+class SectionReadiness(APIView):
+    def get(self, request, pk):
+        from .readiness import readiness
+
+        return R(readiness(load(request, pk, staff=True)))

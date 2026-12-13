@@ -547,7 +547,7 @@ def blockers(eng):
     out = []
     res = compute(eng)
     if res.get("status") != "ok" or res.get("unassessed_critical"):
-        out.append(("critical_unassessed", f"Critical indicators unassessed: {res.get('unassessed_critical', 'all')}"))
+        out.append(("critical_unassessed", "Critical indicators unassessed: " + (", ".join(res["unassessed_critical"]) if res.get("unassessed_critical") else "all")))
     crit = eng.responses.filter(indicator__critical=True, indicator__active=True, not_applicable=False).prefetch_related("evidence")
     for r in crit:
         if r.score is not None and (r.grade not in ("A", "B") or not r.evidence.exists()):

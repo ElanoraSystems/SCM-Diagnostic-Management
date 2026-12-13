@@ -529,3 +529,35 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @keyframes flashRow { 0%, 60% { box-shadow: 0 0 0 3px var(--blue-600); background: var(--info-bg); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .flash { animation: flashRow 3s ease-out; border-radius: var(--r-md); scroll-margin-top: 90px; }
 .fix-link { margin-left: 8px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+
+/* grouped workspace tabs */
+.tab-groups { display: flex; flex-wrap: wrap; gap: 4px 26px; padding: 6px 0 0; }
+.tab-group { display: flex; flex-direction: column; min-width: 0; }
+.tab-group-label { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; padding: 6px 16px 0; }
+.tab-group-row { display: flex; flex-wrap: wrap; }
+.tab-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 7px; vertical-align: middle; border: 1.5px solid var(--border-strong); background: transparent; }
+.tab-dot.st-started { border-color: var(--warning); background: linear-gradient(90deg, var(--warning) 50%, transparent 50%); }
+.tab-dot.st-done { border-color: var(--success); background: var(--success); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* readiness checklist */
+.readiness { margin: 0 0 14px; }
+.readiness summary { cursor: pointer; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-weight: 600; list-style: none; }
+.readiness summary::-webkit-details-marker { display: none; }
+.readiness summary::before { content: "▸"; color: var(--muted); }
+.readiness[open] summary::before { content: "▾"; }
+.readiness ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
+.readiness li { display: grid; grid-template-columns: 104px 1fr; gap: 4px 12px; align-items: baseline; }
+.readiness li > div { min-width: 0; }
+.readiness .state { min-width: 92px; }
+.readiness h4 { margin: 14px 0 4px; font-size: 0.85rem; }
+.badge.plain { text-transform: none; }
+.tab-groups .tab { padding: 8px 14px; }
+
+.report-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin: 14px 0; }
+.report-card { display: flex; flex-direction: column; gap: 4px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.report-card p { margin: 4px 0 10px; font-size: 0.88rem; flex: 1; }
+.report-card button { align-self: flex-start; }
+.empty-cell strong { display: block; font-weight: 600; }
+.empty-cell small { display: block; margin-top: 4px; color: var(--muted); }
+@media (max-width: 640px) { .scroll table { min-width: 560px; } }

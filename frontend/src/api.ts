@@ -101,6 +101,20 @@ export function round1(v: string | number | null | undefined): string {
   return `${sign}${s.slice(0, -1)}.${s.slice(-1)}`;
 }
 
+/** One house style for money, counts and dates, so every tile and table reads the same. */
+export const money = (v: unknown): string => {
+  const n = Number(v);
+  if (v === null || v === undefined || v === "" || !Number.isFinite(n)) return "—";
+  const a = Math.abs(n);
+  return a >= 1_000_000 ? `R${(n / 1_000_000).toFixed(2)}m` : a >= 10_000 ? `R${Math.round(n / 1000).toLocaleString("en-ZA")}k` : `R${Math.round(n).toLocaleString("en-ZA")}`;
+};
+export const count = (v: unknown): string => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString("en-ZA"));
+export const niceDate = (v: unknown): string => {
+  if (!v) return "—";
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });
+};
+
 export function useLoad<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");

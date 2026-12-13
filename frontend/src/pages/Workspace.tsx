@@ -3,16 +3,63 @@ import { FormEvent, useMemo, useRef, useState } from "react";
 import { api, download, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, ask, Badge, EmptyState, Field, Skeleton, Table, Tabs, can, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
 
+const STATE_LABEL: Record<TabState, string> = { empty: "Not started", started: "In progress", done: "Complete" };
+const STATE_TONE: Record<TabState, string> = { empty: "grey", started: "amber", done: "green" };
+
+/** What is filled in and what blocks approval, in one place. Counts come from the server so they match the review checks. */
+function ReadinessPanel({ eng, data, openTab }: { eng: any; data: any; openTab: (k: string) => void }) {
+  if (!data) return null;
+  const secs: any[] = data.sections ?? [];
+  const required = secs.filter((x) => !x.optional);
+  const done = required.filter((x) => x.state === "done").length;
+  const blockers: any[] = data.blockers ?? [];
+  const ready = done === required.length && blockers.length === 0;
+  return (
+    <details className="card readiness">
+      <summary>
+        <span>Before this goes for review</span>
+        <Badge tone={(done === required.length ? "green" : "amber") + " plain"}>{done} of {required.length} required sections complete</Badge>
+        <Badge tone={(blockers.length ? "red" : "green") + " plain"}>{blockers.length ? `${blockers.length} check${blockers.length === 1 ? "" : "s"} blocking approval` : "no approval blockers"}</Badge>
+      </summary>
+      <ul>
+        {secs.map((x) => (
+          <li key={x.tab}>
+            <span className="state"><Badge tone={STATE_TONE[x.state as TabState] + " plain"}>{STATE_LABEL[x.state as TabState]}</Badge></span>
+            <div><button className="link" onClick={() => openTab(x.tab)}>{x.label}</button> <span className="muted">{x.summary}{x.optional ? " · optional" : ""}</span></div>
+          </li>
+        ))}
+      </ul>
+      {blockers.length > 0 && (
+        <>
+          <h4>Checks that block approval</h4>
+          <ul>{blockers.slice(0, 6).map((b, i) => <li key={i}><span className="state"><Badge tone="amber plain">{b.code.replace(/_/g, " ")}</Badge></span><div>{b.message}</div></li>)}</ul>
+          {blockers.length > 6 && <p className="muted">and {blockers.length - 6} more.</p>}
+          <p><button className="link" onClick={() => goTo(`/e/${eng.id}/review`)}>Open the review page for links to each item</button></p>
+        </>
+      )}
+    </details>
+  );
+}
+
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
+  const ready = useLoad<any>(`engagements/${eng.id}/section-readiness/`, [tab, eng.status, eng.revision]);
+  const states = Object.fromEntries((ready.data?.sections ?? []).map((x: any) => [x.tab, x.state])) as Record<string, TabState>;
+  const prog = eng.edition === "programme";
+  const groups = [
+    { label: "Score and evidence", tabs: [["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"]] as [string, string][] },
+    { label: "Plan and govern", tabs: [["governance", "Governance pack"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ["qualitative", "Qualitative themes"]] as [string, string][] },
+    { label: prog ? "Sites and market" : "Market", tabs: (prog ? [["sites", "Sites"], ["compliance", "Compliance tracker"], ["market", "Market mapping"]] : [["market", "Market and economics"]]) as [string, string][] },
+  ];
   return (
     <>
-      <div className="card tight"><Tabs tabs={[["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"], ["governance", "Governance pack"], ["qualitative", "Qualitative themes"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ...(eng.edition === "programme" ? [["sites", "Sites"] as [string, string], ["compliance", "Compliance tracker"] as [string, string], ["market", "Market mapping"] as [string, string]] : [["market", "Market and economics"] as [string, string]])]} active={tab} onChange={setTab} /></div>
+      <ReadinessPanel eng={eng} data={ready.data} openTab={setTab} />
+      <div className="card tight"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
       {tab === "gates" && <Gates eng={eng} />}
