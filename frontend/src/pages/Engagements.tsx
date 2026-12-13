@@ -29,6 +29,7 @@ export default function Engagements() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("newest");
   const [limit, setLimit] = useState(25);
+  const [hint, setHint] = useState(() => { try { return localStorage.getItem("scm.startHere") !== "off"; } catch { return true; } });
   const all = list.data ?? [];
   const count = (names: string[]) => all.filter((e) => names.includes(e.status)).length;
   const rows = useMemo(() => {
@@ -54,6 +55,19 @@ export default function Engagements() {
         sub={client ? "Published assessments shared with you." : "Every assessment, from first screen to published report."}
         actions={canCreate && <button onClick={() => setOpen(!open)}><Icon name={open ? "close" : "plus"} size={16} /> {open ? "Close" : "New engagement"}</button>}
       />
+      {hint && !client && (
+        <section className="card start-here" aria-label="How it works">
+          <h2>How an assessment works</h2>
+          <ol>
+            <li><strong>Gather.</strong> Create an engagement and invite the client's people to answer the questionnaire.</li>
+            <li><strong>Assess.</strong> Score the indicators, using their answers and the evidence you hold.</li>
+            <li><strong>Review.</strong> Clear the readiness checks, send it for review and approve it.</li>
+            <li><strong>Report.</strong> Download the report. It is built automatically from the scores.</li>
+          </ol>
+          <p className="muted">Each engagement shows a "Next" card that tells you what to do at every step.</p>
+          <button className="secondary" onClick={() => { setHint(false); try { localStorage.setItem("scm.startHere", "off"); } catch { /* ignore */ } }}>Got it, hide this</button>
+        </section>
+      )}
       {open && <section className="card"><NewEngagement onDone={() => { setOpen(false); list.reload(); }} /></section>}
       <div className="stats">
         <Stat label="Total engagements" value={all.length} icon="clipboard" accent="#305890" />

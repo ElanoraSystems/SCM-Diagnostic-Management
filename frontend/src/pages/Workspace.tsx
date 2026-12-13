@@ -3,7 +3,7 @@ import { FormEvent, useMemo, useRef, useState } from "react";
 import { api, download, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
-import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget, useGuided } from "../ui";
 import { ComplianceTracker, EvidenceRequests, Governance, MarketMap, ProgrammeSites, QualitativeThemes, Roadmap, Spend } from "./Additions";
 
 const ANSWER_WORD: Record<string, string> = { yes: "Yes", partly: "Partly / sometimes", no: "No", dk: "Don't know", na: "Doesn't apply" };
@@ -47,7 +47,13 @@ function ReadinessPanel({ eng, data, openTab }: { eng: any; data: any; openTab: 
 }
 
 export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
-  const [tab, setTab] = useState(() => (peekFocus("gate:") !== null ? "gates" : "scoring"));
+  const [tab, setTab] = useState(() => {
+    if (peekFocus("gate:") !== null) return "gates";
+    try { const t = sessionStorage.getItem("scm.workspaceTab"); sessionStorage.removeItem("scm.workspaceTab"); if (t) return t; } catch { /* ignore */ }
+    return "scoring";
+  });
+  const [guided] = useGuided();
+  const [more, setMore] = useState(false);
   const ready = useLoad<any>(`engagements/${eng.id}/section-readiness/`, [tab, eng.status, eng.revision]);
   const states = Object.fromEntries((ready.data?.sections ?? []).map((x: any) => [x.tab, x.state])) as Record<string, TabState>;
   const prog = eng.edition === "programme";
@@ -56,10 +62,13 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
     { label: "Plan and govern", tabs: [["governance", "Governance pack"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ["qualitative", "Qualitative themes"]] as [string, string][] },
     { label: prog ? "Sites and market" : "Market", tabs: (prog ? [["sites", "Sites"], ["compliance", "Compliance tracker"], ["market", "Market mapping"]] : [["market", "Market and economics"]]) as [string, string][] },
   ];
+  const hideAdvanced = guided && !more && groups[0].tabs.some(([k]) => k === tab);
   return (
     <>
       <ReadinessPanel eng={eng} data={ready.data} openTab={setTab} />
-      <div className="card tight sticky-tabs"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
+      <div className="card tight sticky-tabs"><GroupedTabs groups={hideAdvanced ? groups.slice(0, 1) : groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} />
+        {hideAdvanced && <p className="muted more-sections">Optional sections (governance, roadmap, spend, qualitative themes, sites and market) are hidden in guided view. <button className="link" onClick={() => setMore(true)}>Show optional sections</button></p>}
+      </div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
       {tab === "gates" && eng.purpose !== "risk" && <Gates eng={eng} />}

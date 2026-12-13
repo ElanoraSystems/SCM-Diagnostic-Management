@@ -16,7 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard, useGuided } from "./ui";
 import type { TabState } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
@@ -133,10 +133,52 @@ export default function App() {
   );
 }
 
+
+const GUIDE_STEPS = ["Gather", "Assess", "Review", "Report"];
+
+/** One plain-language "what to do next" card, worked out from the engagement status and section readiness. */
+function NextStep({ e, ready, go, onFull }: { e: any; ready: any; go: (page: string, tab?: string) => void; onFull: () => void }) {
+  const secs: any[] = ready?.sections ?? [];
+  const req = secs.filter((x) => !x.optional);
+  const first = req.find((x) => x.state !== "done");
+  const scoring = secs.find((x) => x.tab === "scoring");
+  const blockers: any[] = ready?.blockers ?? [];
+  let step = 0, title = "", text = "", label = "", target: [string, string?] = ["questionnaire"];
+  if (["approved", "published"].includes(e.status)) {
+    step = 3; title = "Your report is ready"; text = "The assessment is approved. Download the report in the format you need."; label = "Open reports"; target = ["reports"];
+  } else if (["submitted", "technical_review"].includes(e.status)) {
+    step = 2; title = "Waiting for review"; text = "A reviewer checks the assessment and approves it or sends it back with comments."; label = "Open review"; target = ["review"];
+  } else if (!ready) {
+    step = 0; title = "Loading your next step…"; label = "Open participants";
+  } else if (!scoring || scoring.state === "empty") {
+    step = 0; title = e.status === "returned" ? "Returned for changes" : "Get the client's answers";
+    text = "Invite the client's people to fill in the questionnaire. Their answers pre-fill the scoring. You can also score directly if you already have the information."; label = "Invite participants"; target = ["questionnaire"];
+  } else if (first) {
+    step = 1; title = `Finish: ${first.label}`; text = `${first.summary}. Complete the required sections, then you can send it for review.`; label = `Open ${first.label.toLowerCase()}`; target = ["workspace", first.tab];
+  } else if (blockers.length) {
+    step = 2; title = "Clear the checks before review"; text = `${blockers.length} check${blockers.length === 1 ? "" : "s"} still block approval. The review page links to each one.`; label = "Open review"; target = ["review"];
+  } else {
+    step = 2; title = "Ready to send for review"; text = "Every required section is complete and nothing blocks approval."; label = "Open review"; target = ["review"];
+  }
+  return (
+    <section className="card next-step" aria-label="Next step">
+      <ol className="guide-steps" aria-label="Progress">
+        {GUIDE_STEPS.map((x, i) => <li key={x} className={i < step ? "past" : i === step ? "now" : ""} aria-current={i === step ? "step" : undefined}><span>{i < step ? "✓" : i + 1}</span>{x}</li>)}
+      </ol>
+      <div className="next-body">
+        <div><h2>Next: {title}</h2>{text && <p className="muted">{text}</p>}</div>
+        <button className="bigbtn" onClick={() => go(target[0], target[1])}>{label}</button>
+      </div>
+      <p className="muted guide-foot">You are in guided view, which hides the advanced sections. <button className="link" onClick={onFull}>Show everything</button></p>
+    </section>
+  );
+}
+
 function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const eng = useLoad<any>(`engagements/${id}/`);
   const ready = useLoad<any>(isStaff() ? `engagements/${id}/section-readiness/` : null, [id, tab, eng.data?.status, eng.data?.revision]);
   useEffect(() => { document.title = eng.data ? `${PAGE_TITLE[tab ?? ""] ?? "Engagement"} · ${eng.data.name || eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data, tab]);
+  const [guided, setGuided] = useGuided();
   if (eng.error) {
     const missing = /no engagement matches|not found|404/i.test(String(eng.error));
     return <section className="card"><EmptyState icon="lock" title={missing ? "You can't open this engagement" : "This engagement could not be loaded"}
@@ -200,6 +242,9 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
           </nav>
         )}
       </section>
+      {isStaff() && guided && <NextStep e={e} ready={ready.data} onFull={() => setGuided(false)}
+        go={(page, t) => { if (t) { try { sessionStorage.setItem("scm.workspaceTab", t); } catch { /* ignore */ } } window.location.hash = `/e/${id}/${page}`; }} />}
+      {isStaff() && !guided && <p className="guide-toggle"><button className="link" onClick={() => setGuided(true)}>Switch back to guided view</button></p>}
       <div className="page-enter" key={active}>
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
         {active === "dashboard" && <Dashboard eng={e} />}
