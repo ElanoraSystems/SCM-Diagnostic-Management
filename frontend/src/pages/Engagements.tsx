@@ -186,10 +186,10 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
           <option value="3">Tier 3: Deep-dive</option>
         </select>
       </Field>
-      <Field label="Purpose" hint={purpose === "risk" ? "A risk and maturity audit: no funding decision, so gates, funding readiness and the funder reports are left out" : "Includes eligibility gates, funding readiness and the funder reports"}>
+      <Field label="Purpose" hint={purpose === "risk" ? "No funding decision, so gates, funding readiness and the funder reports are left out. Scoring, risk and the action plan stay." : "Everything: scoring, risk and the action plan, plus eligibility gates, funding readiness and the funder reports."}>
         <select name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
-          <option value="funding">Funding decision: can this be funded?</option>
-          <option value="risk">Risk and maturity only: no funding decision</option>
+          <option value="funding">Funding decision and risk (full)</option>
+          <option value="risk">Risk and maturity only (no funding decision)</option>
         </select>
       </Field>
       {!programme && <Field label="Sector" hint="Decides the size-class limits">

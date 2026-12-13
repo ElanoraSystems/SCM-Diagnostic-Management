@@ -51,7 +51,7 @@ class Engagement(TenantModel):
                ("paused", "Paused"), ("closed", "Closed"))
     # What the assessment is for. "funding": gates, funding readiness and funder reports apply. "risk": a risk and maturity
     # audit with no funding decision, so those parts are left out.
-    PURPOSES = (("funding", "Funding decision"), ("risk", "Risk and maturity only"))
+    PURPOSES = (("funding", "Funding decision and risk (full)"), ("risk", "Risk and maturity only (no funding decision)"))
     purpose = models.CharField(max_length=10, choices=PURPOSES, default="funding")
     trading_status = models.CharField(max_length=12, choices=TRADING, blank=True, default="")
     trading_basis = models.CharField(max_length=10, blank=True, default="")  # reported | inspected

@@ -179,8 +179,8 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
               {can("engagement_lead") && ["draft", "returned"].includes(e.status) && (
                 <label className="purpose-pick">Purpose
                   <select value={e.purpose} onChange={(ev) => api(`engagements/${id}/`, { method: "PATCH", body: { purpose: ev.target.value } }).then(() => { eng.reload(); toast("Purpose changed"); })}>
-                    <option value="funding">Funding decision</option>
-                    <option value="risk">Risk and maturity only</option>
+                    <option value="funding">Funding decision and risk (full)</option>
+                    <option value="risk">Risk and maturity only (no funding decision)</option>
                   </select>
                 </label>
               )}
