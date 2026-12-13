@@ -1562,7 +1562,11 @@ def buyer_dict(b):
 
 
 def supply_dict(a):
-    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis}
+    from .market import area_context
+
+    return {"id": a.pk, "name": a.name, "district": a.district, "tonnes_per_year": str(a.tonnes_per_year), "basis": a.basis,
+            "population": a.population, "households": a.households, "poverty_pct": None if a.poverty_pct is None else str(a.poverty_pct),
+            "context_source": a.context_source, "context": area_context(a)}
 
 
 def _coords(data, obj):
@@ -1620,9 +1624,17 @@ def save_supply_area(user, eng, data, a=None):
         if t is None:
             cv.fail("tonnes_per_year", "Enter the tonnes generated a year.")
         a.tonnes_per_year = t.quantize(Decimal("0.01"))
-    for f, n in (("district", 120), ("basis", 300)):
+    for f, n in (("district", 120), ("basis", 300), ("context_source", 300)):
         if f in data:
             setattr(a, f, cv.text(data[f], f, n))
+    for f in ("population", "households"):
+        if f in data:
+            setattr(a, f, cv.integer(data[f], f, 0, 1_000_000_000))
+    if "poverty_pct" in data:
+        p = cv.decimal(data["poverty_pct"], "poverty_pct", hi=Decimal("100"))
+        a.poverty_pct = None if p is None else p.quantize(Decimal("0.1"))
+    if a.population and a.households and a.households > a.population:
+        cv.fail("households", "There cannot be more households than people.")
     a.save()
     AuditLog.record(user, "supply_area", a, {"name": a.name})
     return a

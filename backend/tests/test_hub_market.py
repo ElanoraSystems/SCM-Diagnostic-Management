@@ -95,3 +95,28 @@ def test_hub_market_reaches_the_snapshot_and_both_reports(world, eng):
         assert "Market and economics" in heads and "Kgapane hub (Greater Letaba)" in heads
         assert "scenarios, not forecasts" in " ".join(str(b) for b in doc.blocks)
         build({k: v for k, v in data.items() if k != "market"}, False)  # older snapshots still render
+
+
+def test_municipal_context_is_validated_derived_and_reported(world, eng):
+    from apps.reports import builder
+    score_all(world.assessor, eng["id"])
+    a = api(world.assessor)
+    _hub(a, eng)
+    area = a.get(u(eng, "market/")).json()["supply"][0]
+    url = u(eng, f"market/supply/{area['id']}/")
+    assert a.get(u(eng, "market/")).json()["supply"][0]["context"] is None  # nothing entered, nothing shown
+    for bad in ({"poverty_pct": "101"}, {"poverty_pct": "-1"}, {"population": "-5"}, {"population": "abc"}, {"population": 100, "households": 200}):
+        assert a.patch(url, bad, format="json").status_code == 400, bad
+    r = a.patch(url, {"population": 245000, "households": 61250, "poverty_pct": "63.4", "context_source": "Census 2022"}, format="json")
+    assert r.status_code == 200, r.content
+    c = r.json()["context"]
+    assert c["persons_per_household"] == 4.0 and c["poverty_pct"] == 63.4 and c["kg_per_person_year"] == 6.75  # 1,653 t / 245,000 people
+    assert api(world.reviewer).patch(url, {"population": 1}, format="json").status_code == 403
+    a.put(u(eng, "market/"), {"capture_pct": "2.5", "price_per_kg": "4.5"}, format="json")
+    assert _approve(world, eng["id"]).status_code == 200
+    data = Snapshot.objects.filter(engagement_id=eng["id"]).latest("id").data
+    assert data["market"]["rows"][0]["context"]["population"] == 245000
+    text = " ".join(str(b) for b in builder.full_report(data, False).blocks)
+    assert "245,000 people" in text and "63.4% of people living in poverty" in text and "6.75 kg per person a year" in text and "Source: Census 2022." in text
+    old = {**data, "market": {**data["market"], "rows": [{k: v for k, v in r.items() if k != "context"} for r in data["market"]["rows"]]}}
+    builder.full_report(old, False)

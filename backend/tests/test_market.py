@@ -74,3 +74,19 @@ def test_market_reaches_snapshot_and_report(world):
     heads = [b["text"] for b in builder.full_report(data, False).blocks if b["t"] in ("h1", "h2")]
     assert "Market mapping" in heads
     builder.full_report({k: v for k, v in data.items() if k not in ("market", "market_buyers")}, False)  # older snapshots still render
+
+
+def test_programme_report_prints_each_areas_context_once(world):
+    from apps.reports import builder
+    e = mk(world).json()
+    a = api(world.assessor)
+    _site(a, e, "S1", -25.75, 28.23, municipality="Alpha")
+    _site(a, e, "S2", -25.8, 28.2, municipality="Alpha")
+    a.post(u(e, "market/supply/"), {"name": "Alpha", "tonnes_per_year": "1000", "population": 100000, "poverty_pct": "40", "context_source": "Census 2022"}, format="json")
+    a.put(u(e, "market/"), {"capture_pct": "2.5", "price_per_kg": "4.5", "target_income_monthly": "6000"}, format="json")
+    data = {"market": a.get(u(e, "market/")).json()["map"], "engagement": {"reference": "x", "client": "c"}}
+    from apps.reports.builder import Doc
+    doc = Doc("t", "c", data, False)
+    builder.market_section(doc, data)
+    text = " ".join(str(b.get("text", "")) for b in doc.blocks)
+    assert text.count("100,000 people") == 1 and "10 kg per person a year" in text

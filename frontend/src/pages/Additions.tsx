@@ -810,11 +810,17 @@ export function MarketMap({ eng }: { eng: any }) {
           <Field label="District"><input name="district" /></Field>
           <Field label="Tonnes generated a year"><input name="tonnes_per_year" type="number" step="0.01" required /></Field>
           <Field label="Basis of the estimate"><input name="basis" /></Field>
+          <Field label="Population"><input name="population" type="number" min={0} /></Field>
+          <Field label="Households"><input name="households" type="number" min={0} /></Field>
+          <Field label="People in poverty (%)"><input name="poverty_pct" type="number" min={0} max={100} step="0.1" /></Field>
+          <Field label="Source of these figures" hint="e.g. Census 2022, municipal profile"><input name="context_source" maxLength={300} /></Field>
           <div className="form-actions span2"><button disabled={act.busy}>Add area</button></div>
         </form>
       )}
-      <Table empty="No supply estimates." head={["Area", "District", "Tonnes a year", "Basis", ""]}
+      <Table empty="No supply estimates." head={["Area", "District", "Tonnes a year", "Basis", "People", "Poverty", "kg per person", ""]}
         rows={supply.map((a) => [<strong>{a.name}</strong>, a.district || "—", Number(a.tonnes_per_year).toLocaleString(), a.basis || "—",
+          a.population != null ? <span>{a.population.toLocaleString()}{a.households != null ? <small className="muted"> · {a.households.toLocaleString()} homes</small> : null}{a.context_source ? <div><small className="muted">{a.context_source}</small></div> : null}</span> : "—",
+          a.poverty_pct != null ? `${a.poverty_pct}%` : "—", a.context?.kg_per_person_year ?? "—",
           editable ? <button className="link" onClick={() => del(`supply/${a.id}/`, a.name)}>Delete</button> : ""])} />
     </section>
   );

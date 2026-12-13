@@ -556,6 +556,11 @@ class SupplyArea(models.Model):
     district = models.CharField(max_length=120, blank=True)
     tonnes_per_year = models.DecimalField(max_digits=12, decimal_places=2)
     basis = models.CharField(max_length=300, blank=True)
+    # Who lives there, entered with where the figures came from. All optional.
+    population = models.PositiveIntegerField(null=True, blank=True)
+    households = models.PositiveIntegerField(null=True, blank=True)
+    poverty_pct = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    context_source = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["district", "name"]

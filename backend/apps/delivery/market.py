@@ -98,6 +98,17 @@ def _f(x, nd=2):
     return None if x is None else round(float(x), nd)
 
 
+def area_context(area):
+    """What the area's people figures say, with the one derived number: material generated per person. None when no figure is entered."""
+    if area is None or (area.population is None and area.households is None and area.poverty_pct is None):
+        return None
+    per_person = (round(float(area.tonnes_per_year) * 1000 / area.population, 2) if area.population else None)
+    return {"area": area.name, "population": area.population, "households": area.households,
+            "persons_per_household": round(area.population / area.households, 1) if area.population and area.households else None,
+            "poverty_pct": None if area.poverty_pct is None else float(area.poverty_pct), "source": area.context_source,
+            "kg_per_person_year": per_person, "tonnes_per_year": float(area.tonnes_per_year)}
+
+
 def hub_economics(r, area, cfg):
     """What one site's market looks like in rand and kilograms: capture scenarios by price, the cost of a trip by load,
     and the monthly load that covers the costs entered. Arithmetic on the entered assumptions only: a figure that
@@ -184,6 +195,7 @@ def market_map(eng, today=None):
             r["supply_t_month"] = round(float(area.tonnes_per_year * cap / 100 / 12), 2)
             if need is not None:
                 r["enough_supply"] = r["supply_t_month"] >= need
+        r["context"] = area_context(area)
         r["economics"] = hub_economics(r, area, cfg)
         rows.append(r)
     counts = {k: sum(r["band"] == k for r in rows) for k in ("near", "mid", "far", "no_buyer", "not_located")}

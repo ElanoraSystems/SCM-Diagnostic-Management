@@ -407,6 +407,22 @@ def photo_plates_section(doc, data):
         doc.p("The image file could not be read for: " + ", ".join(missing) + ".")
 
 
+def _context_line(doc, c):
+    if not c:
+        return
+    bits = []
+    if c["population"] is not None:
+        bits.append(f"{c['population']:,} people")
+    if c["households"] is not None:
+        bits.append(f"{c['households']:,} households" + (f" ({c['persons_per_household']:g} people each)" if c["persons_per_household"] else ""))
+    if c["poverty_pct"] is not None:
+        bits.append(f"{c['poverty_pct']:g}% of people living in poverty")
+    line = f"{c['area']}: " + ", ".join(bits) + "."
+    if c["kg_per_person_year"] is not None:
+        line += f" The generation estimate works out at {c['kg_per_person_year']:g} kg per person a year."
+    doc.p(line + (f" Source: {c['source']}." if c["source"] else " The source of these figures was not recorded."))
+
+
 def hub_market_section(doc, data):
     """Market and economics for an enterprise's own site: distance to a buyer, what the area generates, what a trip costs
     and what monthly load covers the costs. Every figure is the entered assumption worked through; nothing is a forecast."""
@@ -427,6 +443,7 @@ def hub_market_section(doc, data):
         if e["supply"]:
             doc.p(f"The area generates an estimated {e['generation_t_year']:,.0f} tonnes a year" + (f" ({e['generation_basis']})" if e["generation_basis"] else "") +
                   ". Generated material is not contracted supply: the rows below show what a site would handle at each capture rate.")
+            _context_line(doc, r.get("context"))
             prices = [g["price"] for g in e["supply"][0]["gross"]]
             doc.table(["Capture", "Tonnes a year", "Tonnes a month"] + [f"Sales a month at R{p:g}/kg" for p in prices],
                       [[f"{x['pct']:g}%", f"{x['tonnes_year']:,.2f}", f"{x['tonnes_month']:,.2f}"] + [_rand(g["amount"]) for g in x["gross"]] for x in e["supply"]])
@@ -491,6 +508,12 @@ def market_section(doc, data):
         doc.p(f"At a price of R{float(mo['price_per_kg']):,.2f} a kilogram, a site must handle about {m['need_t_month']:g} tonnes a month to cover the target income "
               f"and running costs entered. " + (f"At a capture rate of {float(mo['capture_pct']):g}% of what its area generates, {m['enough_supply']} of {m['supply_tested']} "
               "sites with a supply estimate have enough material within reach." if m["supply_tested"] else "No site could be tested for supply because no area estimate matches a site's municipality."))
+        seen = set()
+        for r in rows:
+            c = r.get("context")
+            if c and c["area"] not in seen:
+                seen.add(c["area"])
+                _context_line(doc, c)
         t = [r for r in rows if r["supply_t_month"] is not None]
         if t:
             doc.table(["Site", "Municipality", "Collectable a month (t)", "Needed a month (t)", "Enough"],
