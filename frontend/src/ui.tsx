@@ -129,6 +129,17 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
+/** A titled group inside a form-grid; `optional` groups say so and start collapsed-looking but stay open for keyboard users. */
+export function FormGroup({ title, hint, optional, children }: { title: string; hint?: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <fieldset className="fgroup span2">
+      <legend>{title}{optional && <em> · optional</em>}</legend>
+      {hint && <p className="muted fgroup-hint">{hint}</p>}
+      <div className="form-grid">{children}</div>
+    </fieldset>
+  );
+}
+
 export function Table({ head, rows, onRow, empty, hint }: { head: string[]; rows: ReactNode[][]; onRow?: (i: number) => void; empty?: string; hint?: string }) {
   return (
     <div className="scroll">

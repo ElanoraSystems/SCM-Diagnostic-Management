@@ -1,7 +1,7 @@
 import { FormEvent, useState } from "react";
 
 import { api, money, round1, useLoad } from "../api";
-import { Alert, Badge, Field, Table, ask, can, confirmBox, useAction } from "../ui";
+import { Alert, Badge, Field, FormGroup, Table, ask, can, confirmBox, useAction } from "../ui";
 
 const LEVEL_TONE: Record<string, string> = { Critical: "red", High: "red", Medium: "amber", Low: "green" };
 const editableNow = (eng: any) => ["draft", "returned"].includes(eng.status) && can("assessor", "engagement_lead");
@@ -222,16 +222,21 @@ export function ProgrammeSites({ eng }: { eng: any }) {
       )}
       {editable && (
         <form className="form-grid" onSubmit={add}>
+          <FormGroup title="The site">
           <Field label="Site"><input name="name" required maxLength={200} /></Field>
           <Field label="District"><input name="district" /></Field>
           <Field label="Municipality"><input name="municipality" /></Field>
           <Field label="Host site"><input name="host_site" /></Field>
+          </FormGroup>
+          <FormGroup title="Authorisations and activity" hint="Where the site stands today. Leave at the defaults if not yet known.">
           {auths.map((a) => (
             <Field key={a.code} label={`${a.label} authorisation`}>
               <select name={`auth:${a.code}`} defaultValue="not_started">{Object.entries(AUTH_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             </Field>
           ))}
           <Field label="Activity"><select name="activity" defaultValue="planned">{Object.entries(ACTIVITY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+          </FormGroup>
+          <FormGroup title="Links and barriers" optional>
           <Field label="Distance to buyer (km)"><input name="distance_to_buyer_km" type="number" min={0} /></Field>
           <Field label="Enterprise assessment of this business">
             <select name="enterprise" defaultValue=""><option value="">None linked</option>{linkable.filter((l) => !l.linked).map((l) => <option key={l.id} value={l.id}>{l.name} ({l.reference})</option>)}</select>
@@ -240,6 +245,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
             {barrierOptions.map((b) => <label key={b.code} className="check-chip"><input type="checkbox" name="barriers" value={b.code} /> <span>{b.label}</span></label>)}
           </div>
           <label className="inline span2"><input type="checkbox" name="inspected" /> Inspected by the assessment team</label>
+          </FormGroup>
           <div className="form-actions span2"><button disabled={act.busy}>Add site</button><Alert>{act.error}</Alert></div>
         </form>
       )}
@@ -653,12 +659,16 @@ const BAND_TONE: Record<string, string> = { near: "green", mid: "amber", far: "r
 function HubForm({ onSubmit, busy }: { onSubmit: (e: FormEvent<HTMLFormElement>) => void; busy: boolean }) {
   return (
     <form className="form-grid" onSubmit={onSubmit}>
+      <FormGroup title="The site">
       <Field label="Site"><input name="name" required maxLength={200} placeholder="e.g. the container or depot" /></Field>
       <Field label="Municipality" hint="Matches a supply estimate below"><input name="municipality" maxLength={120} /></Field>
       <Field label="District"><input name="district" maxLength={120} /></Field>
+      </FormGroup>
+      <FormGroup title="Map position" optional hint="Needed for the map and for distance to buyers.">
       <Field label="Latitude"><input name="lat" type="number" step="any" /></Field>
       <Field label="Longitude"><input name="lon" type="number" step="any" /></Field>
       <Field label="Position is"><select name="geocode_grade" defaultValue=""><option value="">—</option><option value="A">A street address</option><option value="B">B village or suburb</option><option value="C">C nearest town</option></select></Field>
+      </FormGroup>
       <div className="form-actions span2"><button disabled={busy}>Add site</button></div>
     </form>
   );
@@ -803,14 +813,18 @@ export function MarketMap({ eng }: { eng: any }) {
       <h3>Supply by area</h3>
       {editable && (
         <form className="form-grid" onSubmit={form("supply/", "Area added")}>
+          <FormGroup title="The estimate">
           <Field label="Area" hint="Matches a site's municipality"><input name="name" required maxLength={200} /></Field>
           <Field label="District"><input name="district" /></Field>
           <Field label="Tonnes generated a year"><input name="tonnes_per_year" type="number" step="0.01" required /></Field>
           <Field label="Basis of the estimate"><input name="basis" /></Field>
+          </FormGroup>
+          <FormGroup title="Municipal context" optional hint="Adds people-per-tonne and poverty context to the report.">
           <Field label="Population"><input name="population" type="number" min={0} /></Field>
           <Field label="Households"><input name="households" type="number" min={0} /></Field>
           <Field label="People in poverty (%)"><input name="poverty_pct" type="number" min={0} max={100} step="0.1" /></Field>
           <Field label="Source of these figures" hint="e.g. Census 2022, municipal profile"><input name="context_source" maxLength={300} /></Field>
+          </FormGroup>
           <div className="form-actions span2"><button disabled={act.busy}>Add area</button></div>
         </form>
       )}
