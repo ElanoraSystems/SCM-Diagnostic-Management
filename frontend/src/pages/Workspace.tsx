@@ -125,6 +125,18 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
     const done = rows.filter((i) => byCode[i.code]?.score !== null && byCode[i.code]?.score !== undefined).length;
     return `${done}/${rows.length}`;
   };
+  const nextOpen = () => {
+    const isOpen = (i: any) => { const r = byCode[i.code]; return r && r.score == null && !r.not_applicable && !(naInfo(i.domain)); };
+    const list = inds.filter(isOpen);
+    if (!list.length) return null;
+    const here = inds.findIndex((i) => i.domain === cur && isOpen(i));
+    return list.find((i) => i.domain === cur) ?? list[0] ?? inds[here];
+  };
+  const jumpNext = () => {
+    const n = nextOpen(); if (!n) return;
+    setOnlyMissing(false); setDomain(n.domain);
+    window.setTimeout(() => { const el = document.getElementById(`ind-${n.code}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus({ preventScroll: true }); }, 60);
+  };
   const prefill = useAction();
   const prefillable = (resp.data ?? []).filter((r) => r.participant_answer && r.score == null && !r.not_applicable && r.grade !== "D"
     && ["yes", "partly", "no"].includes(String(r.participant_answer.answer))).length;
@@ -160,6 +172,10 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
         <p className="muted">There are {domains.length} <strong>business areas</strong> (for example "{domName[domains[0]]}"). Each is checked on 6 <strong>dimensions</strong>, which gives one indicator per pair. A code such as <strong>D01-C</strong> means area D01 judged on Capability; the six dimensions always appear in this order:</p>
         <ul>{(cat.data.dimensions ?? []).map((d: any) => <li key={d.code}><strong>{d.name}</strong>{showCodes && <small className="code"> {d.code}</small>}</li>)}</ul>
       </details>
+      {editable && <div className="bulk-bar row">
+        {nextOpen() ? <button onClick={jumpNext}>Go to next unscored indicator</button> : <strong className="ok-text">✓ Every indicator is scored or set aside</strong>}
+        <small className="muted">{inds.filter((i) => { const r = byCode[i.code]; return r && r.score == null && !r.not_applicable && !naInfo(i.domain); }).length} left</small>
+      </div>}
       <Coverage eng={eng} />
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
       <div className="chips area-chips">

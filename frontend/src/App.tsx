@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, useLoad } from "./api";
 import { Icon, IconName } from "./icons";
@@ -17,7 +17,7 @@ import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
 import Help from "./pages/Help";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard, useGuided } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard, useGuided, GLOSSARY } from "./ui";
 import type { TabState } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
@@ -111,12 +111,14 @@ export default function App() {
           const on = href === "/" ? route === "/" || !!m : route.startsWith(href);
           return <a key={href} href={`#${href}`} className={`nav-item ${on ? "on" : ""}`} aria-current={on ? "page" : undefined}><Icon name={icon} size={19} />{label}</a>;
         })}
+        <button className="nav-item search-btn" onClick={() => window.dispatchEvent(new Event("scm-search"))}><Icon name="search" size={19} />Search <kbd>Ctrl K</kbd></button>
         <div className="sidebar-foot">
           <Avatar name={me.username} />
           <span className="who"><strong>{me.username}</strong><small>{titleCase(me.role) || "no role"}</small></span>
           <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
         </div>
       </aside>
+      <CommandPalette route={route} staff={isStaff()} leadish={leadish} />
       <div className={`scrim ${menu ? "open" : ""}`} onClick={() => setMenu(false)} />
       <div className="main">
         <header className="topbar">
@@ -173,6 +175,64 @@ function NextStep({ e, ready, go, onFull }: { e: any; ready: any; go: (page: str
       </div>
       <p className="muted guide-foot">You are in guided view, which hides the advanced sections. <button className="link" onClick={onFull}>Show everything</button></p>
     </section>
+  );
+}
+
+/** Ctrl/Cmd+K (or "/") opens a quick jump to any engagement, page or glossary term. */
+function CommandPalette({ route, staff, leadish }: { route: string; staff: boolean; leadish: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const [engs, setEngs] = useState<any[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(t?.tagName) || t?.isContentEditable;
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey)) { e.preventDefault(); setOpen(true); }
+      else if (e.key === "Escape") setOpen(false);
+    };
+    const o = () => setOpen(true);
+    window.addEventListener("keydown", f); window.addEventListener("scm-search", o);
+    return () => { window.removeEventListener("keydown", f); window.removeEventListener("scm-search", o); };
+  }, []);
+  useEffect(() => { if (open) { setQ(""); setSel(0); window.setTimeout(() => input.current?.focus(), 30); api<any[]>("engagements/").then(setEngs).catch(() => setEngs([])); } }, [open]);
+  const eng = route.match(/^\/e\/(\d+)/);
+  const items = useMemo(() => {
+    const out: { label: string; hint: string; to: string }[] = [
+      { label: "Engagements", hint: "Page", to: "/" },
+      ...(staff ? [{ label: "Portfolio", hint: "Page", to: "/portfolio" }] : []),
+      ...(leadish ? [{ label: "Settings", hint: "Page", to: "/settings" }] : []),
+      { label: "Help and glossary", hint: "Page", to: "/help" },
+    ];
+    if (eng) for (const [k, l] of [["questionnaire", "Participants"], ["workspace", "Scoring"], ["dashboard", "Dashboard"], ["risk", "Risk heat map"], ["actions", "Action plan"], ["delivery", "Detailed findings"], ["review", "Review and approval"], ["reports", "Reports"]]) out.push({ label: l, hint: "This engagement", to: `/e/${eng[1]}/${k}` });
+    for (const e of engs) out.push({ label: `${e.name || e.reference}`, hint: `${e.reference} · ${e.client?.name ?? ""}`, to: `/e/${e.id}/workspace` });
+    for (const [k, g] of Object.entries(GLOSSARY)) out.push({ label: `${g.name}${/^[A-Z]+$/.test(k) ? ` (${k})` : ""}`, hint: "Glossary", to: "/help" });
+    return out;
+  }, [engs, eng?.[1], staff, leadish]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    return (t ? items.filter((i) => `${i.label} ${i.hint}`.toLowerCase().includes(t)) : items.slice(0, 8)).slice(0, 12);
+  }, [items, q]);
+  if (!open) return null;
+  const go = (to: string) => { setOpen(false); window.location.hash = to; };
+  return (
+    <div className="palette-wrap" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label="Quick search">
+        <input ref={input} value={q} placeholder="Jump to an engagement, page or term…" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palette-list"
+          onChange={(e) => { setQ(e.target.value); setSel(0); }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, shown.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
+            else if (e.key === "Enter" && shown[sel]) go(shown[sel].to);
+          }} />
+        <ul id="palette-list" role="listbox">
+          {shown.map((i, n) => <li key={i.to + i.label} role="option" aria-selected={n === sel} className={n === sel ? "on" : ""} onMouseEnter={() => setSel(n)} onClick={() => go(i.to)}><span>{i.label}</span><small>{i.hint}</small></li>)}
+          {shown.length === 0 && <li className="muted" role="option" aria-selected="false">Nothing matches "{q}"</li>}
+        </ul>
+        <p className="muted palette-foot">↑ ↓ to move · Enter to open · Esc to close</p>
+      </div>
+    </div>
   );
 }
 
@@ -247,6 +307,7 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
       {isStaff() && guided && <NextStep e={e} ready={ready.data} onFull={() => setGuided(false)}
         go={(page, t) => { if (t) { try { sessionStorage.setItem("scm.workspaceTab", t); } catch { /* ignore */ } } window.location.hash = `/e/${id}/${page}`; }} />}
       {isStaff() && !guided && <p className="guide-toggle"><button className="link" onClick={() => setGuided(true)}>Switch back to guided view</button></p>}
+      {["dashboard", "risk", "actions"].includes(active) && <p className="print-link no-print"><button className="link" onClick={() => window.print()}>Print or save this page as PDF</button></p>}
       <div className="page-enter" key={active}>
         {active === "workspace" && <Workspace eng={e} reloadEng={eng.reload} />}
         {active === "dashboard" && <Dashboard eng={e} />}

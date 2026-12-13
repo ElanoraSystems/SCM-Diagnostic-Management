@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 
-import { api, niceDate, round1, useLoad, useLookups } from "../api";
+import { api, errText, niceDate, round1, useLoad, useLookups } from "../api";
 import { SupportEnvelope } from "./Additions";
 import { Alert, Badge, Field, STAGES, Table, Tabs, Term, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
@@ -160,6 +160,19 @@ const IPS = [["strategic", "Strategic importance 15%"], ["stakeholder", "Stakeho
 function Interventions({ eng, editable }: { eng: any; editable: boolean }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/interventions/`);
   const act = useAction();
+  const proposed = (list.data ?? []).filter((i) => i.status === "proposed");
+  const [bulkPrio, setBulkPrio] = useState("");
+  const approveAll = async () => {
+    if (!window.confirm(`Approve all ${proposed.length} proposed recommendations? You can still change each one afterwards.`)) return;
+    let ok = 0; const failed: string[] = []; let why = "";
+    await act.run(async () => {
+      for (const i of proposed) {
+        try { await api(`engagements/${eng.id}/interventions/${i.id}/decide/`, { body: { status: "approved", ...(i.priority || i.override_p1 ? {} : { priority: bulkPrio }) } }); ok++; } catch (e: any) { failed.push(i.indicator_code || `#${i.id}`); why = why || errText(e.body ?? e.message); }
+      }
+      list.reload();
+      if (failed.length) throw new Error(`${ok} approved. ${failed.length} could not be approved (for example ${[...new Set(failed)].slice(0, 5).join(", ")}). Reason given for the first: ${why}`);
+    }, `${proposed.length} recommendations approved`);
+  };
   return (
     <section className="card">
       <div className="row">
@@ -169,6 +182,16 @@ function Interventions({ eng, editable }: { eng: any; editable: boolean }) {
       </div>
       <p className="muted">Precedence: critical-risk containment, then evidence insufficiency, then validated cause, then maturity-based. Every intervention carries a VCAM stage. The system proposes; the consultant decides and records why.</p>
       <Alert>{act.error || list.error}</Alert>
+      {editable && can("engagement_lead", "reviewer") && proposed.length > 1 && (
+        <div className="bulk-bar row">
+          <span><strong>{proposed.length}</strong> recommendations are waiting for a decision.</span>
+          <select aria-label="Priority for recommendations that have none" value={bulkPrio} onChange={(e) => setBulkPrio(e.target.value)}>
+            <option value="">Priority for unrated ones…</option>{["P1", "P2", "P3", "P4"].map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <button className="secondary" disabled={act.busy || !bulkPrio} onClick={approveAll}>Approve all {proposed.length}</button>
+          <small className="muted">{bulkPrio ? "Ones that already have a priority keep it. Any the system cannot approve are left for you to open." : "Choose a priority first: approving needs one, and some of these have none yet."}</small>
+        </div>
+      )}
       {isStaff() && <SupportEnvelope eng={eng} stamp={JSON.stringify((list.data ?? []).map((i) => [i.id, i.status, i.cost_zar, i.funding_line, i.release_condition]))} />}
       {(list.data ?? []).map((i) => <InterventionRow key={i.id + i.status + (i.ips_score ?? "")} eng={eng} i={i} editable={editable} reload={list.reload} />)}
     </section>

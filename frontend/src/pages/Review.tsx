@@ -43,6 +43,10 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
           ))}
           {eng.status === "approved" && can("engagement_lead") && <button className="secondary" onClick={() => move("published", true)}>Publish as provisional</button>}
         </div>
+        {(NEXT[eng.status] ?? []).length > 0 && (NEXT[eng.status] ?? []).every(([, , roles]) => !can(...roles)) && (
+          <p className="muted">The next step ({(NEXT[eng.status] ?? []).map(([, l]) => l.toLowerCase()).join(" or ")}) is for a {[...new Set((NEXT[eng.status] ?? []).flatMap(([, , r]) => r))].map((r) => r.replace("_", " ")).join(" or ")}. Your role cannot do it.</p>
+        )}
+        {["draft", "returned"].includes(eng.status) && (blockers.data ?? []).length > 0 && <p className="muted">You can submit now, but the reviewer cannot approve until the {(blockers.data ?? []).length} check{(blockers.data ?? []).length === 1 ? "" : "s"} above {(blockers.data ?? []).length === 1 ? "is" : "are"} cleared.</p>}
         <Alert>{act.error}</Alert>
         {eng.status === "approved" && (blockers.data ?? []).length > 0 && <p className="muted">Publishing as final is blocked until the {(blockers.data ?? []).length} check{(blockers.data ?? []).length === 1 ? "" : "s"} above {(blockers.data ?? []).length === 1 ? "is" : "are"} cleared; "Publish as provisional" is the way to release with caveats.</p>}
       </section>
