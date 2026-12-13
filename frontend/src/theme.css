@@ -617,3 +617,4 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .sticky-tabs .tab-group { flex-direction: row; align-items: center; width: 100%; }
 .sticky-tabs .tab-group-label { flex: none; width: 150px; padding: 0 0 0 12px; }
 .sticky-tabs .tab-groups .tab { padding: 5px 10px; }
+.domain-na { flex-direction: column; }

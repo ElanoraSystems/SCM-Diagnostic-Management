@@ -96,7 +96,22 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
     .sort((a: any, b: any) => a.domain.localeCompare(b.domain) || dimOrder.indexOf(a.dimension) - dimOrder.indexOf(b.dimension));
   const domains = [...new Set(inds.map((i) => i.domain))];
   const cur = domain && domains.includes(domain) ? domain : domains[0];
+  const DOMAIN_NA = "Domain not applicable: ";
+  const naInfo = (d: string) => {
+    const rows = inds.filter((i) => i.domain === d).map((i) => byCode[i.code]).filter(Boolean);
+    const all = rows.length > 0 && rows.every((r: any) => r.not_applicable && String(r.na_rationale ?? "").startsWith(DOMAIN_NA));
+    return all ? { reason: String(rows[0].na_rationale).slice(DOMAIN_NA.length), approved: rows.every((r: any) => r.na_approved) } : null;
+  };
+  const domAct = useAction();
+  const markDomainNA = async (d: string) => {
+    const reason = await ask("This domain does not apply", { message: `${domName[d]}: every indicator in it will be set aside and left out of the score. ${can("engagement_lead") ? "It takes effect at once." : "An engagement lead must approve it before it takes effect."} Say why.`, placeholder: "e.g. No vehicles are operated in this programme", confirm: "Mark not applicable", required: true });
+    if (!reason) return;
+    domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/`, { body: { reason } }).then(() => { resp.reload(); reloadEng(); }), "Domain marked not applicable");
+  };
+  const approveDomainNA = (d: string) => domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/approve/`, { method: "POST" }).then(() => { resp.reload(); reloadEng(); }), "Approved");
+  const restoreDomain = (d: string) => domAct.run(() => api(`engagements/${eng.id}/domains/${d}/not-applicable/`, { method: "DELETE" }).then(() => { resp.reload(); reloadEng(); }), "Domain put back");
   const stats = (d: string) => {
+    if (naInfo(d)) return "not applicable";
     const rows = inds.filter((i) => i.domain === d);
     const done = rows.filter((i) => byCode[i.code]?.score !== null && byCode[i.code]?.score !== undefined).length;
     return `${done}/${rows.length}`;
@@ -140,17 +155,29 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
       <div className="chips area-chips">
         {domains.map((d) => (
-          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${stats(d)} scored`}>
+          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${naInfo(d) ? "not applicable" : `${stats(d)} scored`}`}>
             <span className="chip-name">{domName[d]}{showCodes && <small className="code"> {d}</small>}</span>
             <span className="strip" aria-hidden="true">{inds.filter((i) => i.domain === d).map((i) => <i key={i.code} className={`dot-${dot(i.code)}`} title={`${dimName[i.dimension]}`} />)}</span>
-            <small>{stats(d)} scored</small>
+            <small>{naInfo(d) ? "not applicable" : `${stats(d)} scored`}</small>
           </button>
         ))}
       </div>
       {cur && <h3 className="domain-title">{domName[cur]}{showCodes && <small className="code"> {cur}</small>}</h3>}
+      {cur && naInfo(cur) && (
+        <div className="alert info domain-na" role="status">
+          <strong>This domain does not apply{naInfo(cur)!.approved ? "" : " (waiting for approval)"}.</strong> {naInfo(cur)!.reason}
+          <div className="row">
+            {!naInfo(cur)!.approved && can("engagement_lead") && editable && <button onClick={() => approveDomainNA(cur)} disabled={domAct.busy}>Approve</button>}
+            {editable && <button className="secondary" onClick={() => restoreDomain(cur)} disabled={domAct.busy}>Put the domain back</button>}
+            {!naInfo(cur)!.approved && <small className="muted">Until it is approved the indicators still count in the score.</small>}
+          </div>
+        </div>
+      )}
+      {cur && !naInfo(cur) && editable && can("assessor", "engagement_lead") && <p className="muted"><button className="link" onClick={() => markDomainNA(cur)} disabled={domAct.busy}>This whole domain does not apply</button></p>}
+      <Alert>{domAct.error}</Alert>
       <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
       {domains.length === 0 && <EmptyState icon="clipboard" title="No indicators to score" text="Switch indicators on under Settings > Indicators." />}
-      {inds.filter((i) => i.domain === cur).map((i) => {
+      {inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved)).map((i) => {
         const r = byCode[i.code];
         if (!r || (onlyMissing && r.evidence.length)) return null;
         return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;

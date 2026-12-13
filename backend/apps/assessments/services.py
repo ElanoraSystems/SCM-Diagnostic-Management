@@ -764,3 +764,70 @@ def resolve_comment(user, comment):
     comment.resolved, comment.resolved_by = True, user
     comment.save()
     return comment
+
+
+DOMAIN_NA_PREFIX = "Domain not applicable: "
+
+
+@transaction.atomic
+def set_domain_na(user, eng, domain_code, reason):
+    """Mark every active indicator of one domain Not applicable, with one reason.
+
+    An assessor's mark waits for an engagement lead (same rule as a single indicator); a lead's mark is approved at
+    once. The whole domain then leaves the calculation, or if some indicators were already scored they are set aside
+    (their score is kept in the record but not used while the exclusion stands)."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    reason = v.text(reason or "", "reason", 2000).strip()
+    if not reason:
+        raise ValidationError({"reason": "Say why this domain does not apply."})
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True).select_related("indicator"))
+    if not rows:
+        raise ValidationError({"domain": "No active indicators found for that domain."})
+    approver = user if user.role == "engagement_lead" else None
+    for r in rows:
+        r.not_applicable = True
+        r.na_rationale = DOMAIN_NA_PREFIX + reason
+        r.na_approved_by = approver
+        if approver:
+            r.score, r.grade = None, ""
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "domain_na", eng, {"domain": domain_code, "indicators": len(rows), "approved": bool(approver)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": bool(approver)}
+
+
+@transaction.atomic
+def approve_domain_na(user, eng, domain_code):
+    require_role(user, "engagement_lead")
+    ensure_editable(eng)
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True,
+        not_applicable=True, na_rationale__startswith=DOMAIN_NA_PREFIX))
+    if not rows:
+        raise ValidationError("This domain is not marked not applicable.")
+    for r in rows:
+        r.na_approved_by, r.score, r.grade = user, None, ""
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "approve_domain_na", eng, {"domain": domain_code, "indicators": len(rows)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": True}
+
+
+@transaction.atomic
+def clear_domain_na(user, eng, domain_code):
+    """Put the domain back: only indicators that were excluded by the domain mark are restored."""
+    require_role(user, "assessor", "engagement_lead")
+    ensure_editable(eng)
+    rows = list(Response.objects.select_for_update().filter(
+        engagement=eng, indicator__domain__code=domain_code, indicator__active=True,
+        not_applicable=True, na_rationale__startswith=DOMAIN_NA_PREFIX))
+    if not rows:
+        raise ValidationError("This domain is not marked not applicable.")
+    for r in rows:
+        r.not_applicable, r.na_rationale, r.na_approved_by = False, "", None
+        r.revision += 1
+        r.save()
+    AuditLog.record(user, "clear_domain_na", eng, {"domain": domain_code, "indicators": len(rows)})
+    return {"domain": domain_code, "indicators": len(rows), "approved": False}

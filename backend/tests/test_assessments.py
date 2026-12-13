@@ -174,3 +174,30 @@ def test_tracking_is_off_by_default_and_only_the_lead_can_switch_it(world, eng):
     assert r.status_code == 200 and r.json()["tracking_enabled"] is True
     assert api(world.lead).get(f"/api/engagements/{eng['id']}/").json()["tracking_enabled"] is True
     assert api(world.lead).post(path, {"enabled": False}, format="json").json()["tracking_enabled"] is False
+
+
+def test_whole_domain_not_applicable_waits_for_approval_then_leaves_the_calculation(world, eng):
+    base = f"/api/engagements/{eng['id']}/domains/D08/not-applicable/"
+    score_all(world.assessor, eng["id"], {})
+    assert api(world.assessor).post(base, {"reason": ""}, format="json").status_code == 400
+    r = api(world.assessor).post(base, {"reason": "No fleet in this programme"}, format="json")
+    assert r.status_code == 200 and r.json()["approved"] is False and r.json()["indicators"] >= 1
+    pending = api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert "D08" in pending["domains"]  # not yet approved: still counted
+    assert api(world.assessor).post(base + "approve/").status_code == 403
+    api(world.lead).post(base + "approve/")
+    done = api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert "D08" not in done["domains"]
+    rows = api(world.lead).get(f"/api/engagements/{eng['id']}/responses/").json()
+    d08 = [x for x in rows if x["code"].startswith("D08")]
+    assert d08 and all(x["not_applicable"] and x["na_rationale"].startswith("Domain not applicable: ") for x in d08)
+    assert api(world.assessor).delete(base).status_code == 200
+    back = api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()
+    assert "D08" in back["domains"]
+
+
+def test_lead_marking_a_domain_not_applicable_is_approved_at_once(world, eng):
+    base = f"/api/engagements/{eng['id']}/domains/D08/not-applicable/"
+    assert api(world.lead).post(base, {"reason": "Out of scope"}, format="json").json()["approved"] is True
+    assert "D08" not in api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()["domains"]
+    assert api(world.lead).post(f"/api/engagements/{eng['id']}/domains/D99/not-applicable/", {"reason": "x"}, format="json").status_code == 400

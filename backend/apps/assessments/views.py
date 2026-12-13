@@ -153,6 +153,21 @@ class ApproveNA(APIView):
         return R(resp_dict(s.approve_na(request.user, load(request, pk, staff=True), code)))
 
 
+class DomainNA(APIView):
+    """POST {reason} marks a whole domain not applicable; DELETE puts it back."""
+
+    def post(self, request, pk, code):
+        return R(s.set_domain_na(request.user, load(request, pk, staff=True), code, request.data.get("reason")))
+
+    def delete(self, request, pk, code):
+        return R(s.clear_domain_na(request.user, load(request, pk, staff=True), code))
+
+
+class ApproveDomainNA(APIView):
+    def post(self, request, pk, code):
+        return R(s.approve_domain_na(request.user, load(request, pk, staff=True), code))
+
+
 class EvidenceList(APIView):
     parser_classes = [MultiPartParser, FormParser, JSONParser]
 

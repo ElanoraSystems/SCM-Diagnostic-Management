@@ -50,7 +50,7 @@ def test_stakeholders_carry_a_role_per_action_and_gaps_are_flagged(world, eng):
     from apps.delivery.models import Intervention
     from apps.reports import builder
     a = api(world.assessor)
-    iv = Intervention.objects.create(engagement_id=eng["id"], kind="recommendation", action="Obtain the municipal waste permit", status="approved", priority="P1", vcam_stage=2)
+    iv = Intervention.objects.create(engagement_id=eng["id"], kind="manual", action="Obtain the municipal waste permit", status="approved", priority="P1", vcam_stage=2)
     s1 = a.post(u(eng, "governance/"), {"kind": "stakeholder", "title": "Greater Letaba Municipality", "reference": "Municipality",
                                         "detail": "Issues the permit"}, format="json").json()
     assert s1["status"] == "not_engaged" and s1["responsibilities"] == []
