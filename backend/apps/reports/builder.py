@@ -924,6 +924,7 @@ def full_report(data, draft):
     doc.figure(charts.heatmap(heat_rows(heat, data), list(DIM_NAMES)))
     doc.exhibit("The gap to approved targets is concentrated in a few domains", "Gap = target minus score, never below zero.")
     doc.figure(charts.gap_chart(c.get("gap_by_domain", {})))
+    domain_rationale_section(doc, data)
     robustness(doc, data)
     movement_section(doc, data)
     site_register_section(doc, data)
@@ -1113,6 +1114,37 @@ def trace_lines(data):
         code, sep, rest = line.partition(":")
         out.append(f"{dname(code, data)}:{rest}" if sep and code in (data.get("domain_names") or {}) else line)
     return out or ["No calculation steps were recorded for this snapshot (approved before the trace was extended). Re-approve to include them."]
+
+
+def domain_rationale_section(doc, data):
+    """Each domain in turn: its score and coverage, then every indicator's score against target with the assessor's reasoning.
+    Unscored indicators are listed as not yet scored, so a gap in the evidence is visible and never read as a zero."""
+    inds = data.get("indicators") or []
+    if not inds:
+        return
+    doc.h1("Domain by domain")
+    doc.p("For each domain, the score given to every indicator, the target set for it, the grade of the evidence behind it and the reasoning. "
+          "▲ marks a critical indicator.")
+    calc_domains = data["calc"].get("domains", {})
+    for code in sorted({i["domain"] for i in inds}, key=indicator_sort_key):
+        rows = sorted([i for i in inds if i["domain"] == code], key=lambda i: indicator_sort_key(i["code"]))
+        d = calc_domains.get(code) or {}
+        score = d.get("score")
+        scored = sum(1 for i in rows if i["score"] is not None and not i["na"])
+        doc.h2(f"{code} {dname(code, data)}")
+        doc.p((f"Domain score {f(score)} out of 100" if score is not None else "No domain score yet") +
+              f"; {scored} of {len(rows)} indicators scored" + (f" ({f(float(d['coverage']) * 100)}% of the weight)." if d.get("coverage") not in (None, "") else "."))
+        body = []
+        for i in rows:
+            if i["na"]:
+                shown, why = "N/A", i.get("na_rationale") or "Not applicable; reason not recorded."
+            elif i["score"] is None:
+                shown, why = "Not scored", i.get("rationale") or "Evidence is not yet sufficient to score this indicator."
+            else:
+                shown, why = str(i["score"]), i.get("rationale") or "No reasoning recorded."
+            body.append([i["code"] + (" ▲" if i["critical"] else ""), i["title"], shown, "—" if i["target"] is None else str(i["target"]),
+                         i["grade"] or "—", why])
+        doc.table(["Indicator", "What is judged", "Score", "Target", "Evidence", "Reasoning"], body, widths=[1.6, 3.4, 1.2, 1.1, 1.2, 8.0])
 
 
 def annexure_into(doc, data, short=False):

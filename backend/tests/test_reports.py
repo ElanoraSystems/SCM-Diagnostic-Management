@@ -124,3 +124,28 @@ def test_investment_case_is_assembled_from_existing_sections_and_hidden_from_fun
     rep = api(world.lead).post(u(published, "reports/"), {"type": "investment"}, format="json").json()
     api(world.lead).post(u(published, f"reports/{rep['id']}/approve/"), {}, format="json")
     assert "investment" not in [r["type"] for r in api(world.funder_user).get(u(published, "reports/")).json()]
+
+
+def test_full_report_gives_each_domain_its_indicators_scores_and_reasoning(world, published):
+    from apps.assessments.models import Snapshot
+    from apps.reports import builder, render
+
+    data = Snapshot.objects.filter(engagement_id=published["id"]).latest("id").data
+    doc = builder.full_report(data, False)
+    heads = [b["text"] for b in doc.blocks if b["t"] in ("h1", "h2")]
+    assert "Domain by domain" in heads
+    domains = {i["domain"] for i in data["indicators"]}
+    assert all(any(h.startswith(d + " ") for h in heads) for d in domains)
+    tables = [b for b in doc.blocks if b["t"] == "table" and b["head"][:2] == ["Indicator", "What is judged"]]
+    assert len(tables) == len(domains) and sum(len(t["rows"]) for t in tables) == len(data["indicators"])  # nothing dropped
+    # an unscored indicator is shown as not scored, never as zero; a recorded reason is printed
+    ind = data["indicators"][0]
+    ind.update(score=None, na=False, rationale="Waiting for the 2026 accounts")
+    other = data["indicators"][1]
+    other.update(score=3, na=False, rationale="Seen on site with records")
+    rows = [r for t in [b for b in builder.full_report(data, False).blocks if b["t"] == "table" and b["head"][:2] == ["Indicator", "What is judged"]] for r in t["rows"]]
+    by = {r[0].split(" ")[0]: r for r in rows}
+    assert by[ind["code"]][2] == "Not scored" and by[ind["code"]][5] == "Waiting for the 2026 accounts"
+    assert by[other["code"]][2] == "3" and by[other["code"]][5] == "Seen on site with records"
+    assert render.to_pdf(builder.full_report(data, False))[:4] == b"%PDF"
+    builder.full_report({**data, "indicators": []}, False)
