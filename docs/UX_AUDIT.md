@@ -69,7 +69,7 @@ No console errors or failed requests occurred on any screen except the expected 
 3. Task flow (larger): 7, 8, 13, 14, 15, and the S3 items.
 4. Validate with 3 to 5 real assessors working through one engagement, because the biggest risk (scoring 72 indicators) can only be judged by watching people do it.
 
-## Status after the fix pass
+## Status (all 24 findings addressed)
 
 Re-crawled with the same script: Engagements page 5,312 px → 2,966 px, Risk 5,770 → 3,849, no unlabelled controls on any screen, small targets on Settings 28 → 0, no console errors.
 
@@ -81,21 +81,21 @@ Re-crawled with the same script: Engagements page 5,312 px → 2,966 px, Risk 5,
 | 4 | Fixed: sort control, 25 at a time with Show more / Show all, non-wrapping reference |
 | 5 | Fixed: actions grouped by priority then domain; only the top priority open; metadata shortened |
 | 6 | Fixed: problem cards collapsed by default (open when filtered) |
-| 7 | Partly: "Next/Previous domain" buttons added. Compact scoring rows and 0 to 5 shortcuts not done |
-| 8 | Partly: breadcrumb now shows stage and page. Sticky tab groups not done |
+| 7 | Fixed: Next/Previous domain, compact rows (grade only; target, red flag and N/A fold into an expander that opens when set), and 0 to 5 key shortcuts on a focused row |
+| 8 | Fixed: breadcrumb shows stage and page; the workspace tab groups stay pinned (compact) while scrolling on wide screens |
 | 9 | Fixed: bar values inline, six KPI tiles on one row, heatmap fits |
 | 10 | Fixed: checks first, then Decision; reason shown for blocked final publish; comment inputs labelled |
 | 11 | Fixed: one status-label helper, check labels ("IPS missing"), sentence-ending punctuation |
 | 12 | Fixed: toast moved to bottom centre |
 | 13 | Fixed: form grouped (Who and what / Kind of enterprise / Size and funding), sticky Create bar |
-| 14 | Partly: Settings tabs grouped; user table clips long values and shows readable roles. Role filter not done |
+| 14 | Fixed: grouped tabs, clipped values, readable roles, search and role filter |
 | 15 | Fixed: "Detailed findings" for staff and clients |
-| 16 | Not done: completion dots on stage tabs |
+| 16 | Fixed: Assess and Report stage tabs show completion dots (the other stages have no meaningful completion state) |
 | 17 | Fixed: roving tabindex on tab lists |
 | 18 | Fixed: heading falls back to the reference when the name is blank |
-| 19 | Not done |
-| 20 | Not done: empty-state wording is still mixed |
+| 19 | Fixed: the tracking control is a labelled on/off switch |
+| 20 | Fixed: one "No X yet." wording across tables |
 | 21 | Fixed: 32 px minimum for inline link buttons, chips and tabs |
-| 22 | Not done: tooltips for reference codes |
-| 23 | Not done |
-| 24 | Partly: History uses readable dates; other tables still show their own formats |
+| 22 | Fixed on Review: indicator codes in checks carry the indicator name on hover or focus |
+| 23 | Fixed: the prompt names the section with unsaved changes |
+| 24 | Fixed: all tables and notes use one date style |

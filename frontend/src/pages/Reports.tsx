@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { api, download, useLoad } from "../api";
+import { api, download, niceDate, niceDateTime, useLoad } from "../api";
 import { Alert, Badge, Table, can, isStaff, useAction } from "../ui";
 
 const TYPES: [string, string][] = [
@@ -56,7 +56,7 @@ export default function Reports({ eng }: { eng: any }) {
         rows={(list.data ?? []).map((r) => [
           label[r.type],
           <span><Badge tone={r.status === "approved" ? "green" : r.status === "superseded" ? "red" : "grey"}>{r.status}</Badge> {r.provisional && <Badge tone="amber">provisional</Badge>}</span>,
-          r.created_at.slice(0, 16).replace("T", " "),
+          niceDateTime(r.created_at),
           `#${r.snapshot}`,
           <span>
             {r.type === "slides" ? (

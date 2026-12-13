@@ -1,6 +1,6 @@
 import { FormEvent, useState } from "react";
 
-import { api, money, round1, useLoad } from "../api";
+import { api, money, niceDate, round1, useLoad } from "../api";
 import { Alert, Badge, Field, FormGroup, Table, ask, can, confirmBox, useAction } from "../ui";
 
 const LEVEL_TONE: Record<string, string> = { Critical: "red", High: "red", Medium: "amber", Low: "green" };
@@ -59,7 +59,7 @@ export function Movement({ eng }: { eng: any }) {
   return (
     <section className="card">
       <h2>Change since the previous assessment</h2>
-      <p className="muted">Compared with {mv.baseline.label.toLowerCase()} ({mv.baseline.reference}), approved {mv.baseline.at.slice(0, 10)}.</p>
+      <p className="muted">Compared with {mv.baseline.label.toLowerCase()} ({mv.baseline.reference}), approved {niceDate(mv.baseline.at)}.</p>
       <p className="big">{round1(mv.ehi_before)} → {round1(mv.ehi_now)} {d === null ? "" : <Badge tone={d > 0 ? "green" : d < 0 ? "red" : "grey"}>{d > 0 ? "+" : ""}{d}</Badge>}</p>
       <p>{mv.summary.up} improved · {mv.summary.down} fell · {mv.summary.newly_scored} newly scored{mv.summary.grade_changed ? ` · ${mv.summary.grade_changed} changed evidence grade` : ""}</p>
       <Table head={["Business area", "Before", "Now", "Change"]}
@@ -355,7 +355,7 @@ export function Governance({ eng }: { eng: any }) {
           <div key={k}>
             <h3>{GOV_TITLES[k][0]} {sm?.total ? <Badge tone="grey">{sm.settled} of {sm.total} settled</Badge> : null}</h3>
             <p className="muted">{GOV_TITLES[k][1]}</p>
-            <Table empty="None recorded."
+            <Table empty="Nothing recorded yet."
               head={["Item", k === "cadence" ? "How often · forum" : k === "decision" ? "Links to" : k === "stakeholder" ? "Type" : "Rating", k === "stakeholder" ? "Responsible for" : "Detail", k === "stakeholder" ? "Position" : "Evidence", "Status", ""]}
               rows={rows.map((r) => [
                 <strong>{r.title}</strong>,
@@ -753,7 +753,7 @@ export function MarketMap({ eng }: { eng: any }) {
         <>
           <p>{Object.entries<number>(m.counts).filter(([, n]) => n > 0).map(([k, n]) => <Badge key={k} tone={BAND_TONE[k]}>{BAND_LABEL[k]}: {n}</Badge>)}</p>
           {m.need_t_month != null && <p className="muted">Break-even: about <strong>{m.need_t_month} t a month</strong> per site. {m.supply_tested ? `${m.enough_supply} of ${m.supply_tested} sites with a supply estimate have enough material within reach.` : "No area estimate matches a site's municipality yet."}</p>}
-          <Table empty="No sites."
+          <Table empty="No sites yet."
             head={["Site", "Nearest specialist buyer", "Distance", "Band", "Collectable t/month", "Enough?"]}
             rows={m.rows.map((r: any) => [<strong>{r.name}</strong>, r.nearest || "—", r.km != null ? `${r.km} km` : "—", <Badge tone={BAND_TONE[r.band]}>{BAND_LABEL[r.band]}</Badge>,
               r.supply_t_month ?? "—", r.enough_supply == null ? "—" : r.enough_supply ? "Yes" : "No"])} />
@@ -763,7 +763,7 @@ export function MarketMap({ eng }: { eng: any }) {
       {hub && m && <HubEconomics m={m} />}
       <h3>{hub ? "Where the enterprise trades from" : "Site positions"}</h3>
       {hub && editable && <HubForm onSubmit={addHub} busy={act.busy} />}
-      <Table empty="No sites." head={["Site", "Municipality", "Latitude", "Longitude", "Grade"]}
+      <Table empty="No sites yet." head={["Site", "Municipality", "Latitude", "Longitude", "Grade"]}
         rows={(sites.data?.sites ?? []).map((s: any) => [<strong>{s.name}</strong>,
           editable ? <input aria-label={`Municipality of ${s.name}`} defaultValue={s.municipality} onBlur={(e) => e.target.value !== s.municipality && patchSite(s.id, { municipality: e.target.value })} /> : s.municipality || "—",
           editable ? <input aria-label={`Latitude of ${s.name}`} type="number" step="any" defaultValue={s.lat ?? ""} onBlur={(e) => String(s.lat ?? "") !== e.target.value && patchSite(s.id, { lat: e.target.value })} /> : s.lat ?? "—",
@@ -806,7 +806,7 @@ export function MarketMap({ eng }: { eng: any }) {
           <div className="form-actions span2"><button disabled={act.busy}>Add buyer</button></div>
         </form>
       )}
-      <Table empty="No buyers recorded." head={["Buyer", "Kind", "District", "Position", "Source", ""]}
+      <Table empty="No buyers recorded yet." head={["Buyer", "Kind", "District", "Position", "Source", ""]}
         rows={buyers.map((b) => [<strong>{b.name}</strong>, b.kind_label, b.district || "—", b.lat != null ? `${b.lat}, ${b.lon}` : <Badge tone="amber">no position</Badge>, b.source || "—",
           editable ? <button className="link" onClick={() => del(`buyers/${b.id}/`, b.name)}>Delete</button> : ""])} />
 
@@ -828,7 +828,7 @@ export function MarketMap({ eng }: { eng: any }) {
           <div className="form-actions span2"><button disabled={act.busy}>Add area</button></div>
         </form>
       )}
-      <Table empty="No supply estimates." head={["Area", "District", "Tonnes a year", "Basis", "People", "Poverty", "kg per person", ""]}
+      <Table empty="No supply estimates yet." head={["Area", "District", "Tonnes a year", "Basis", "People", "Poverty", "kg per person", ""]}
         rows={supply.map((a) => [<strong>{a.name}</strong>, a.district || "—", Number(a.tonnes_per_year).toLocaleString(), a.basis || "—",
           a.population != null ? <span>{a.population.toLocaleString()}{a.households != null ? <small className="muted"> · {a.households.toLocaleString()} homes</small> : null}{a.context_source ? <div><small className="muted">{a.context_source}</small></div> : null}</span> : "—",
           a.poverty_pct != null ? `${a.poverty_pct}%` : "—", a.context?.kg_per_person_year ?? "—",
@@ -940,7 +940,7 @@ export function QualitativeThemes({ eng }: { eng: any }) {
           <div className="form-actions span2"><button disabled={act.busy}>Log contradiction</button></div>
         </form>
       )}
-      <Table empty="None logged." head={["Topic", "Said", "Record shows", "Reading", "Resolved", ""]}
+      <Table empty="Nothing logged yet." head={["Topic", "Said", "Record shows", "Reading", "Resolved", ""]}
         rows={(pack?.contradictions ?? []).map((c: any) => [<strong>{c.topic}</strong>, c.said, c.record, c.reading || "—",
           editable ? <input aria-label={`Resolved: ${c.topic}`} type="checkbox" checked={c.resolved} onChange={(e) => run(`contradictions/${c.id}/`, "PATCH", { resolved: e.target.checked }, "Saved")} /> : (c.resolved ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => del(`contradictions/${c.id}/`, c.topic)}>Delete</button> : ""])} />

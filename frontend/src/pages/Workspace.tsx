@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useRef, useState } from "react";
 
-import { api, download, useLoad, useLookups } from "../api";
+import { api, download, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Coverage } from "./Invitations";
 import { Alert, ask, Badge, EmptyState, Field, GroupedTabs, Skeleton, Table, TabState, can, goTo, peekFocus, useAction, useFocusTarget } from "../ui";
@@ -59,7 +59,7 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
   return (
     <>
       <ReadinessPanel eng={eng} data={ready.data} openTab={setTab} />
-      <div className="card tight"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
+      <div className="card tight sticky-tabs"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
       {tab === "gates" && <Gates eng={eng} />}
@@ -188,7 +188,12 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
       `${ind.code} saved`,
     );
   return (
-    <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`}>
+    <div ref={rowRef} id={`ind-${ind.code}`} className={`ind ${ind.critical ? "critical" : ""}`} tabIndex={-1}
+      onKeyDown={(e) => {
+        const t = e.target as HTMLElement;
+        if (!editable || na || e.ctrlKey || e.metaKey || e.altKey || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+        if (/^[0-5]$/.test(e.key)) { setScore(Number(e.key)); e.preventDefault(); }
+      }}>
       <div className="row">
         <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
@@ -204,7 +209,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           <blockquote>“{ANSWER_WORD[String(resp.participant_answer.answer)] ?? String(resp.participant_answer.answer)}”{ind.participant_question && <> <span className="muted">in answer to: {ind.participant_question}</span></>}</blockquote>
           <small className="muted">
             {resp.participant_answer.who ? `${resp.participant_answer.who}${resp.participant_answer.role ? `, ${String(resp.participant_answer.role).replace("_", " ")}` : ""} · ` : ""}
-            {resp.participant_answer.at ? `${new Date(resp.participant_answer.at).toLocaleDateString()} · ` : ""}
+            {resp.participant_answer.at ? `${niceDate(resp.participant_answer.at)} · ` : ""}
             {resp.participant_answer.mode === "assisted" ? "completed with an officer" : "self-completed"} · self-reported, not a score
           </small>
           {!["A", "B"].includes(resp.grade) && <small className="nudge">To reach Grade B, add one reliable document or observation under Evidence and link it to this indicator.</small>}
@@ -217,7 +222,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           </button>
         ))}
         <button disabled={!editable} className="score" onClick={() => setScore(null)} title="Clear: missing is never zero">—</button>
-        <button className="link" onClick={() => setLadder(!ladder)}>{ladder ? "Hide" : "What each score means"}</button>
+        <button className="link" onClick={() => setLadder(!ladder)}>{ladder ? "Hide" : "What each score means"}</button>{editable && <small className="muted kbd-tip">Tip: click a row, then press 0 to 5</small>}
       </div>
       {score !== null && at(score) && <p className="anchor-now"><strong>{score}{at(score).label ? ` · ${at(score).label}` : ""}:</strong> {at(score).description}</p>}
       {ladder && (
@@ -225,7 +230,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           {anchors.map((a) => <li key={a.score} className={a.score === score ? "now" : ""}><strong>{a.score}{a.label ? ` · ${a.label}` : ""}</strong><span>{a.description}</span></li>)}
         </ol>
       )}
-      <div className="grid4">
+      <div className="grid4 ind-main">
         <Field label="Evidence grade">
           <select disabled={!editable || na} value={grade} onChange={(e) => setGrade(e.target.value)}>
             <option value="">—</option>
@@ -235,6 +240,10 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
             <option value="D">D: insufficient (no score)</option>
           </select>
         </Field>
+      </div>
+      <details className="ind-more" open={flag || na || target !== null}>
+        <summary>Target, red flag and not applicable{(flag || na || target !== null) ? <span className="badge plain">set</span> : null}</summary>
+        <div className="grid4">
         <Field label="Target level">
           <select disabled={!editable} value={target ?? ""} onChange={(e) => setTarget(e.target.value === "" ? null : Number(e.target.value))}>
             <option value="">—</option>
@@ -243,7 +252,8 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
         </Field>
         <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={flag} onChange={(e) => setFlag(e.target.checked)} /> Critical red flag</label>
         <label className="inline check-tile"><input type="checkbox" disabled={!editable} checked={na} onChange={(e) => setNa(e.target.checked)} /> Not applicable</label>
-      </div>
+        </div>
+      </details>
       {na && (
         <Field label="Why is this not applicable?" hint={resp.na_approved ? "Approved by the engagement lead" : "Needs engagement lead approval before it leaves the domain"}>
           <input disabled={!editable} value={naWhy} onChange={(e) => setNaWhy(e.target.value)} />

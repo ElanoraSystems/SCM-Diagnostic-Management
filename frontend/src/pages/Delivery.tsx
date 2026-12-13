@@ -1,6 +1,6 @@
 import { FormEvent, useRef, useState } from "react";
 
-import { api, round1, useLoad, useLookups } from "../api";
+import { api, niceDate, round1, useLoad, useLookups } from "../api";
 import { SupportEnvelope } from "./Additions";
 import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
@@ -343,7 +343,7 @@ function Plans({ eng }: { eng: any }) {
       <section className="card">
         <h2>Readiness, baseline and impact</h2>
         <p>Operational Readiness Status: <Badge tone={info.data?.readiness === "Ready" ? "green" : "amber"}>{info.data?.readiness ?? "…"}</Badge></p>
-        {base.data ? <p>Stage 1 baseline locked {base.data.locked_at?.slice(0, 10)}: EHI {round1(base.data.data.ehi)} · FRI {round1(base.data.data.fri)}</p> : <p className="muted">The baseline locks when the EDP is approved.</p>}
+        {base.data ? <p>Stage 1 baseline locked {niceDate(base.data.locked_at)}: EHI {round1(base.data.data.ehi)} · FRI {round1(base.data.data.fri)}</p> : <p className="muted">The baseline locks when the EDP is approved.</p>}
         <h4>Re-assessments</h4>
         <Table head={["Due", "When", "Done"]} rows={(info.data?.reassessments ?? []).map((r: any) => [r.due_on, r.label, r.done ? "yes" : "no"])} />
         <h4>Impact scorecard</h4>

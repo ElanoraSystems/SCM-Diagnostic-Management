@@ -602,3 +602,18 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 @media print { details.rk-card > * { display: block; } }
 .domain-nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .domain-nav button:only-child { margin-left: auto; }
+.ind-main { margin-top: 6px; }
+.ind-more { margin: 6px 0; }
+.ind-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
+.kbd-tip { margin-left: auto; }
+.chip.switch { display: inline-flex; align-items: center; gap: 8px; }
+.switch-knob { width: 26px; height: 14px; border-radius: 999px; background: #b9c3d0; position: relative; flex: none; }
+.switch-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+.chip.switch[aria-checked="true"] .switch-knob { background: var(--blue-600); }
+.chip.switch[aria-checked="true"] .switch-knob::after { left: 14px; }
+@media (min-width: 900px) { .sticky-tabs { position: sticky; top: 0; z-index: 25; box-shadow: 0 4px 10px -8px rgba(16, 32, 56, 0.35); } }
+.code-tip { border-bottom: 1px dotted var(--muted); cursor: help; text-decoration: none; }
+.sticky-tabs .tab-groups { display: block; padding: 2px 0; }
+.sticky-tabs .tab-group { flex-direction: row; align-items: center; width: 100%; }
+.sticky-tabs .tab-group-label { flex: none; width: 150px; padding: 0 0 0 12px; }
+.sticky-tabs .tab-groups .tab { padding: 5px 10px; }

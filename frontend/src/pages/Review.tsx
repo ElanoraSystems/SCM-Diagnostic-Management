@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { api, niceDateTime, useLoad } from "../api";
-import { Alert, Badge, Field, Table, can, goTo, statusLabel, useAction } from "../ui";
+import { api, niceDate, niceDateTime, useLoad } from "../api";
+import { Alert, Badge, Field, Table, can, goTo, statusLabel, useAction, withCodeTips } from "../ui";
 
 const NEXT: Record<string, [string, string, string[]][]> = {
   draft: [["submitted", "Submit for review", ["assessor", "engagement_lead"]]],
@@ -17,6 +17,8 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
   const events = useLoad<any[]>(`engagements/${eng.id}/events/`, [eng.status]);
   const comments = useLoad<any[]>(`engagements/${eng.id}/comments/`);
   const audit = useLoad<any[]>(can("engagement_lead", "reviewer") ? `engagements/${eng.id}/audit/` : null);
+  const cat = useLoad<any>(`methodology/current/?engagement=${eng.id}`);
+  const names: Record<string, string> = Object.fromEntries((cat.data?.indicators ?? []).map((i: any) => [i.code, i.title]));
   const act = useAction();
   const [comment, setComment] = useState("");
   const [code, setCode] = useState("");
@@ -32,7 +34,7 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
         {(blockers.data ?? []).length === 0 && !blockers.error && <p>No blockers: final publication is allowed once approved.</p>}
         <Alert>{blockers.error}</Alert>
         {(blockers.data ?? []).length > 0 && !["draft", "returned"].includes(eng.status) && <p className="muted">Each check has a link that takes you to the item. Scores and ratings are locked once an assessment is approved, so an engagement lead must reopen it to make the change, then submit and approve it again.</p>}
-        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber plain">{checkLabel(b.code)}</Badge> {b.message.replace(/([^.])$/, "$1.")}{fixLink(b, eng)}</li>)}</ul>
+        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber plain">{checkLabel(b.code)}</Badge> {withCodeTips(b.message.replace(/([^.])$/, "$1."), names)}{fixLink(b, eng)}</li>)}</ul>
         <h3>Decision</h3>
         <Field label="Comment for the record"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div className="row">
@@ -59,7 +61,7 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
       <section className="card">
         <h2>History</h2>
         <Table head={["When", "From", "To", "By", "Revision", "Comment"]} rows={(events.data ?? []).map((e) => [niceDateTime(e.at), statusLabel(e.from), statusLabel(e.to), e.by, e.revision, e.comment])} />
-        {audit.data && <details><summary>Audit log (latest 200)</summary><Table head={["When", "User", "Action", "Changes"]} rows={audit.data.map((a: any) => [a.at.slice(0, 19).replace("T", " "), a.user, a.action, JSON.stringify(a.changes)])} /></details>}
+        {audit.data && <details><summary>Audit log (latest 200)</summary><Table head={["When", "User", "Action", "Changes"]} rows={audit.data.map((a: any) => [niceDateTime(a.at), a.user, a.action, JSON.stringify(a.changes)])} /></details>}
       </section>
     </>
   );

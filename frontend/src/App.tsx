@@ -17,6 +17,7 @@ import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
 import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard } from "./ui";
+import type { TabState } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -134,6 +135,7 @@ export default function App() {
 
 function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const eng = useLoad<any>(`engagements/${id}/`);
+  const ready = useLoad<any>(isStaff() ? `engagements/${id}/section-readiness/` : null, [id, tab, eng.data?.status, eng.data?.revision]);
   useEffect(() => { document.title = eng.data ? `${PAGE_TITLE[tab ?? ""] ?? "Engagement"} · ${eng.data.name || eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data, tab]);
   if (eng.error) {
     const missing = /no engagement matches|not found|404/i.test(String(eng.error));
@@ -154,6 +156,12 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const tabs: [string, string][] = stages.flatMap(([, , ps]) => ps.map((k) => [k, pages[k]] as [string, string]));
   const active = tabs.some(([k]) => k === tab) ? tab! : tabs[0][0];
   const stage = stages.find(([, , ps]) => ps.includes(active))!;
+  const stageStates: Record<string, TabState> = {};
+  if (isStaff()) {
+    const req = (ready.data?.sections ?? []).filter((x: any) => !x.optional);
+    if (req.length) stageStates.assess = req.every((x: any) => x.state === "done") ? "done" : req.some((x: any) => x.state !== "empty") ? "started" : "empty";
+    stageStates.report = ["approved", "published"].includes(e.status) ? "done" : ["submitted", "technical_review", "returned"].includes(e.status) ? "started" : "empty";
+  }
   return (
     <>
       <section className="card">
@@ -168,15 +176,15 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
               <Badge>revision {e.revision}</Badge>
               {isStaff() && (can("engagement_lead")
-                ? <button className="chip" aria-pressed={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
+                ? <button className="chip switch" role="switch" aria-checked={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
                     onClick={() => api(`engagements/${id}/tracking/`, { body: { enabled: !e.tracking_enabled } }).then(() => { eng.reload(); toast(e.tracking_enabled ? "Delivery tracking off" : "Delivery tracking on"); })}>
-                    Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
+                    <span className="switch-knob" aria-hidden="true" />Delivery tracking: {e.tracking_enabled ? "on" : "off"}</button>
                 : <Badge>{e.tracking_enabled ? "tracking on" : "advisory only"}</Badge>)}
             </div>
           </div>
           <Stepper status={e.status} />
         </div>
-        <Tabs tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
+        <Tabs states={stageStates} tabs={stages.map(([k, l]) => [k, l] as [string, string])} active={stage[0]} onChange={(k) => (window.location.hash = `/e/${id}/${stages.find((x) => x[0] === k)![2][0]}`)} />
         {stage[2].length > 1 && (
           <nav className="subtabs" aria-label={`${stage[1]} sections`}>
             {stage[2].map((k) => <a key={k} href={`#/e/${id}/${k}`} className={k === active ? "on" : ""} aria-current={k === active ? "page" : undefined}>{pages[k]}</a>)}

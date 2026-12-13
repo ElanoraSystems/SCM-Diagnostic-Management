@@ -81,12 +81,12 @@ function tabKeys(e: React.KeyboardEvent<HTMLElement>) {
   tabs[n].focus(); tabs[n].click();
 }
 
-export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; active: string; onChange: (k: string) => void }) {
+export function Tabs({ tabs, active, onChange, states }: { tabs: [string, string][]; active: string; onChange: (k: string) => void; states?: Record<string, TabState> }) {
   return (
     <div className="tabs" role="tablist" onKeyDown={tabKeys}>
       {tabs.map(([k, label]) => (
         <button key={k} role="tab" tabIndex={k === active ? 0 : -1} aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
-          {label}
+          {label}{states?.[k] && <><span className={`tab-dot st-${states[k]}`} aria-hidden="true" /><span className="sr-only"> ({STATE_WORD[states[k]]})</span></>}
         </button>
       ))}
     </div>
@@ -342,13 +342,20 @@ export function useDirtyGuard() {
   useEffect(() => {
     let dirty = false;
     let last = window.location.hash;
-    const mark = (e: Event) => { if ((e.target as HTMLElement)?.closest?.("form")) dirty = true; };
+    let where = "";
+    const mark = (e: Event) => {
+      const f = (e.target as HTMLElement)?.closest?.("form");
+      if (!f) return;
+      dirty = true;
+      const h = f.closest("section, .card, .drawer")?.querySelector("h2, h3");
+      where = (h?.textContent ?? "").trim().slice(0, 60);
+    };
     const clear = () => { dirty = false; };
     const before = (e: BeforeUnloadEvent) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
     let reverting = false;
     const hash = () => {
       if (reverting) { reverting = false; return; }
-      if (dirty && !window.confirm("You have changes that are not saved. Leave without saving?")) { reverting = true; window.location.hash = last; return; }
+      if (dirty && !window.confirm(where ? `You have unsaved changes in "${where}". Leave without saving?` : "You have changes that are not saved. Leave without saving?")) { reverting = true; window.location.hash = last; return; }
       dirty = false; last = window.location.hash;
     };
     document.addEventListener("input", mark);
@@ -366,3 +373,9 @@ export function useDirtyGuard() {
 const STATUS_WORD: Record<string, string> = { draft: "Draft", submitted: "Submitted", technical_review: "In technical review", returned: "Returned to assessor", approved: "Approved", published: "Published", superseded: "Superseded" };
 /** The one place a workflow status becomes words for people. */
 export const statusLabel = (s: string | null | undefined): string => (s ? STATUS_WORD[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "—");
+
+/** Turns indicator codes in a sentence (P02-G) into hover/focus hints carrying the indicator's name. */
+export function withCodeTips(text: string, names: Record<string, string>): ReactNode {
+  return text.split(/(\b[A-Z]\d{2}-[A-Z]{1,2}\b)/).map((part, i) =>
+    names[part] ? <abbr key={i} className="code-tip" title={names[part]} tabIndex={0}>{part}</abbr> : part);
+}
