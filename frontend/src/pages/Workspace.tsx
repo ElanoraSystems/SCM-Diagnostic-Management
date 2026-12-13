@@ -52,7 +52,7 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
   const states = Object.fromEntries((ready.data?.sections ?? []).map((x: any) => [x.tab, x.state])) as Record<string, TabState>;
   const prog = eng.edition === "programme";
   const groups = [
-    { label: "Score and evidence", tabs: [["scoring", "Scoring"], ["evidence", "Evidence"], ["gates", "Gates and funding"]] as [string, string][] },
+    { label: "Score and evidence", tabs: [["scoring", "Scoring"], ["evidence", "Evidence"], ...(eng.purpose === "risk" ? [] : [["gates", "Gates and funding"]])] as [string, string][] },
     { label: "Plan and govern", tabs: [["governance", "Governance pack"], ["roadmap", "Roadmap"], ["spend", "Spend and unit costs"], ["qualitative", "Qualitative themes"]] as [string, string][] },
     { label: prog ? "Sites and market" : "Market", tabs: (prog ? [["sites", "Sites"], ["compliance", "Compliance tracker"], ["market", "Market mapping"]] : [["market", "Market and economics"]]) as [string, string][] },
   ];
@@ -62,7 +62,7 @@ export default function Workspace({ eng, reloadEng }: { eng: any; reloadEng: () 
       <div className="card tight sticky-tabs"><GroupedTabs groups={groups} active={tab} onChange={setTab} states={ready.data ? states : undefined} /></div>
       {tab === "scoring" && <Scoring eng={eng} reloadEng={reloadEng} />}
       {tab === "evidence" && <><Evidence eng={eng} /><EvidenceRequests eng={eng} /></>}
-      {tab === "gates" && <Gates eng={eng} />}
+      {tab === "gates" && eng.purpose !== "risk" && <Gates eng={eng} />}
       {tab === "spend" && <Spend eng={eng} />}
       {tab === "roadmap" && <Roadmap eng={eng} />}
       {tab === "qualitative" && <QualitativeThemes eng={eng} />}

@@ -175,6 +175,15 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
               <Badge>Tier {e.tier}</Badge>
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>
               <Badge>revision {e.revision}</Badge>
+              {e.purpose === "risk" && <Badge tone="blue">Risk and maturity audit</Badge>}
+              {can("engagement_lead") && ["draft", "returned"].includes(e.status) && (
+                <label className="purpose-pick">Purpose
+                  <select value={e.purpose} onChange={(ev) => api(`engagements/${id}/`, { method: "PATCH", body: { purpose: ev.target.value } }).then(() => { eng.reload(); toast("Purpose changed"); })}>
+                    <option value="funding">Funding decision</option>
+                    <option value="risk">Risk and maturity only</option>
+                  </select>
+                </label>
+              )}
               {isStaff() && (can("engagement_lead")
                 ? <button className="chip switch" role="switch" aria-checked={!!e.tracking_enabled} title="Turns development plans, KPIs, baselines, re-assessments and imports on or off for this engagement"
                     onClick={() => api(`engagements/${id}/tracking/`, { body: { enabled: !e.tracking_enabled } }).then(() => { eng.reload(); toast(e.tracking_enabled ? "Delivery tracking off" : "Delivery tracking on"); })}>

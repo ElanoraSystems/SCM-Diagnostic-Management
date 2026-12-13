@@ -24,7 +24,7 @@ def eng_dict(e):
             "trading_status": e.trading_status, "trading_basis": e.trading_basis, "trading_as_at": e.trading_as_at,
             "status": e.status, "revision": e.revision, "methodology": e.methodology.code, "edition": "programme" if e.methodology.code.startswith("P") else "enterprise",
             "assessor": e.assessor_id, "reviewer": e.reviewer_id, "lead": e.lead_id,
-            "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled}
+            "owner_consents_annexures": e.owner_consents_annexures, "tracking_enabled": e.tracking_enabled, "purpose": e.purpose}
 
 
 def resp_dict(r):

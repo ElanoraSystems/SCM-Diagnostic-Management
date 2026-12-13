@@ -162,7 +162,7 @@ def glance(doc, data):
     cards = [{"label": "EHI", "value": "n/a" if c.get("ehi") is None else f(c["ehi"]), "sub": headline(data)},
              {"label": "Coverage", "value": "n/a" if cov is None else f"{f(cov * 100)}%", "sub": "of weighted indicators scored",
               "tone": "neutral" if cov is None else ("good" if cov >= 0.8 else "warn")},
-             {"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")},
+             *([] if _risk_only(data) else [{"label": "Funding readiness", "value": "n/a" if c.get("fri") is None else f(c["fri"]), "sub": str(c.get("fri_status") or "")}]),
              {"label": "Open critical gaps", "value": len(gaps), "sub": "must be contained first" if gaps else "none open",
               "tone": "bad" if gaps else "good"}]
     tr = data.get("trading")
@@ -175,8 +175,14 @@ def glance(doc, data):
         doc.progress("Assessment coverage", cov, f"{f(cov * 100)}% (80% needed)", "good" if cov >= 0.8 else "warn", mark=0.8)
     if c.get("ehi") is not None:
         doc.progress("Enterprise Health Index", float(c["ehi"]) / 100, f"{f(c['ehi'])} of 100", "info")
-    if c.get("fri") is not None:
+    if c.get("fri") is not None and not _risk_only(data):
         doc.progress("Funding Readiness Index", float(c["fri"]) / 100, f"{f(c['fri'])} of 100", "info")
+
+
+def _risk_only(data):
+    """A risk and maturity audit has no funding decision, so gates and funding readiness are left out. Snapshots approved
+    before this setting existed carry no purpose and read as funding."""
+    return (data.get("engagement") or {}).get("purpose") == "risk"
 
 
 def gates_chart(doc, data):
@@ -883,7 +889,7 @@ def full_report(data, draft):
     glance(doc, data)
     doc.table(["Measure", "Result"], [["Classification", headline(data)], ["EHI", f(c.get("ehi"))],
                                       ["Coverage", f"{f(float(c['coverage']) * 100)}%" if c.get("coverage") else "n/a"],
-                                      ["FRI / status", f"{f(c.get('fri'))} / {c.get('fri_status')}"],
+                                      *([] if _risk_only(data) else [["FRI / status", f"{f(c.get('fri'))} / {c.get('fri_status')}"]]),
                                       ["Operational readiness", data.get("readiness", "n/a")]])
     doc.h2("Decisions required")
     doc.bullets([f"Approve containment for {g}" for g in c.get("open_critical_gaps", [])] or ["No urgent decisions."])
@@ -909,7 +915,8 @@ def full_report(data, draft):
             doc.p(n)
     doc.note("Scoring: 0–5 maturity per indicator with evidence grades A–D; missing is never zero; N/A needs approved rationale.")
     doc.h1("Licence-to-operate and safety")
-    doc.table(["Gate", "Test", "Status"], [[g["code"], g["name"], g["status"].title()] for g in data["gates"]])
+    if not _risk_only(data):
+        doc.table(["Gate", "Test", "Status"], [[g["code"], g["name"], g["status"].title()] for g in data["gates"]])
     doc.bullets([f"Critical gap {g}: containment first (see Recommendations)." for g in c.get("open_critical_gaps", [])] or
                 ["No critical gaps are open."])
     doc.h1("Enterprise health")

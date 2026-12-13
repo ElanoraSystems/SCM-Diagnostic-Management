@@ -201,3 +201,39 @@ def test_lead_marking_a_domain_not_applicable_is_approved_at_once(world, eng):
     assert api(world.lead).post(base, {"reason": "Out of scope"}, format="json").json()["approved"] is True
     assert "D08" not in api(world.lead).get(f"/api/engagements/{eng['id']}/calculate/").json()["domains"]
     assert api(world.lead).post(f"/api/engagements/{eng['id']}/domains/D99/not-applicable/", {"reason": "x"}, format="json").status_code == 400
+
+
+def test_risk_only_purpose_drops_funding_parts(world):
+    from apps.reports import builder
+
+    def make(purpose):
+        r = api(world.lead).post("/api/engagements/", {"name": f"{purpose} audit", "client": world.client.pk, "tier": 2, "segments": ["S2"],
+                                                       "fte": 30, "turnover_zar": "800000", "purpose": purpose}, format="json")
+        assert r.status_code == 201, r.content
+        return r.json()
+
+    assert api(world.lead).post("/api/engagements/", {"name": "x", "client": world.client.pk, "purpose": "other"}, format="json").status_code == 400
+    funding, risk = make("funding"), make("risk")
+    assert funding["purpose"] == "funding" and risk["purpose"] == "risk"
+    # checklist: the gates section is only there for a funding decision
+    sec = lambda e: [x["tab"] for x in api(world.lead).get(f"/api/engagements/{e['id']}/section-readiness/").json()["sections"]]
+    assert "gates" in sec(funding) and "gates" not in sec(risk)
+    # a gate marked pass without evidence blocks a funding audit but not a risk audit
+    from apps.assessments.models import GateResult
+    for e in (funding, risk):
+        GateResult.objects.filter(engagement_id=e["id"]).update(status="pass")
+    codes = lambda e: [b["code"] for b in api(world.lead).get(f"/api/engagements/{e['id']}/blockers/").json()]
+    assert "gate_no_evidence" in codes(funding) and "gate_no_evidence" not in codes(risk)
+    # the funder and investment reports are refused for a risk audit
+    score_all(world.assessor, risk["id"])
+    assert _approve(world, risk["id"]).status_code == 200
+    for t in ("funder", "investment"):
+        assert api(world.lead).post(f"/api/engagements/{risk['id']}/reports/", {"type": t}, format="json").status_code == 400
+    assert api(world.lead).post(f"/api/engagements/{risk['id']}/reports/", {"type": "risk"}, format="json").status_code in (200, 201)
+    # report builders leave funding readiness and gates out of the snapshot's executive summary
+    data = Snapshot.objects.filter(engagement_id=risk["id"]).latest("id").data
+    assert data["engagement"]["purpose"] == "risk"
+    text = " ".join(str(b) for b in builder.full_report(data, False).blocks)
+    assert "FRI / status" not in text and "Funding readiness" not in text
+    old = {**data, "engagement": {k: v for k, v in data["engagement"].items() if k != "purpose"}}
+    assert "FRI / status" in " ".join(str(b) for b in builder.full_report(old, False).blocks)

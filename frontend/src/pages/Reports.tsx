@@ -36,7 +36,7 @@ export default function Reports({ eng }: { eng: any }) {
       <p className="muted">Every report is rendered from one approved snapshot, so figures reconcile across every report. A report is a draft until the engagement lead approves it; drafts and provisional publications carry a DRAFT watermark.</p>
       {isStaff() && (
         <div className="report-grid">
-          {TYPES.map(([k, l]) => (
+          {TYPES.filter(([k]) => !(eng.purpose === "risk" && ["funder", "investment"].includes(k))).map(([k, l]) => (
             <div key={k} className="report-card">
               <strong>{l}</strong>
               <small className="muted">{ABOUT[k][0]}</small>

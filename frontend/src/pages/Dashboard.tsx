@@ -60,9 +60,9 @@ export default function Dashboard({ eng }: { eng: any }) {
             <div className="kpis">
               <Kpi label="Enterprise Health Index" value={num(c.ehi)} />
               <Kpi label="Coverage" value={c.coverage ? Number(c.coverage) * 100 : null} suffix="%" />
-              <Kpi label="Funding Readiness" value={num(c.fri)} />
-              <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>
-              <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>
+              {eng.purpose !== "risk" && <Kpi label="Funding Readiness" value={num(c.fri)} />}
+              {eng.purpose !== "risk" && <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>}
+              {eng.purpose !== "risk" && <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>}
               <Kpi label="Total maturity gap" value={num(c.total_gap)} decimals={0} />
             </div>
             {(c.open_critical_gaps ?? []).length > 0 && <Alert>Open critical gaps: {c.open_critical_gaps.join(", ")}. See Risk and actions for what each one means and the fix. These cap the classification and need containment first.</Alert>}

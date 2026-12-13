@@ -618,3 +618,4 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .sticky-tabs .tab-group-label { flex: none; width: 150px; padding: 0 0 0 12px; }
 .sticky-tabs .tab-groups .tab { padding: 5px 10px; }
 .domain-na { flex-direction: column; }
+.purpose-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); } .purpose-pick select { width: auto; padding: 3px 8px; font-size: 0.8rem; }

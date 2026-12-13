@@ -158,6 +158,9 @@ def create_engagement(user, data):
     if programme:
         c["profile"] = {**c["profile"], "edition": "programme"}
     _check_period(c["period_start"], c["period_end"])
+    purpose = data.get("purpose") or "funding"
+    if purpose not in ("funding", "risk"):
+        v.fail("purpose", "Choose funding or risk.")
     ent_ref = v.text(data.get("enterprise_ref"), "enterprise_ref", 30)
     if ent_ref and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", ent_ref):
         v.fail("enterprise_ref", "Use letters, numbers, dots, dashes or underscores.")
@@ -171,7 +174,7 @@ def create_engagement(user, data):
         turnover_zar=c["turnover_zar"], funding_requested_zar=c["funding_requested_zar"],
         period_start=c["period_start"], period_end=c["period_end"],
         scope=c["scope"], profile=c["profile"], methodology=methodology,
-        tracking_enabled=data.get("tracking_enabled") is True,
+        tracking_enabled=data.get("tracking_enabled") is True, purpose=purpose,
         assessor=user if user.role == "assessor" else None, lead=user if user.role == "engagement_lead" else None,
     )
     sync_engagement(eng)
@@ -206,6 +209,10 @@ def update_engagement(user, eng, data):
         c["owner_consents_annexures"] = data["owner_consents_annexures"]
     for f, val in c.items():
         setattr(eng, f, val)
+    if "purpose" in data:
+        if data["purpose"] not in ("funding", "risk"):
+            v.fail("purpose", "Choose funding or risk.")
+        eng.purpose = data["purpose"]
     for f in ("assessor", "reviewer", "lead"):
         if f in data:
             from apps.core.models import User
@@ -554,7 +561,7 @@ def blockers(eng):
             out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
         elif r.score is not None and evidence_is_stale(r):
             out.append(("critical_stale", f"{r.indicator.code} rests on evidence older than a year; refresh it"))
-    for g in eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence"):
+    for g in ([] if eng.purpose == "risk" else eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence")):
         if g.status == "pass" and not g.evidence.exists():
             out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))
     if eng.comments.filter(resolved=False).exists():
@@ -648,7 +655,7 @@ def build_snapshot_data(eng, final_blockers):
     data = {
         "engagement": {"id": eng.pk, "name": eng.name, "reference": eng.reference, "tier": eng.tier,
                        "client": eng.client.name, "segments": eng.segments, "sector": eng.sector,
-                       "size_class": eng.size_class, "size_provisional": eng.size_provisional,
+                       "size_class": eng.size_class, "size_provisional": eng.size_provisional, "purpose": eng.purpose,
                        "period_start": str(eng.period_start or ""), "period_end": str(eng.period_end or ""),
                        "revision": eng.revision, "scope": eng.scope, "profile": eng.profile},
         "methodology": {"code": eng.methodology.code, "status": eng.methodology.status},

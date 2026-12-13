@@ -135,6 +135,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
   const [clientId, setClientId] = useState("");
   const [sector, setSector] = useState("");
   const [programme, setProgramme] = useState(false);
+  const [purpose, setPurpose] = useState("funding");
   const canAddClient = can("engagement_lead", "methodology_admin");
   useEffect(() => { if (!sector && lk.sectors.length) setSector(lk.sectors.find((s) => s.startsWith("Community")) ?? lk.sectors[0]); }, [lk.sectors, sector]);
   useEffect(() => { if (!clientId && clients.data?.length) setClientId(String(clients.data[0].id)); }, [clients.data, clientId]);
@@ -185,6 +186,12 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
           <option value="3">Tier 3: Deep-dive</option>
         </select>
       </Field>
+      <Field label="Purpose" hint={purpose === "risk" ? "A risk and maturity audit: no funding decision, so gates, funding readiness and the funder reports are left out" : "Includes eligibility gates, funding readiness and the funder reports"}>
+        <select name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)}>
+          <option value="funding">Funding decision: can this be funded?</option>
+          <option value="risk">Risk and maturity only: no funding decision</option>
+        </select>
+      </Field>
       {!programme && <Field label="Sector" hint="Decides the size-class limits">
         <select value={sector} onChange={(e) => setSector(e.target.value)} required>
           {lk.sectors.map((s) => <option key={s}>{s}</option>)}
@@ -208,7 +215,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
       <FormGroup title="Size and funding" optional hint="Can be filled in later; size class is worked out from these.">
       <Field label="Employees (FTE)"><input name="fte" type="number" min="0" /></Field>
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
-      <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>
+      {purpose !== "risk" && <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>}
       <Field label="Scope"><input name="scope" /></Field>
       <label className="inline span2"><input type="checkbox" name="tracking_enabled" /> Also track delivery after the report (development plans, KPIs, baseline, re-assessments, imports). Leave off for advice-only work; you can change it later.</label>
       <Field label="Period start"><input name="period_start" type="date" /></Field>

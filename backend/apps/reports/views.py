@@ -58,6 +58,8 @@ class Reports(APIView):
         rtype = request.data.get("type")
         if rtype not in TYPE_KEYS:
             raise ValidationError({"type": f"Choose one of {TYPE_KEYS}."})
+        if eng.purpose == "risk" and rtype in ("funder", "investment"):
+            raise ValidationError({"type": "This is a risk and maturity audit with no funding decision, so the funder and investment reports do not apply."})
         snap = eng.snapshots.filter(superseded=False).order_by("-id").first()
         if snap is None:
             raise ValidationError("Reports are generated from an approved snapshot; approve the assessment first.")

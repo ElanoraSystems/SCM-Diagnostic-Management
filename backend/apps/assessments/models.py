@@ -49,6 +49,10 @@ class Engagement(TenantModel):
     # Is the business trading today, and how do we know? "Inspected" means the assessment team saw it; "reported" means the owner said so.
     TRADING = (("", "Not recorded"), ("not_started", "Not yet trading"), ("trial", "Trial trading"), ("trading", "Trading"),
                ("paused", "Paused"), ("closed", "Closed"))
+    # What the assessment is for. "funding": gates, funding readiness and funder reports apply. "risk": a risk and maturity
+    # audit with no funding decision, so those parts are left out.
+    PURPOSES = (("funding", "Funding decision"), ("risk", "Risk and maturity only"))
+    purpose = models.CharField(max_length=10, choices=PURPOSES, default="funding")
     trading_status = models.CharField(max_length=12, choices=TRADING, blank=True, default="")
     trading_basis = models.CharField(max_length=10, blank=True, default="")  # reported | inspected
     trading_as_at = models.DateField(null=True, blank=True)

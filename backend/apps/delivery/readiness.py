@@ -28,10 +28,11 @@ def readiness(eng):
     lacking = sum(r["missing_evidence"] for r in rows.values())
     out.append(_sec("evidence", "Evidence", "empty" if ev == 0 else "started" if lacking else "done",
                     "No evidence on file" if ev == 0 else f"{_plural(ev, 'item')}" + (f"; {_plural(lacking, 'scored indicator')} without evidence" if lacking else "")))
-    gates = list(eng.gates.filter(gate__active=True))
-    pending = sum(1 for g in gates if g.status == "pending")
-    out.append(_sec("gates", "Gates and funding", "empty" if gates and pending == len(gates) else "done" if not pending else "started",
-                    f"{len(gates) - pending} of {len(gates)} gates decided"))
+    if eng.purpose != "risk":
+        gates = list(eng.gates.filter(gate__active=True))
+        pending = sum(1 for g in gates if g.status == "pending")
+        out.append(_sec("gates", "Gates and funding", "empty" if gates and pending == len(gates) else "done" if not pending else "started",
+                        f"{len(gates) - pending} of {len(gates)} gates decided"))
     gov = list(eng.governance_items.all())
     settled = sum(1 for g in gov if g.status in s.GOV_GOOD[g.kind])
     out.append(_sec("governance", "Governance pack", "empty" if not gov else "done" if settled == len(gov) else "started",
