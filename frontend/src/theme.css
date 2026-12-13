@@ -643,3 +643,37 @@ details.rk-card[open] > summary header::before { content: "▾"; }
   .options { gap: 10px; }
   .option { min-height: 72px; }
 }
+
+/* Phone pass — staff screens */
+@media (max-width: 640px) {
+  .icon-btn { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+  .chip, .tab, .subtabs a { min-height: 40px; display: inline-flex; align-items: center; }
+  .crumbs a { display: inline-flex; align-items: center; min-height: 36px; }
+  .purpose-pick { display: flex; flex-wrap: wrap; width: 100%; }
+  .purpose-pick select { flex: 1 1 200px; min-width: 0; max-width: 100%; min-height: 40px; }
+  .eng-head, .eng-head .meta { max-width: 100%; min-width: 0; }
+  .tab-groups { display: block; }
+  .tab-group { margin-top: 4px; }
+  .tab-group-label { padding: 6px 4px 2px; }
+  .tab-groups .tab { padding: 8px 12px; }
+  .subtabs { overflow-x: auto; }
+  .subtabs a { white-space: nowrap; }
+  td, th { font-size: 0.86rem; }
+  .ind-more summary, details > summary { min-height: 36px; display: flex; align-items: center; }
+}
+@media (max-width: 640px) {
+  .code, .tab-group-label, .nav-label, .rk-mx small, .brand small { font-size: 0.75rem; }
+  th, .badge, .parts span, .stepper .dot, .field small { font-size: 0.78rem; }
+}
+@media (max-width: 640px) {
+  td button, td .btn, .actions button, .rk-seg button, .seg button, .ind-score button { min-height: 40px; min-width: 40px; }
+  .rk-card, .rk-mx, .rk-body { --tiny: 0.75rem; }
+  .rk-card *, .rk-mx * { font-size: max(1em, 0.75rem); }
+}
+@media (max-width: 640px) {
+  .tab-groups button.tab, .tabs button.tab { min-height: 40px; }
+  small { font-size: max(1em, 0.75rem); }
+  small, .tab small { font-size: 0.75rem; }
+  .rk-card input[type="checkbox"], .rk-card input[type="radio"] { width: 24px; height: 24px; }
+}
+@media (max-width: 640px) { button.link, .scroll button.link { min-height: 40px; } }
