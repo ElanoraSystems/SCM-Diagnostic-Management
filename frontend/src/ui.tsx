@@ -379,3 +379,12 @@ export function withCodeTips(text: string, names: Record<string, string>): React
   return text.split(/(\b[A-Z]\d{2}-[A-Z]{1,2}\b)/).map((part, i) =>
     names[part] ? <abbr key={i} className="code-tip" title={names[part]} tabIndex={0}>{part}</abbr> : part);
 }
+
+/** Guided view (default) shows one next step and hides the advanced sections; the choice is remembered on this device. */
+const GUIDED_KEY = "scm.guided";
+export function useGuided(): [boolean, (v: boolean) => void] {
+  const read = () => { try { return localStorage.getItem(GUIDED_KEY) !== "off"; } catch { return true; } };
+  const [on, setOn] = useState(read);
+  useEffect(() => { const f = () => setOn(read()); window.addEventListener("scm-guided", f); return () => window.removeEventListener("scm-guided", f); }, []);
+  return [on, (v: boolean) => { try { localStorage.setItem(GUIDED_KEY, v ? "on" : "off"); } catch { /* private mode */ } window.dispatchEvent(new Event("scm-guided")); }];
+}

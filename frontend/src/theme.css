@@ -677,3 +677,18 @@ details.rk-card[open] > summary header::before { content: "▾"; }
   .rk-card input[type="checkbox"], .rk-card input[type="radio"] { width: 24px; height: 24px; }
 }
 @media (max-width: 640px) { button.link, .scroll button.link { min-height: 40px; } }
+
+/* Guided view */
+.next-step { border-left: 4px solid var(--primary); }
+.guide-steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0 0 12px; flex-wrap: wrap; }
+.guide-steps li { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 650; color: var(--muted); padding-right: 12px; }
+.guide-steps li span { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); border: 2px solid var(--border-strong); font-size: 0.74rem; }
+.guide-steps li.now { color: var(--text); } .guide-steps li.now span { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.guide-steps li.past span { background: var(--success); border-color: var(--success); color: #fff; }
+.next-body { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.next-body h2 { margin: 0 0 4px; font-size: 1.15rem; } .next-body p { margin: 0; max-width: 62ch; }
+.guide-foot { margin: 12px 0 0; font-size: 0.82rem; }
+.guide-toggle { margin: 0 0 10px; font-size: 0.82rem; }
+.more-sections { margin: 8px 4px 2px; font-size: 0.86rem; }
+@media (max-width: 640px) { .next-body .bigbtn { width: 100%; } }
+.start-here ol { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; } .start-here h2 { margin: 0; }
