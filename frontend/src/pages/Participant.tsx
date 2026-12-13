@@ -99,7 +99,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
   }
 
   if (!view.consent?.given) {
-    return <Consent assisted={assisted} view={view} busy={busy} error={error} onAgree={(c) => guard(() => io.consent(c).then(() => load(lang || undefined)))} />;
+    return <Consent assisted={assisted} view={view} busy={busy} error={error} lang={lang || view.language} onLang={(l: string) => { setLang(l); load(l); }} onAgree={(c) => guard(() => io.consent(c).then(() => load(lang || undefined)))} />;
   }
 
   const missing = questions.filter((x) => !x.optional && !(x.id in answers));
@@ -186,9 +186,10 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     <section className="card">
       <div className="row between">
         <span className="muted">{plainSection(q.section)}</span>
-        <span className="muted"><button className="link" onClick={async () => { if (await save()) setOverview(true); }}>All sections</button> · {idx + 1} of {questions.length}</span>
+        <span className="muted q-count">{idx + 1} of {questions.length}</span>
       </div>
       <div className="track"><div className="fill blue" style={{ width: `${((idx + 1) / questions.length) * 100}%` }} /></div>
+      <button className="link all-sections" onClick={async () => { if (await save()) setOverview(true); }}>← All sections</button>
       <h2 className="qtext">{q.text}{q.optional && <small className="muted"> (optional)</small>}</h2>
       {q.type === "multi" && <p className="muted">Tick all that apply.</p>}
 
@@ -215,7 +216,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
       )}
       {["number", "money", "kg"].includes(q.type) && (
         <div>
-          <div className="row">
+          <div className="unit-field">
             {q.unit && q.unit === "R" && <strong>R</strong>}
             <input className="bigfield" inputMode="decimal" type="number" min="0" step="any" value={cur ?? ""} onChange={(e) => set(q.id, { value: e.target.value, unknown: false })} aria-label={q.text} />
             {q.unit && q.unit !== "R" && <strong>{q.unit}</strong>}
@@ -243,9 +244,10 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
         </div>
       )}
       <Alert>{error}</Alert>
+      {!q.optional && !(q.id in answers) && <p className="muted need-answer" role="status">Choose or type an answer to go on{["number", "money", "kg"].includes(q.type) ? ", or tick “I don’t know”" : ""}.</p>}
       <div className="row between qnav">
         <button className="secondary bigbtn" disabled={idx === 0 || busy} onClick={() => go(-1)}>Back</button>
-        <button className="bigbtn" disabled={busy || (!q.optional && !(q.id in answers))} onClick={() => go(1)}>{idx === questions.length - 1 ? "Finish" : "Next"}</button>
+        <button className="bigbtn" disabled={busy || (!q.optional && !(q.id in answers))} onClick={() => go(1)}>{idx === questions.length - 1 ? "Finish" : q.optional && !(q.id in answers) ? "Skip" : "Next"}</button>
       </div>
       <div className="row between">
         <select aria-label="Language" value={lang || view.language} onChange={(e) => { setLang(e.target.value); load(e.target.value); }}>
@@ -258,13 +260,20 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
   );
 }
 
-function Consent({ view, assisted, busy, error, onAgree }: { view: any; assisted: boolean; busy: boolean; error: string; onAgree: (c: any) => void }) {
+function Consent({ view, assisted, busy, error, lang, onLang, onAgree }: { view: any; assisted: boolean; busy: boolean; error: string; lang: string; onLang: (l: string) => void; onAgree: (c: any) => void }) {
   const [agreed, setAgreed] = useState(false);
   const [special, setSpecial] = useState(false);
   const hasSpecial = view.questions.some((q: any) => q.special);
   return (
     <section className="card">
       <h2>Before we start</h2>
+      {(view.languages ?? []).length > 1 && (
+        <label className="lang-pick">Language
+          <select aria-label="Language" value={lang} onChange={(e) => onLang(e.target.value)}>
+            {view.languages.map((l: { code: string; label: string }) => <option key={l.code} value={l.code}>{l.label}</option>)}
+          </select>
+        </label>
+      )}
       <div className="cards4">
         <div><strong>We talk together</strong><p>{assisted ? "Read each question in the participant’s language." : "Take your time. You can ask for help at any point."}</p></div>
         <div><strong>No wrong answers</strong><p>This is not a test.</p></div>

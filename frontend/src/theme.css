@@ -619,3 +619,27 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .sticky-tabs .tab-groups .tab { padding: 5px 10px; }
 .domain-na { flex-direction: column; }
 .purpose-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--muted); } .purpose-pick select { width: auto; padding: 3px 8px; font-size: 0.8rem; }
+
+/* Buttons that reset the global button look must also reset its hover (the global hover rule is more specific). */
+.ov-row:hover:not(:disabled) { background: var(--sky-50); color: var(--text); transform: none; box-shadow: none; }
+.ov-row.done:hover:not(:disabled) { background: var(--success-bg); }
+.seg button:hover:not(:disabled) { transform: none; box-shadow: none; }
+
+/* Participant portal: phone-first touch targets and navigation */
+.public-main .inline { min-height: 44px; }
+.public-main .inline input[type=checkbox], .consent-line input { width: 26px; height: 26px; }
+.public-main button.link { min-height: 44px; padding: 8px 10px; }
+.all-sections { display: block; margin: 6px 0 0 -10px; }
+.q-count { white-space: nowrap; }
+.unit-field { display: flex; align-items: center; gap: 10px; }
+.unit-field .bigfield { flex: 1; min-width: 0; }
+.need-answer { margin: 8px 0 0; font-size: 0.9rem; }
+.lang-pick { display: flex; align-items: center; gap: 10px; margin: 6px 0 14px; font-weight: 600; }
+.lang-pick select { flex: 1; }
+@media (max-width: 640px) {
+  .public-main { padding: 18px 12px 96px; }
+  .qnav { position: sticky; bottom: 0; background: linear-gradient(rgba(255,255,255,0), var(--surface) 28%); padding: 14px 0 10px; margin: 18px 0 6px; z-index: 5; }
+  .qnav .bigbtn { flex: 1; }
+  .options { gap: 10px; }
+  .option { min-height: 72px; }
+}
