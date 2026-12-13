@@ -99,7 +99,7 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
       <Table
         head={["Username", "Email", "Organisation", "Role", "Status", ""]}
         rows={(users.data ?? []).map((u) => [
-          u.username, u.email || "—", u.organisation?.name ?? "—", u.role.replace("_", " "),
+          <span className="clip" title={u.username}>{u.username}</span>, <span className="clip" title={u.email}>{u.email || "—"}</span>, u.organisation?.name ?? "—", (u.role || "no role").replace(/_/g, " ").replace(/^./, (c: string) => c.toUpperCase()),
           <span>{u.is_active ? <Badge tone="green">active</Badge> : <Badge tone="red">deactivated</Badge>} {!u.has_password && <Badge tone="amber">invite pending</Badge>}</span>,
           <span>
             <button className="link" onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? "Deactivate" : "Reactivate"}</button>{" "}

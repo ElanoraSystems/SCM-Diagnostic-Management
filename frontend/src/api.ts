@@ -115,6 +115,12 @@ export const niceDate = (v: unknown): string => {
   return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric" });
 };
 
+export const niceDateTime = (v: unknown): string => {
+  if (!v) return "—";
+  const d = new Date(String(v));
+  return Number.isNaN(d.getTime()) ? String(v) : `${niceDate(v)}, ${d.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit" })}`;
+};
+
 export function useLoad<T = any>(path: string | null, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState("");

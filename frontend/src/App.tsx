@@ -16,7 +16,7 @@ import Review from "./pages/Review";
 import SetPassword from "./pages/SetPassword";
 import Settings from "./pages/Settings";
 import Workspace from "./pages/Workspace";
-import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, useDirtyGuard } from "./ui";
+import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard } from "./ui";
 
 type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
 
@@ -30,12 +30,16 @@ function useHash() {
   return h;
 }
 
+const PAGE_TITLE: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: "Detailed findings", review: "Review and approval", reports: "Reports" };
+const ROUTE_TITLE = (r: string) => r.startsWith("/portfolio") ? "Portfolio" : r.startsWith("/settings") ? "Settings" : r.startsWith("/e/") ? "" : "Engagements";
+
 const titleCase = (s: string) => s.replace(/_/g, " ");
 
 export default function App() {
   useDirtyGuard();
   const route = useHash();
   const [me, setMe] = useState<User | null>(null);
+  useEffect(() => { const t = ROUTE_TITLE(route); if (t && me) document.title = `${t} · SCM Diagnostic System`; }, [route, me]);
   const [checked, setChecked] = useState(false);
   const [backend, setBackend] = useState<"checking" | "ok" | "down">("checking");
   const [menu, setMenu] = useState(false);
@@ -130,12 +134,17 @@ export default function App() {
 
 function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const eng = useLoad<any>(`engagements/${id}/`);
-  useEffect(() => { document.title = eng.data ? `${eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data]);
-  if (eng.error) return <section className="card"><Alert>{eng.error}</Alert><a href="#/">Back to engagements</a></section>;
+  useEffect(() => { document.title = eng.data ? `${PAGE_TITLE[tab ?? ""] ?? "Engagement"} · ${eng.data.name || eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data, tab]);
+  if (eng.error) {
+    const missing = /no engagement matches|not found|404/i.test(String(eng.error));
+    return <section className="card"><EmptyState icon="lock" title={missing ? "You can't open this engagement" : "This engagement could not be loaded"}
+      text={missing ? "It may not exist, or you may not have been given access to it. Ask an engagement lead to check that your account is linked to it." : String(eng.error)}
+      action={<a href="#/"><button>Back to engagements</button></a>} /></section>;
+  }
   if (!eng.data) return <section className="card"><Skeleton lines={4} /></section>;
   const e = eng.data;
   // Pages (routes) keep their old addresses so existing links work; stages group them in the order the work happens.
-  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: isStaff() ? "Findings and working detail" : "Shared findings", review: "Review and approval", reports: "Reports" };
+  const pages: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: "Detailed findings", review: "Review and approval", reports: "Reports" };
   const stages: [string, string, string[]][] = isStaff()
     ? [["gather", "1. Gather", ["questionnaire"]], ["assess", "2. Assess", ["workspace"]], ["findings", "3. Findings", ["dashboard", "risk"]],
        ["advise", "4. Recommendations", ["actions", "delivery"]], ["report", "5. Report", ["review", "reports"]]]
@@ -148,12 +157,12 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   return (
     <>
       <section className="card">
-        <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span aria-current="page">{e.reference}</span></nav>
+        <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span>{e.reference}</span><Icon name="chevronRight" size={14} /><span aria-current="page">{stage[1].replace(/^\d\.\s*/, "")} · {pages[active]}</span></nav>
         <div className="eng-head">
           <div>
-            <h1>{e.name}</h1>
+            <h1>{e.name || e.reference}</h1>
             <div className="meta">
-              <Badge tone={statusTone(e.status)}>{titleCase(e.status)}</Badge>
+              <Badge tone={statusTone(e.status)}>{statusLabel(e.status)}</Badge>
               <Badge><Icon name="building" size={12} /> {e.client.name}</Badge>
               <Badge>Tier {e.tier}</Badge>
               <Badge>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "size not set"}</Badge>

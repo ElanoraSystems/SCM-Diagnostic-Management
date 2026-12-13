@@ -184,12 +184,12 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
         {shown.length === 0 && <p className="muted">Nothing matches that selection.</p>}
         <div className="rk-list">
           {(filtered || all ? shown : shown.slice(0, 10)).map((r) => (
-            <article key={r.code} className={`rk-card ${cls(r.level)}`}>
-              <header>
+            <details key={r.code} className={`rk-card ${cls(r.level)}`} open={!!filtered}>
+              <summary><header>
                 <span className={`rk-pill ${cls(r.level)}`}>{r.level}{r.risk != null ? ` · ${r.risk}` : ""}</span>
                 <strong>{r.domain_name}: {r.title}</strong>
                 <small className="muted">{r.dimension_name} · {r.code}{r.critical ? " · critical indicator" : ""}</small>
-              </header>
+              </header></summary>
               {r.level === "N/A" ? <p className="muted">Excluded from this assessment (approved as not applicable).</p> : (
                 <div className="rk-body">
                   <div>
@@ -229,7 +229,7 @@ export default function Risk({ eng, goReports }: { eng: any; goReports?: () => v
                   </div>
                 </div>
               )}
-            </article>
+            </details>
           ))}
         </div>
         {!filtered && !all && shown.length > 10 && <button className="secondary no-print" onClick={() => setAll(true)}>Show all {shown.length} indicators</button>}

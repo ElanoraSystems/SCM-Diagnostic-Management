@@ -85,7 +85,7 @@ export function Tabs({ tabs, active, onChange }: { tabs: [string, string][]; act
   return (
     <div className="tabs" role="tablist" onKeyDown={tabKeys}>
       {tabs.map(([k, label]) => (
-        <button key={k} role="tab" aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
+        <button key={k} role="tab" tabIndex={k === active ? 0 : -1} aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
           {label}
         </button>
       ))}
@@ -107,7 +107,7 @@ export function GroupedTabs({ groups, active, onChange, states }: { groups: { la
             {g.tabs.map(([k, label]) => {
               const st = states?.[k];
               return (
-                <button key={k} role="tab" aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
+                <button key={k} role="tab" tabIndex={k === active ? 0 : -1} aria-selected={k === active} className={k === active ? "tab on" : "tab"} onClick={() => onChange(k)}>
                   {label}
                   {st && <><span className={`tab-dot st-${st}`} aria-hidden="true" /><span className="sr-only"> ({STATE_WORD[st]})</span></>}
                 </button>
@@ -362,3 +362,7 @@ export function useDirtyGuard() {
     };
   }, []);
 }
+
+const STATUS_WORD: Record<string, string> = { draft: "Draft", submitted: "Submitted", technical_review: "In technical review", returned: "Returned to assessor", approved: "Approved", published: "Published", superseded: "Superseded" };
+/** The one place a workflow status becomes words for people. */
+export const statusLabel = (s: string | null | undefined): string => (s ? STATUS_WORD[s] ?? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : "—");

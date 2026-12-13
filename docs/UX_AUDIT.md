@@ -68,3 +68,34 @@ No console errors or failed requests occurred on any screen except the expected 
 2. Reading load (two to three days): 4, 5, 6, 9, 10.
 3. Task flow (larger): 7, 8, 13, 14, 15, and the S3 items.
 4. Validate with 3 to 5 real assessors working through one engagement, because the biggest risk (scoring 72 indicators) can only be judged by watching people do it.
+
+## Status after the fix pass
+
+Re-crawled with the same script: Engagements page 5,312 px → 2,966 px, Risk 5,770 → 3,849, no unlabelled controls on any screen, small targets on Settings 28 → 0, no console errors.
+
+| # | Result |
+|---|---|
+| 1 | Fixed: friendly "You can't open this engagement" state with next step |
+| 2 | Fixed: names clip with a tooltip, long text wraps in cells, list columns stay visible |
+| 3 | Fixed: per-screen page titles (Engagements, Settings, Portfolio, and `Page · Engagement`) |
+| 4 | Fixed: sort control, 25 at a time with Show more / Show all, non-wrapping reference |
+| 5 | Fixed: actions grouped by priority then domain; only the top priority open; metadata shortened |
+| 6 | Fixed: problem cards collapsed by default (open when filtered) |
+| 7 | Partly: "Next/Previous domain" buttons added. Compact scoring rows and 0 to 5 shortcuts not done |
+| 8 | Partly: breadcrumb now shows stage and page. Sticky tab groups not done |
+| 9 | Fixed: bar values inline, six KPI tiles on one row, heatmap fits |
+| 10 | Fixed: checks first, then Decision; reason shown for blocked final publish; comment inputs labelled |
+| 11 | Fixed: one status-label helper, check labels ("IPS missing"), sentence-ending punctuation |
+| 12 | Fixed: toast moved to bottom centre |
+| 13 | Fixed: form grouped (Who and what / Kind of enterprise / Size and funding), sticky Create bar |
+| 14 | Partly: Settings tabs grouped; user table clips long values and shows readable roles. Role filter not done |
+| 15 | Fixed: "Detailed findings" for staff and clients |
+| 16 | Not done: completion dots on stage tabs |
+| 17 | Fixed: roving tabindex on tab lists |
+| 18 | Fixed: heading falls back to the reference when the name is blank |
+| 19 | Not done |
+| 20 | Not done: empty-state wording is still mixed |
+| 21 | Fixed: 32 px minimum for inline link buttons, chips and tabs |
+| 22 | Not done: tooltips for reference codes |
+| 23 | Not done |
+| 24 | Partly: History uses readable dates; other tables still show their own formats |

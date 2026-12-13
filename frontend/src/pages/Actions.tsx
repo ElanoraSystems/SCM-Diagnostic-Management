@@ -27,25 +27,35 @@ export default function Actions({ eng }: { eng: any }) {
         <p className="muted">Our recommendations, ordered by how urgent the risk is. Owners and dates are suggestions for you to confirm; you decide what to take on and when.{staff && " Actions marked draft have not been approved by a reviewer and are not shown to the client."}</p>
         <div className="rk-tiles">{groups.map((g) => <div key={g.lv} className={`rk-tile rk-${g.lv.toLowerCase()} static`}><strong>{g.items.length}</strong><span>{g.lv}</span><small>{reg.timeframe[g.lv]}</small></div>)}</div>
       </section>
-      {groups.map((g) => (
-        <section key={g.lv} className="card">
-          <h3>{g.lv} priority <small className="muted">· {reg.timeframe[g.lv]}</small></h3>
-          <ol className="plan">
-            {g.items.map(({ r, acts }: any) => acts.map((a: any, i: number) => (
-              <li key={r.code + i}>
-                <strong>{a.text}</strong>
-                <small className="muted">
-                  Because: {r.domain_name}, {r.title}{r.gap ? ` (${r.gap} level${r.gap > 1 ? "s" : ""} short of where it should be)` : ""}
-                  {a.owner ? ` · suggested owner ${a.owner}` : " · suggested owner: to be confirmed with you"}
-                  {a.due ? ` · suggested by ${a.due}` : ""}
-                  {a.kpi ? ` · you will know it worked when: ${a.kpi}` : ""}
-                  {staff && a.source !== "system" && a.status !== "approved" ? " · DRAFT" : ""}
-                </small>
-              </li>
-            )))}
-          </ol>
-        </section>
-      ))}
+      {groups.map((g, gi) => {
+        const byDomain: Record<string, any[]> = {};
+        g.items.forEach((x: any) => { (byDomain[x.r.domain_name] ??= []).push(x); });
+        const total = g.items.reduce((n: number, x: any) => n + x.acts.length, 0);
+        return (
+          <details key={g.lv} className="card plan-level" open={gi < 1}>
+            <summary><h3>{g.lv} priority <small className="muted">· {reg.timeframe[g.lv]} · {total} action{total === 1 ? "" : "s"}</small></h3></summary>
+            {Object.entries(byDomain).map(([dom, xs]) => (
+              <div key={dom} className="plan-domain">
+                <h4>{dom} <span className="badge plain">{xs.reduce((n: number, x: any) => n + x.acts.length, 0)}</span></h4>
+                <ol className="plan">
+                  {xs.map(({ r, acts }: any) => acts.map((a: any, i: number) => (
+                    <li key={r.code + i}>
+                      <strong>{a.text}</strong>
+                      <small className="muted">
+                        <b>{r.title}</b> ({r.code}){r.gap ? ` · ${r.gap} level${r.gap > 1 ? "s" : ""} short of target` : ""}
+                        {` · owner: ${a.owner || "to be confirmed with you"}`}
+                        {a.due ? ` · by ${a.due}` : ""}
+                        {a.kpi ? ` · done when: ${a.kpi}` : ""}
+                        {staff && a.source !== "system" && a.status !== "approved" ? " · DRAFT" : ""}
+                      </small>
+                    </li>
+                  )))}
+                </ol>
+              </div>
+            ))}
+          </details>
+        );
+      })}
     </>
   );
 }

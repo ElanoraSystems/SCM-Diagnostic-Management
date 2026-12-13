@@ -566,3 +566,39 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .fgroup legend em { text-transform: none; letter-spacing: 0; font-style: normal; font-weight: 500; }
 .fgroup-hint { margin: 0 0 10px; font-size: 0.85rem; }
 tr.clickable:focus-visible { outline: 3px solid var(--blue-500); outline-offset: -3px; }
+
+/* UX audit fixes */
+.eng-head h1, .crumbs span { overflow-wrap: anywhere; }
+td { overflow-wrap: break-word; }
+td .badge { white-space: nowrap; }
+
+.nowrap { white-space: nowrap; }
+.toasts { left: 50%; right: auto; transform: translateX(-50%); bottom: 16px; pointer-events: none; }
+.toast { pointer-events: auto; }
+button.link, .scroll button.link { min-height: 32px; padding-inline: 6px; }
+.chip, .tab, .subtabs a { min-height: 34px; }
+@media (max-width: 760px) { .toasts { bottom: 76px; } }
+.clip { display: block; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sort-by { display: inline-flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--muted); }
+.sort-by select { width: auto; }
+.more-row { text-align: center; margin: 14px 0 2px; }
+.sticky-actions { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--surface) 30%); padding: 14px 0 4px; z-index: 5; }
+.bar { display: grid; grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) minmax(70px, auto); gap: 12px; align-items: center; margin: 8px 0; font-size: 0.85rem; }
+.bar > span:last-child { text-align: right; white-space: nowrap; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.heat th, .heat td { padding: 8px 6px; font-size: 0.82rem; }
+.heat th { white-space: normal; }
+.scroll:has(.heat)::after { content: ""; }
+@media (max-width: 1100px) { .bar { grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) auto; } }
+.plan-level > summary { cursor: pointer; list-style: none; }
+.plan-level > summary h3 { display: inline; }
+.plan-level > summary::before { content: "▸ "; color: var(--muted); }
+.plan-level[open] > summary::before { content: "▾ "; }
+.plan-domain h4 { margin: 18px 0 6px; font-size: 0.9rem; }
+details.rk-card > summary { cursor: pointer; list-style: none; }
+details.rk-card > summary::-webkit-details-marker { display: none; }
+details.rk-card > summary header::before { content: "▸"; margin-right: 6px; color: var(--muted); }
+details.rk-card[open] > summary header::before { content: "▾"; }
+@media print { details.rk-card > * { display: block; } }
+.domain-nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.domain-nav button:only-child { margin-left: auto; }

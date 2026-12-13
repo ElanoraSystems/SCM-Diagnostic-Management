@@ -155,6 +155,12 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
         if (!r || (onlyMissing && r.evidence.length)) return null;
         return <IndicatorRow key={i.code + r.revision} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
       })}
+      {cur && (
+        <div className="domain-nav no-print">
+          {domains.indexOf(cur) > 0 && <button className="secondary" onClick={() => { setDomain(domains[domains.indexOf(cur) - 1]); window.scrollTo({ top: 0 }); }}>← {domName[domains[domains.indexOf(cur) - 1]]}</button>}
+          {domains.indexOf(cur) < domains.length - 1 && <button onClick={() => { setDomain(domains[domains.indexOf(cur) + 1]); window.scrollTo({ top: 0 }); }}>Next: {domName[domains[domains.indexOf(cur) + 1]]} →</button>}
+        </div>
+      )}
     </section>
   );
 }

@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 import { api, useLoad, useLookups } from "../api";
 import { Icon, IconName } from "../icons";
-import { Alert, Badge, EmptyState, Field, PageHeader, Skeleton, Table, ask, can, statusTone, useAction, useCountUp } from "../ui";
+import { Alert, Badge, EmptyState, Field, FormGroup, PageHeader, Skeleton, Table, ask, can, statusLabel, statusTone, useAction, useCountUp } from "../ui";
 
 const GROUPS: [string, string[]][] = [
   ["all", []],
@@ -27,14 +27,23 @@ export default function Engagements() {
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState("all");
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [limit, setLimit] = useState(25);
   const all = list.data ?? [];
   const count = (names: string[]) => all.filter((e) => names.includes(e.status)).length;
   const rows = useMemo(() => {
     const names = GROUPS.find(([k]) => k === group)![1];
     const needle = q.trim().toLowerCase();
-    return all.filter((e) => (!names.length || names.includes(e.status)) &&
+    const kept = all.filter((e) => (!names.length || names.includes(e.status)) &&
       (!needle || `${e.reference} ${e.name} ${e.client.name}`.toLowerCase().includes(needle)));
-  }, [all, group, q]);
+    const by: Record<string, (a: any, b: any) => number> = {
+      newest: (a, b) => b.id - a.id, oldest: (a, b) => a.id - b.id,
+      name: (a, b) => String(a.name).localeCompare(String(b.name)), client: (a, b) => String(a.client.name).localeCompare(String(b.client.name)),
+      status: (a, b) => String(a.status).localeCompare(String(b.status)),
+    };
+    return [...kept].sort(by[sort]);
+  }, [all, group, q, sort]);
+  const shown = rows.slice(0, limit);
   const canCreate = can("engagement_lead", "assessor");
   const client = can("client_viewer", "client_contributor", "funder_viewer");
 
@@ -64,6 +73,11 @@ export default function Engagements() {
               <button key={k} className={k === group ? "chip on" : "chip"} onClick={() => setGroup(k)} style={{ textTransform: "capitalize" }}>{k}</button>
             ))}
           </div>
+          <label className="sort-by">Sort
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Engagement name</option><option value="client">Client</option><option value="status">Status</option>
+            </select>
+          </label>
         </div>
         <Alert>{list.error}</Alert>
         {list.loading && !list.data ? <Skeleton lines={5} /> : all.length === 0 ? (
@@ -74,13 +88,16 @@ export default function Engagements() {
         ) : (
           <Table
             head={["Reference", "Engagement", "Client", "Tier", "Size", "Status"]}
-            onRow={(i) => (window.location.hash = `/e/${rows[i].id}/${client ? "dashboard" : "workspace"}`)}
-            rows={rows.map((e) => [
-              <strong>{e.reference}</strong>, e.name, e.client.name, `Tier ${e.tier}`,
+            onRow={(i) => (window.location.hash = `/e/${shown[i].id}/${client ? "dashboard" : "workspace"}`)}
+            rows={shown.map((e) => [
+              <strong className="nowrap">{e.reference}</strong>, <span className="clip" title={e.name}>{e.name}</span>, <span className="clip" title={e.client.name}>{e.client.name}</span>, <span className="nowrap">{`Tier ${e.tier}`}</span>,
               e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "—",
-              <Badge tone={statusTone(e.status)}>{e.status.replace("_", " ")}</Badge>,
+              <Badge tone={statusTone(e.status)}>{statusLabel(e.status)}</Badge>,
             ])}
           />
+        )}
+        {rows.length > shown.length && (
+          <p className="more-row"><span className="muted">Showing {shown.length} of {rows.length}.</span> <button className="secondary" onClick={() => setLimit(limit + 25)}>Show 25 more</button> <button className="link" onClick={() => setLimit(rows.length)}>Show all</button></p>
         )}
       </section>
     </>
@@ -144,6 +161,7 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
   return (
     <form className="form-grid" onSubmit={submit}>
       <h2 className="span2" style={{ margin: 0 }}>New engagement</h2>
+      <FormGroup title="Who and what" hint="Required: a name, the client and the kind of assessment.">
       <Field label="Name"><input name="name" required placeholder="e.g. Acme Recyclers: baseline diagnostic" /></Field>
       <Field label="Client company" hint={noClients ? "No clients yet: add the first one" : undefined}>
         <div className="input-with-action">
@@ -172,7 +190,9 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
           {lk.sectors.map((s) => <option key={s}>{s}</option>)}
         </select>
       </Field>}
-      {!programme && <div className="span2">
+      </FormGroup>
+      {!programme && <FormGroup title="Kind of enterprise">
+      <div className="span2">
         <Field label="Segments" hint="The kinds of waste enterprise this is. Choose any that apply.">
           <div className="check-grid">
             {lk.segments.map((s) => (
@@ -183,7 +203,9 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
             ))}
           </div>
         </Field>
-      </div>}
+      </div>
+      </FormGroup>}
+      <FormGroup title="Size and funding" optional hint="Can be filled in later; size class is worked out from these.">
       <Field label="Employees (FTE)"><input name="fte" type="number" min="0" /></Field>
       <Field label="Annual turnover (R)"><input name="turnover_zar" type="number" min="0" /></Field>
       <Field label="Funding requested (R)"><input name="funding_requested_zar" type="number" min="0" /></Field>
@@ -191,7 +213,8 @@ function NewEngagement({ onDone }: { onDone: () => void }) {
       <label className="inline span2"><input type="checkbox" name="tracking_enabled" /> Also track delivery after the report (development plans, KPIs, baseline, re-assessments, imports). Leave off for advice-only work; you can change it later.</label>
       <Field label="Period start"><input name="period_start" type="date" /></Field>
       <Field label="Period end"><input name="period_end" type="date" /></Field>
-      <div className="form-actions span2">
+      </FormGroup>
+      <div className="form-actions span2 sticky-actions">
         <button disabled={act.busy || !clientId}>Create engagement</button>
         <Alert>{act.error}</Alert>
       </div>
