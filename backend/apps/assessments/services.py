@@ -598,6 +598,23 @@ def _num(x):
     return None if x is None else float(x)
 
 
+def ehi_history(eng, current_ehi):
+    """The index at each earlier approved round (oldest first), ending with the live value, for a trend line."""
+    points = []
+    if eng.enterprise_ref:
+        rounds = Engagement.objects.filter(tenant=eng.tenant, enterprise_ref=eng.enterprise_ref, created_at__lt=eng.created_at).exclude(pk=eng.pk).order_by("created_at")
+        for pe in rounds:
+            snap = pe.snapshots.filter(superseded=False).order_by("-id").first()
+            if snap is not None:
+                points.append((pe.reference, snap))
+    else:
+        for snap in eng.snapshots.filter(revision__lt=eng.revision).order_by("revision", "id"):
+            points.append((f"Revision {snap.revision}", snap))
+    out = [{"label": label, "at": sn.created_at.isoformat(), "ehi": _num(sn.data.get("calc", {}).get("ehi"))} for label, sn in points]
+    out.append({"label": "Now", "at": None, "ehi": current_ehi})
+    return out
+
+
 def movement(eng, current_calc=None, current_inds=None):
     """What changed since the previous approved assessment: index, each area, and every indicator whose score or
     grade moved. Never alters a score; it only reads two states."""
@@ -638,6 +655,7 @@ def movement(eng, current_calc=None, current_inds=None):
                          "ehi": b, "headline": old["calc"].get("headline_display") or old["calc"].get("headline")},
             "ehi_before": b, "ehi_now": n, "delta": None if b is None or n is None else round(n - b, 1),
             "headline_now": cur.get("headline_display") or cur.get("headline"),
+            "history": ehi_history(eng, n),
             "domains": domains, "changes": changes,
             "summary": {"up": count("up"), "down": count("down"), "newly_scored": count("newly scored"),
                         "no_longer_scored": count("no longer scored"), "grade_changed": count("grade changed")}}

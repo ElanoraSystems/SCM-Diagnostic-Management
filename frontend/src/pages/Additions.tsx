@@ -51,6 +51,28 @@ export function Robustness({ calc }: { calc: any }) {
 }
 
 /** What changed since the previous approved assessment (an earlier round for the same enterprise, else an earlier revision). */
+/** The index at each approved round, as a small line so direction is visible at a glance. */
+function Trend({ points }: { points?: { label: string; ehi: number | null }[] }) {
+  const pts = (points ?? []).filter((p) => p.ehi !== null) as { label: string; ehi: number }[];
+  if (pts.length < 2) return null;
+  const W = 360, H = 100, pad = 24;
+  const lo = Math.min(...pts.map((p) => p.ehi)), hi = Math.max(...pts.map((p) => p.ehi));
+  const span = hi - lo || 1;
+  const x = (i: number) => pad + (i * (W - 2 * pad)) / (pts.length - 1);
+  const y = (v: number) => H - pad - ((v - lo) / span) * (H - 2 * pad);
+  const desc = `Index over ${pts.length} assessments: ${pts.map((p) => `${p.label} ${round1(p.ehi)}`).join(", ")}.`;
+  return (
+    <figure className="trend">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={desc}>
+        <polyline fill="none" stroke="var(--primary)" strokeWidth="2.5" points={pts.map((p, i) => `${x(i)},${y(p.ehi)}`).join(" ")} />
+        {pts.map((p, i) => <g key={i}><circle cx={x(i)} cy={y(p.ehi)} r={i === pts.length - 1 ? 5 : 3.5} fill={i === pts.length - 1 ? "var(--primary)" : "var(--surface)"} stroke="var(--primary)" strokeWidth="2"><title>{`${p.label}: ${round1(p.ehi)}`}</title></circle>
+          <text x={x(i)} y={y(p.ehi) - 9} textAnchor="middle" fontSize="11" fill="currentColor">{round1(p.ehi)}</text></g>)}
+      </svg>
+      <figcaption className="muted">{pts.map((p) => p.label).join(" → ")}</figcaption>
+    </figure>
+  );
+}
+
 export function Movement({ eng }: { eng: any }) {
   const m = useLoad<any>(`engagements/${eng.id}/movement/`);
   const mv = m.data?.movement;
@@ -60,6 +82,7 @@ export function Movement({ eng }: { eng: any }) {
     <section className="card">
       <h2>Change since the previous assessment</h2>
       <p className="muted">Compared with {mv.baseline.label.toLowerCase()} ({mv.baseline.reference}), approved {niceDate(mv.baseline.at)}.</p>
+      <Trend points={mv.history} />
       <p className="big">{round1(mv.ehi_before)} → {round1(mv.ehi_now)} {d === null ? "" : <Badge tone={d > 0 ? "green" : d < 0 ? "red" : "grey"}>{d > 0 ? "+" : ""}{d}</Badge>}</p>
       <p>{mv.summary.up} improved · {mv.summary.down} fell · {mv.summary.newly_scored} newly scored{mv.summary.grade_changed ? ` · ${mv.summary.grade_changed} changed evidence grade` : ""}</p>
       <Table head={["Business area", "Before", "Now", "Change"]}

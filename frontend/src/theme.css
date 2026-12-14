@@ -692,3 +692,23 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 .more-sections { margin: 8px 4px 2px; font-size: 0.86rem; }
 @media (max-width: 640px) { .next-body .bigbtn { width: 100%; } }
 .start-here ol { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; } .start-here h2 { margin: 0; }
+.save-state { font-size: 0.86rem; color: var(--muted); font-weight: 600; }
+.save-state.saved { color: var(--success); } .save-state.error, .save-state.needs-reason, .save-state.needs-grade { color: var(--danger, #b3261e); }
+.term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.glossary { display: grid; gap: 12px; margin: 0; } .glossary dt { font-weight: 700; } .glossary dd { margin: 2px 0 0; color: var(--muted); max-width: 70ch; }
+.bulk-bar { align-items: center; gap: 12px; padding: 10px 12px; margin: 10px 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; flex-wrap: wrap; }
+.ok-text { color: var(--success); }
+
+/* Quick search */
+.search-btn { background: none; width: 100%; text-align: left; box-shadow: none; }
+.search-btn kbd { margin-left: auto; font-size: 0.7rem; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25); color: #b7c5dc; }
+.palette-wrap { position: fixed; inset: 0; z-index: 200; background: rgba(10, 22, 40, 0.5); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 12px 0; }
+.palette { width: min(560px, 100%); background: var(--surface); border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.35); padding: 12px; }
+.palette input { width: 100%; font-size: 1rem; padding: 12px 14px; }
+.palette ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.palette li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.palette li.on { background: var(--sky-100); color: var(--navy-900); } .palette li small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-foot { margin: 8px 4px 0; font-size: 0.78rem; }
+@media print { .palette-wrap, .bulk-bar { display: none !important; } }
+.print-link { margin: 0 0 8px; text-align: right; font-size: 0.86rem; }
+.trend { margin: 4px 0 10px; max-width: 420px; } .trend svg { width: 100%; height: auto; } .trend figcaption { font-size: 0.8rem; }

@@ -1,8 +1,8 @@
 import { FormEvent, useRef, useState } from "react";
 
-import { api, niceDate, round1, useLoad, useLookups } from "../api";
+import { api, errText, niceDate, round1, useLoad, useLookups } from "../api";
 import { SupportEnvelope } from "./Additions";
-import { Alert, Badge, Field, STAGES, Table, Tabs, ask, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
+import { Alert, Badge, Field, STAGES, Table, Tabs, Term, ask, statusLabel, can, isStaff, peekFocus, useAction, useFocusTarget } from "../ui";
 
 export default function Delivery({ eng }: { eng: any }) {
   const staff = isStaff();
@@ -139,7 +139,7 @@ function CauseRow({ eng, f, c, reload, editable }: any) {
   const url = `engagements/${eng.id}/findings/${f.id}/causes/${c.id}/`;
   return (
     <div className="resp">
-      <Badge tone={c.status === "validated" ? "green" : c.status === "rejected" ? "red" : "grey"}>{c.status}</Badge> {c.hypothesis}
+      <Badge tone={c.status === "validated" ? "green" : c.status === "rejected" ? "red" : "grey"}>{statusLabel(c.status)}</Badge> {c.hypothesis}
       <p className="muted">For: {c.supporting || "—"} · Against: {c.contradicting || "—"} · Test: {c.validation_test || "—"} · Result: {c.validation_result || "—"}</p>
       {editable && c.status === "hypothesis" && (
         <div className="row">
@@ -160,6 +160,19 @@ const IPS = [["strategic", "Strategic importance 15%"], ["stakeholder", "Stakeho
 function Interventions({ eng, editable }: { eng: any; editable: boolean }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/interventions/`);
   const act = useAction();
+  const proposed = (list.data ?? []).filter((i) => i.status === "proposed");
+  const [bulkPrio, setBulkPrio] = useState("");
+  const approveAll = async () => {
+    if (!window.confirm(`Approve all ${proposed.length} proposed recommendations? You can still change each one afterwards.`)) return;
+    let ok = 0; const failed: string[] = []; let why = "";
+    await act.run(async () => {
+      for (const i of proposed) {
+        try { await api(`engagements/${eng.id}/interventions/${i.id}/decide/`, { body: { status: "approved", ...(i.priority || i.override_p1 ? {} : { priority: bulkPrio }) } }); ok++; } catch (e: any) { failed.push(i.indicator_code || `#${i.id}`); why = why || errText(e.body ?? e.message); }
+      }
+      list.reload();
+      if (failed.length) throw new Error(`${ok} approved. ${failed.length} could not be approved (for example ${[...new Set(failed)].slice(0, 5).join(", ")}). Reason given for the first: ${why}`);
+    }, `${proposed.length} recommendations approved`);
+  };
   return (
     <section className="card">
       <div className="row">
@@ -169,6 +182,16 @@ function Interventions({ eng, editable }: { eng: any; editable: boolean }) {
       </div>
       <p className="muted">Precedence: critical-risk containment, then evidence insufficiency, then validated cause, then maturity-based. Every intervention carries a VCAM stage. The system proposes; the consultant decides and records why.</p>
       <Alert>{act.error || list.error}</Alert>
+      {editable && can("engagement_lead", "reviewer") && proposed.length > 1 && (
+        <div className="bulk-bar row">
+          <span><strong>{proposed.length}</strong> recommendations are waiting for a decision.</span>
+          <select aria-label="Priority for recommendations that have none" value={bulkPrio} onChange={(e) => setBulkPrio(e.target.value)}>
+            <option value="">Priority for unrated ones…</option>{["P1", "P2", "P3", "P4"].map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <button className="secondary" disabled={act.busy || !bulkPrio} onClick={approveAll}>Approve all {proposed.length}</button>
+          <small className="muted">{bulkPrio ? "Ones that already have a priority keep it. Any the system cannot approve are left for you to open." : "Choose a priority first: approving needs one, and some of these have none yet."}</small>
+        </div>
+      )}
       {isStaff() && <SupportEnvelope eng={eng} stamp={JSON.stringify((list.data ?? []).map((i) => [i.id, i.status, i.cost_zar, i.funding_line, i.release_condition]))} />}
       {(list.data ?? []).map((i) => <InterventionRow key={i.id + i.status + (i.ips_score ?? "")} eng={eng} i={i} editable={editable} reload={list.reload} />)}
     </section>
@@ -203,15 +226,15 @@ function InterventionRow({ eng, i, editable, reload }: any) {
       <div className="row">
         <Badge tone={i.priority === "P1" ? "red" : i.priority === "P2" ? "amber" : "grey"}>{i.priority || "unrated"}</Badge>
         <Badge tone="blue">{i.kind}</Badge> <strong>{i.indicator_code}</strong>
-        <Badge tone={i.status === "approved" ? "green" : i.status === "rejected" ? "red" : "grey"}>{i.status}</Badge>
-        {i.ips_score && <span className="muted">IPS {round1(i.ips_score)}</span>}
+        <Badge tone={i.status === "approved" ? "green" : i.status === "rejected" ? "red" : "grey"}>{statusLabel(i.status)}</Badge>
+        {i.ips_score && <span className="muted"><Term k="IPS">Priority score</Term> {round1(i.ips_score)}</span>}
         {i.override_p1 && <Badge tone="red">critical override</Badge>}
       </div>
       <Field label="Action"><textarea disabled={ro} rows={2} value={v.action} onChange={(e) => set("action", e.target.value)} /></Field>
       {(i.override_p1 || v.containment_action) && <Field label="Containment action (stop the harm now)"><textarea disabled={ro} rows={2} value={v.containment_action} onChange={(e) => set("containment_action", e.target.value)} /></Field>}
       <p className="muted">Why: {i.rationale}</p>
       <div className="grid4">
-        <Field label="VCAM stage"><select disabled={ro} value={stage} onChange={(e) => setStage(Number(e.target.value))}>{Object.entries(STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+        <Field label={<Term k="VCAM">VCAM stage</Term>}><select disabled={ro} value={stage} onChange={(e) => setStage(Number(e.target.value))}>{Object.entries(STAGES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
         {stage !== i.vcam_stage && <Field label="Reason for changing the stage"><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
         <Field label="Owner"><input disabled={ro} value={v.owner ?? ""} onChange={(e) => set("owner", e.target.value)} /></Field>
         <Field label="Start"><input disabled={ro} type="date" value={v.start_date ?? ""} onChange={(e) => set("start_date", e.target.value)} /></Field>
@@ -322,7 +345,7 @@ function Plans({ eng }: { eng: any }) {
         <Alert>{act.error || plans.error}</Alert>
         {(plans.data ?? []).map((p: any) => (
           <div key={p.id} className="ind">
-            <div className="row"><strong>{p.kind}{p.owner ? ` · ${p.owner}` : ""}</strong> v{p.version} <Badge tone={p.status === "approved" ? "green" : "grey"}>{p.status}</Badge>
+            <div className="row"><strong>{p.kind}{p.owner ? ` · ${p.owner}` : ""}</strong> v{p.version} <Badge tone={p.status === "approved" ? "green" : "grey"}>{statusLabel(p.status)}</Badge>
               {lead && p.status === "draft" && <button className="secondary" onClick={() => act.run(() => api(`engagements/${eng.id}/plans/${p.id}/approve/`, { method: "POST" }).then(() => { plans.reload(); base.reload(); info.reload(); }), "Approved: baseline locked, re-assessments scheduled")}>Approve</button>}
             </div>
             {[2, 3, 4, 5].map((st) => {

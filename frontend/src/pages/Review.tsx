@@ -43,6 +43,10 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
           ))}
           {eng.status === "approved" && can("engagement_lead") && <button className="secondary" onClick={() => move("published", true)}>Publish as provisional</button>}
         </div>
+        {(NEXT[eng.status] ?? []).length > 0 && (NEXT[eng.status] ?? []).every(([, , roles]) => !can(...roles)) && (
+          <p className="muted">The next step ({(NEXT[eng.status] ?? []).map(([, l]) => l.toLowerCase()).join(" or ")}) is for a {[...new Set((NEXT[eng.status] ?? []).flatMap(([, , r]) => r))].map((r) => r.replace("_", " ")).join(" or ")}. Your role cannot do it.</p>
+        )}
+        {["draft", "returned"].includes(eng.status) && (blockers.data ?? []).length > 0 && <p className="muted">You can submit now, but the reviewer cannot approve until the {(blockers.data ?? []).length} check{(blockers.data ?? []).length === 1 ? "" : "s"} above {(blockers.data ?? []).length === 1 ? "is" : "are"} cleared.</p>}
         <Alert>{act.error}</Alert>
         {eng.status === "approved" && (blockers.data ?? []).length > 0 && <p className="muted">Publishing as final is blocked until the {(blockers.data ?? []).length} check{(blockers.data ?? []).length === 1 ? "" : "s"} above {(blockers.data ?? []).length === 1 ? "is" : "are"} cleared; "Publish as provisional" is the way to release with caveats.</p>}
       </section>
@@ -87,5 +91,5 @@ function fixLink(b: { code: string; message: string }, eng: any) {
   return <button className="link fix-link" onClick={() => goTo(hash, focus)}>{label} →</button>;
 }
 
-const CHECK_LABEL: Record<string, string> = { critical_evidence: "Critical evidence", legal_register: "Legal register", ips_missing: "IPS missing", critical_unassessed: "Critical unassessed", critical_gap_no_p1: "Critical gap, no P1 action", open_comments: "Open review comments" };
+const CHECK_LABEL: Record<string, string> = { critical_evidence: "Critical evidence", legal_register: "Legal register", ips_missing: "Action priority missing", critical_unassessed: "Critical unassessed", critical_gap_no_p1: "Critical gap, no P1 action", open_comments: "Open review comments" };
 const checkLabel = (code: string) => CHECK_LABEL[code] ?? (code.charAt(0).toUpperCase() + code.slice(1).replace(/_/g, " "));

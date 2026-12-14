@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import { round1, useLoad } from "../api";
 import { Icon } from "../icons";
-import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp } from "../ui";
+import { Alert, Badge, EmptyState, Skeleton, Table, isStaff, useCountUp, Term } from "../ui";
 import { Movement, Robustness, TradingCard } from "./Additions";
 
 const BAND_COLOUR: Record<string, string> = { Critical: "#b3261e", Vulnerable: "#c9701a", Developing: "#a98419", Established: "#2f8a5b", Advanced: "#1f7a52", Transformational: "#15694a" };
@@ -9,7 +10,7 @@ const bandFill = (b: string) => ({ Critical: "red", Vulnerable: "amber", Develop
 const DIMS = ["SA", "G", "C", "E", "I", "V"];
 const num = (v: any) => (v === null || v === undefined || v === "" ? null : Number(v));
 
-function Kpi({ label, value, decimals = 1, suffix = "" }: { label: string; value: number | null; decimals?: number; suffix?: string }) {
+function Kpi({ label, value, decimals = 1, suffix = "" }: { label: ReactNode; value: number | null; decimals?: number; suffix?: string }) {
   const n = useCountUp(value, decimals);
   return <div><small>{label}</small><strong>{n}{value === null ? "" : suffix}</strong></div>;
 }
@@ -25,7 +26,7 @@ export default function Dashboard({ eng }: { eng: any }) {
       <section className="card">
         <h2>Funding view</h2>
         <p className="big">{c.headline_display ?? "Classification suppressed"}</p>
-        <p>FRI {round1(c.fri)} · {c.fri_status}</p>
+        <p><Term k="FRI">FRI</Term> {round1(c.fri)} · {c.fri_status}</p>
         <Table head={["Gate", "Status"]} rows={(d.data.gates ?? []).map((g: any) => [`${g.code} ${g.name}`, <Badge tone={g.status === "pass" ? "green" : g.status === "fail" ? "red" : "amber"}>{g.status}</Badge>])} />
       </section>
     );
@@ -58,9 +59,9 @@ export default function Dashboard({ eng }: { eng: any }) {
               </div>
             </div>
             <div className="kpis">
-              <Kpi label="Enterprise Health Index" value={num(c.ehi)} />
-              <Kpi label="Coverage" value={c.coverage ? Number(c.coverage) * 100 : null} suffix="%" />
-              {eng.purpose !== "risk" && <Kpi label="Funding Readiness" value={num(c.fri)} />}
+              <Kpi label={<Term k="EHI">Enterprise Health Index</Term>} value={num(c.ehi)} />
+              <Kpi label={<Term k="Coverage">Coverage</Term>} value={c.coverage ? Number(c.coverage) * 100 : null} suffix="%" />
+              {eng.purpose !== "risk" && <Kpi label={<Term k="FRI">Funding Readiness</Term>} value={num(c.fri)} />}
               {eng.purpose !== "risk" && <div><small>Readiness</small><strong style={{ fontSize: "1.05rem" }}>{c.fri_status}</strong></div>}
               {eng.purpose !== "risk" && <div><small>Rating</small><strong style={{ fontSize: "1.05rem", textTransform: "capitalize" }}>{(c.rating_status ?? "suppressed").replace("_", " ")}</strong></div>}
               <Kpi label="Total maturity gap" value={num(c.total_gap)} decimals={0} />

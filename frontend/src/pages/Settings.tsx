@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import DataEditor, { FieldDef } from "../DataEditor";
 import { api, invalidateLookups, useLoad } from "../api";
 import { Icon } from "../icons";
-import { Alert, Badge, Field, PageHeader, GroupedTabs, STAGES, Table, ask, can, toast, useAction } from "../ui";
+import { Alert, Badge, Field, PageHeader, GroupedTabs, STAGES, Table, statusLabel, ask, can, toast, useAction } from "../ui";
 import { OrganisationsAndPeople } from "./Admin";
 
 const TABS: [string, string][] = [
@@ -79,7 +79,7 @@ function Versions({ versions, reload, error, admin, onPick }: { versions: any[];
         head={["Version", "Status", "Used by", "Indicators", "Questions", "Gates", ""]}
         rows={versions.map((v) => [
           <strong>{v.code}</strong>,
-          <span className="badges"><Badge tone={v.status === "approved" ? "green" : "amber"}>{v.status}</Badge>{v.is_default && <Badge tone="blue">default for new work</Badge>}</span>,
+          <span className="badges"><Badge tone={v.status === "approved" ? "green" : "amber"}>{statusLabel(v.status)}</Badge>{v.is_default && <Badge tone="blue">default for new work</Badge>}</span>,
           `${v.engagements} engagement${v.engagements === 1 ? "" : "s"}`, v.counts.indicators, v.counts.questions, v.counts.gates,
           <span className="cell-actions">
             <button className="link" onClick={() => onPick(v.id)}>Open</button>
