@@ -57,12 +57,19 @@ export default function Engagements() {
       />
       {hint && !client && (
         <section className="card start-here" aria-label="How it works">
-          <h2>How an assessment works</h2>
-          <ol>
-            <li><strong>Gather.</strong> Create an engagement and invite the client's people to answer the questionnaire.</li>
-            <li><strong>Assess.</strong> Score the indicators, using their answers and the evidence you hold.</li>
-            <li><strong>Review.</strong> Clear the readiness checks, send it for review and approve it.</li>
-            <li><strong>Report.</strong> Download the report. It is built automatically from the scores.</li>
+          <h2>Getting started</h2>
+          <ol className="checklist">
+            {([
+              ["Gather", "Create an engagement and invite the client's people to answer the questionnaire.", all.length > 0, "Create your first engagement with the button above."],
+              ["Assess", "Score the indicators from their answers and the evidence you hold. Changes save by themselves.", count(["submitted", "technical_review", "returned", "approved", "published"]) > 0, "Open an engagement and use the 'Next' card at the top."],
+              ["Review", "Clear the readiness checks, send it for review and approve it.", count(["approved", "published"]) > 0, ""],
+              ["Report", "Download the report. It is built automatically from the scores.", count(["published"]) > 0 || count(["approved"]) > 0, ""],
+            ] as [string, string, boolean, string][]).map(([t, d, done, tip], i, arr) => (
+              <li key={t} className={done ? "done" : arr.findIndex((x) => !x[2]) === i ? "now" : ""}>
+                <span aria-hidden="true" className="tick">{done ? "✓" : i + 1}</span>
+                <div><strong>{t}.</strong> {d}{!done && arr.findIndex((x) => !x[2]) === i && tip ? <em className="muted"> {tip}</em> : null}<span className="sr-only">{done ? " (done)" : ""}</span></div>
+              </li>
+            ))}
           </ol>
           <p className="muted">Each engagement shows a "Next" card that tells you what to do at every step.</p>
           <button className="secondary" onClick={() => { setHint(false); try { localStorage.setItem("scm.startHere", "off"); } catch { /* ignore */ } }}>Got it, hide this</button>

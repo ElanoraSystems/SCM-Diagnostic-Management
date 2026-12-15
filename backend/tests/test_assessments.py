@@ -237,3 +237,19 @@ def test_risk_only_purpose_drops_funding_parts(world):
     assert "FRI / status" not in text and "Funding readiness" not in text
     old = {**data, "engagement": {k: v for k, v in data["engagement"].items() if k != "purpose"}}
     assert "FRI / status" in " ".join(str(b) for b in builder.full_report(old, False).blocks)
+
+
+def test_a_score_of_0_or_1_needs_a_rationale_before_approval(world, eng):
+    over = {c: {"score": 2} for c in CRITICAL}
+    over["D09-SA"] = {"score": 1, "rationale": ""}  # TF-01 scores D09 at 1 across the board
+    score_all(world.assessor, eng["id"], over)
+    attach_evidence(world.assessor, eng["id"], sorted(CRITICAL))
+    LegalRegisterEntry.objects.update(review_status="reviewed")
+    b = {x["code"]: x["message"] for x in api(world.lead).get(f"/api/engagements/{eng['id']}/blockers/").json()}
+    assert "rationale_missing" in b and "D09-SA" in b["rationale_missing"]
+    api(world.assessor).put(f"/api/engagements/{eng['id']}/responses/D09-SA/", {"rationale": "No budget line in the accounts"}, format="json")
+    assert "rationale_missing" not in {x["code"] for x in api(world.lead).get(f"/api/engagements/{eng['id']}/blockers/").json()}
+    # not-applicable indicators are exempt
+    api(world.assessor).put(f"/api/engagements/{eng['id']}/responses/D09-C/", {"rationale": ""}, format="json")
+    api(world.assessor).put(f"/api/engagements/{eng['id']}/responses/D09-C/", {"score": None, "grade": "", "not_applicable": True, "na_rationale": "No fleet"}, format="json")
+    assert "rationale_missing" not in {x["code"] for x in api(world.lead).get(f"/api/engagements/{eng['id']}/blockers/").json()}

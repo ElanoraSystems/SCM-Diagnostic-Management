@@ -561,6 +561,12 @@ def blockers(eng):
             out.append(("critical_evidence", f"{r.indicator.code} lacks Grade A/B evidence"))
         elif r.score is not None and evidence_is_stale(r):
             out.append(("critical_stale", f"{r.indicator.code} rests on evidence older than a year; refresh it"))
+    bare = [r.indicator.code for r in eng.responses.filter(indicator__active=True, not_applicable=False, score__lte=1, rationale="").select_related("indicator")]
+    if bare:
+        from apps.core.codes import indicator_sort_key
+
+        bare.sort(key=indicator_sort_key)
+        out.append(("rationale_missing", f"{len(bare)} indicator{'s' if len(bare) != 1 else ''} scored 0 or 1 without a rationale: {', '.join(bare[:8])}{' and more' if len(bare) > 8 else ''}. Say why each score is that low."))
     for g in ([] if eng.purpose == "risk" else eng.gates.filter(gate__active=True).select_related("gate").prefetch_related("evidence")):
         if g.status == "pass" and not g.evidence.exists():
             out.append(("gate_no_evidence", f"Gate {g.gate.code} is marked pass without linked evidence"))

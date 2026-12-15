@@ -91,5 +91,5 @@ function fixLink(b: { code: string; message: string }, eng: any) {
   return <button className="link fix-link" onClick={() => goTo(hash, focus)}>{label} →</button>;
 }
 
-const CHECK_LABEL: Record<string, string> = { critical_evidence: "Critical evidence", legal_register: "Legal register", ips_missing: "Action priority missing", critical_unassessed: "Critical unassessed", critical_gap_no_p1: "Critical gap, no P1 action", open_comments: "Open review comments" };
+const CHECK_LABEL: Record<string, string> = { critical_evidence: "Critical evidence", rationale_missing: "Rationale missing", legal_register: "Legal register", ips_missing: "Action priority missing", critical_unassessed: "Critical unassessed", critical_gap_no_p1: "Critical gap, no P1 action", open_comments: "Open review comments" };
 const checkLabel = (code: string) => CHECK_LABEL[code] ?? (code.charAt(0).toUpperCase() + code.slice(1).replace(/_/g, " "));
