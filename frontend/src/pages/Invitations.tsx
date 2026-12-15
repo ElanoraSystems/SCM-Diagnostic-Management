@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import { api, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
@@ -25,6 +25,8 @@ export function Coverage({ eng }: { eng: any }) {
 
 export default function Invitations({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/invitations/`);
+  // Participants answer on their own phones: refresh "who has answered" and help requests while this page is open.
+  useEffect(() => { const t = window.setInterval(() => { if (!document.hidden) list.reload(); }, 20000); return () => window.clearInterval(t); }, [list.reload]);
   const lk = useLookups();
   const act = useAction();
   const [assist, setAssist] = useState<number | null>(null);

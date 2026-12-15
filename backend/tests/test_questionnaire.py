@@ -57,7 +57,9 @@ def test_one_time_code_login_locks_after_five_wrong_attempts(world, eng):
     anon = APIClient()
     for _ in range(5):
         assert anon.post("/api/p/start/", {"token": token, "code": "000000"}, format="json").status_code in (401, 403)
-    assert anon.post("/api/p/start/", {"token": token, "code": code}, format="json").status_code in (401, 403)
+    locked = anon.post("/api/p/start/", {"token": token, "code": code}, format="json")
+    assert locked.status_code in (401, 403)
+    assert "locked" in locked.json()["detail"]  # says why, and who can fix it
     assert anon.get("/api/p/questionnaire/").status_code in (401, 403)
 
 

@@ -141,6 +141,8 @@ def start(token, code):
     """Returns (session, error). Failures are returned, not raised: every request is atomic, and raising
     would roll back the failed-attempt counter and defeat the lockout."""
     inv = Invitation.objects.filter(token_hash=_h(token), revoked=False).first()
+    if inv is not None and inv.attempts >= MAX_ATTEMPTS and inv.code_expires >= timezone.now():
+        return None, "Too many wrong codes, so this link is locked. Ask your officer to send you a new code."
     if inv is None or inv.attempts >= MAX_ATTEMPTS or inv.code_expires < timezone.now():
         return None, "This link is invalid or has expired. Ask your officer for a new one."
     if _h(code) != inv.code_hash:
