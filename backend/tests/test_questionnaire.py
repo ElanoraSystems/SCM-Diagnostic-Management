@@ -57,7 +57,9 @@ def test_one_time_code_login_locks_after_five_wrong_attempts(world, eng):
     anon = APIClient()
     for _ in range(5):
         assert anon.post("/api/p/start/", {"token": token, "code": "000000"}, format="json").status_code in (401, 403)
-    assert anon.post("/api/p/start/", {"token": token, "code": code}, format="json").status_code in (401, 403)
+    locked = anon.post("/api/p/start/", {"token": token, "code": code}, format="json")
+    assert locked.status_code in (401, 403)
+    assert "locked" in locked.json()["detail"]  # says why, and who can fix it
     assert anon.get("/api/p/questionnaire/").status_code in (401, 403)
 
 
@@ -177,3 +179,25 @@ def test_reminder_refused_for_revoked_and_for_clients(world, eng):
     assert api(world.viewer).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/resend/").status_code in (403, 404)
     api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/revoke/")
     assert api(world.assessor).post(f"/api/engagements/{eng['id']}/invitations/{inv['id']}/resend/").status_code == 400
+
+
+def test_translations_are_used_only_where_entered_and_fall_back_to_english(world, eng):
+    from apps.methodology.models import Question
+    _, token, code = invite(world, eng, "individual")
+    c = login(token, code)
+    en = c.get("/api/p/questionnaire/").json()
+    assert [l["code"] for l in en["languages"]] == ["en"]  # no translations yet: no language pick that changes nothing
+    from apps.assessments.models import Engagement
+    q = Question.objects.filter(version=Engagement.objects.get(pk=eng["id"]).methodology, part="A", type="choice").first()
+    q.translations = {"zu": {"text": "Isiphi ulimi?", "options": {q.options[0][0]: "Inketho yokuqala"}}}
+    q.save()
+    zu = c.get("/api/p/questionnaire/?lang=zu").json()
+    assert "zu" in [l["code"] for l in zu["languages"]] and zu["language"] == "zu"
+    got = next(x for x in zu["questions"] if x["id"] == q.code)
+    assert got["text"] == "Isiphi ulimi?" and got["options"][0][1] == "Inketho yokuqala"
+    assert got["options"][0][0] == q.options[0][0] and got["options"][1:] == q.options[1:]  # values never change; missing labels stay English
+    assert "_t" not in got
+    other = next(x for x in zu["questions"] if x["id"] != q.code)
+    assert other["text"] == next(x for x in en["questions"] if x["id"] == other["id"])["text"]  # untranslated question stays English
+    af = c.get("/api/p/questionnaire/?lang=af").json()
+    assert next(x for x in af["questions"] if x["id"] == q.code)["text"] == next(x for x in en["questions"] if x["id"] == q.code)["text"]

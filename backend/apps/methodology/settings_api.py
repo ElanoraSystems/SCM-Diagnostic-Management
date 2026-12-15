@@ -57,7 +57,7 @@ SPECS = {
     "segments": dict(model=Segment, fields=["code", "name", "profile", "emphasis"]),
     "legal-register": dict(model=LegalRegisterEntry, fields=["instrument", "relevance", "linked", "status", "review_status"]),
     "questions": dict(model=Question, fields=["code", "part", "section", "type", "text", "options", "unit", "optional", "special",
-                                              "personal", "estimate", "long", "indicator_code", "rapid", "order", "active"]),
+                                              "personal", "estimate", "long", "indicator_code", "rapid", "order", "active", "translations"]),
     "action-rules": dict(model=_action_template, version_field="methodology",
                          fields=["code", "indicator_code", "level_min", "level_max", "trigger", "investigate", "action",
                                  "success_kpi", "vcam_stage", "containment", "containment_action", "requires_validated_cause",
@@ -161,6 +161,11 @@ def _check(spec_name, obj, version):
             raise ValidationError({"indicator_code": "No indicator has that code in this version."})
         if not obj.text:
             raise ValidationError({"text": "The question needs text."})
+        tr = obj.translations if obj.translations is not None else {}
+        if not isinstance(tr, dict) or not all(isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("text", ""), str)
+                                               and isinstance(v.get("options", {}), dict) for k, v in tr.items()):
+            raise ValidationError({"translations": 'Use {"zu": {"text": "...", "options": {"value": "label"}}}.'})
+        obj.translations = {k: v for k, v in tr.items() if v.get("text") or v.get("options")}
     elif spec_name == "lookups" and obj.list_key not in LOOKUP_KEYS:
         raise ValidationError({"list_key": f"List must be one of {', '.join(sorted(LOOKUP_KEYS))}."})
     elif spec_name == "kpis":

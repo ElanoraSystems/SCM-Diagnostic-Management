@@ -187,6 +187,8 @@ class Question(models.Model):
     special = models.BooleanField(default=False)  # special personal information: needs its own consent
     personal = models.BooleanField(default=False)
     estimate = models.BooleanField(default=False)  # the participant may flag a figure as an estimate
+    # Optional wording per language: {"zu": {"text": "...", "options": {"yes": "Yebo"}}}. English is the question itself.
+    translations = models.JSONField(default=dict, blank=True)
     long = models.BooleanField(default=False)
     indicator_code = models.CharField(max_length=10, blank=True)
     rapid = models.BooleanField(default=False)  # shown in a Rapid Screen
@@ -198,7 +200,7 @@ class Question(models.Model):
         ordering = ["order", "id"]
 
     def as_dict(self):
-        d = {"id": self.code, "part": self.part, "section": self.section, "type": self.type, "text": self.text,
+        d = {"_t": self.translations or {}, "id": self.code, "part": self.part, "section": self.section, "type": self.type, "text": self.text,
              "options": self.options, "unit": self.unit, "optional": self.optional, "special": self.special,
              "personal": self.personal, "estimate": self.estimate, "long": self.long}
         if self.indicator_code:

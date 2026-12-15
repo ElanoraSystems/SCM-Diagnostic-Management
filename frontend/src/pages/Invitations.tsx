@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 
 import { api, niceDate, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
@@ -25,6 +25,8 @@ export function Coverage({ eng }: { eng: any }) {
 
 export default function Invitations({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/invitations/`);
+  // Participants answer on their own phones: refresh "who has answered" and help requests while this page is open.
+  useEffect(() => { const t = window.setInterval(() => { if (!document.hidden) list.reload(); }, 20000); return () => window.clearInterval(t); }, [list.reload]);
   const lk = useLookups();
   const act = useAction();
   const [assist, setAssist] = useState<number | null>(null);
@@ -59,7 +61,7 @@ export default function Invitations({ eng }: { eng: any }) {
             </select>
           </Field>
           <Field label="Role"><select name="role" defaultValue="worker">{lk.list("beneficiary_role").map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></Field>
-          <Field label="Language"><select name="language" defaultValue="en">{lk.list("language").map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
+          <Field label="Language" hint="Questions show in this language only where a translation has been entered in Settings; otherwise English"><select name="language" defaultValue="en">{lk.list("language").map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
           <div><button disabled={act.busy}>Send invitation</button></div>
         </form>
         <span className="muted">{act.note}</span>

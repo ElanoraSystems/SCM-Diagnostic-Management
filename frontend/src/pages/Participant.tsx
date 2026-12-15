@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, errText, participantToken } from "../api";
 import { Alert } from "../ui";
@@ -55,7 +55,7 @@ export default function Participant({ token }: { token: string }) {
           </form>
         </section>
       ) : (
-        <QuestionnaireForm io={io} onExpired={() => { sessionStorage.removeItem("ptoken"); setReady(false); }} />
+        <QuestionnaireForm io={io} onExpired={() => { sessionStorage.removeItem("ptoken"); setReady(false); setCode(""); setError("Your session timed out. Enter your code again. The answers you gave are saved."); }} />
       )}
     </main>
   );
@@ -72,17 +72,30 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
   const [checks, setChecks] = useState<any>(null);
   const [overview, setOverview] = useState(true); // landing screen after consent, and a way back from any question
 
+  const savedRef = useRef<Record<string, string>>({}); // what the server already has, per question
   const load = (l?: string) =>
-    io.load(l).then((v) => { setView(v); setAnswers(v.answers ?? {}); }).catch((e) => { if (e.status === 401 || e.status === 403) onExpired?.(); setError(errText(e.body ?? e.message)); });
+    io.load(l).then((v) => { setView(v); setAnswers(v.answers ?? {}); savedRef.current = Object.fromEntries(Object.entries(v.answers ?? {}).map(([k, a]) => [k, JSON.stringify(a)])); }).catch((e) => { if (e.status === 401 || e.status === 403) onExpired?.(); setError(errText(e.body ?? e.message)); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [io]);
 
   const questions: any[] = useMemo(() => (view?.questions ?? []).filter((q: any) => !(q.special && !view?.consent?.special_info)), [view]);
+  // Save a typed answer a moment after the last keystroke, so nothing is lost if the page is closed before "Next".
+  useEffect(() => {
+    const q = questions[idx];
+    if (!q || overview || review || !(q.id in answers)) return;
+    const now = JSON.stringify(answers[q.id]);
+    if (savedRef.current[q.id] === now) return;
+    const t = window.setTimeout(() => { io.save({ [q.id]: answers[q.id] }).then(() => { savedRef.current[q.id] = now; }).catch(() => undefined); }, 1000);
+    return () => window.clearTimeout(t);
+  }, [answers, idx, overview, review]);
   if (!view) return error ? <Alert>{error}</Alert> : <p className="muted">Loading…</p>;
 
   const guard = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     setBusy(true); setError("");
-    try { return await fn(); } catch (e: any) { setError(errText(e.body ?? e.message)); } finally { setBusy(false); }
+    try { return await fn(); } catch (e: any) {
+      if (e.status === 401 && onExpired) { onExpired(); return undefined; } // session timed out: back to the code screen, answers are kept
+      setError(errText(e.body ?? e.message));
+    } finally { setBusy(false); }
   };
 
   if (view.status === "submitted") {
@@ -107,6 +120,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
     const id = qid ?? q?.id;
     if (!id || !(id in answers)) return true;
     const ok = await guard(() => io.save({ [id]: answers[id] }));
+    if (ok) savedRef.current[id] = JSON.stringify(answers[id]);
     return !!ok;
   };
   const set = (id: string, patch: any) => setAnswers((a) => ({ ...a, [id]: { ...(a[id] ?? {}), ...patch } }));
@@ -253,7 +267,7 @@ export function QuestionnaireForm({ io, assisted = false, onDone, onExpired }: {
         <select aria-label="Language" value={lang || view.language} onChange={(e) => { setLang(e.target.value); load(e.target.value); }}>
           {view.languages.map((l: { code: string; label: string }) => <option key={l.code} value={l.code}>{l.label}</option>)}
         </select>
-        {!assisted && <button className="link" onClick={() => guard(() => io.help().then(() => setError("")))}>I need help</button>}
+        {!assisted && <button className="link" disabled={view.help_requested} onClick={() => guard(() => io.help().then(() => { setError(""); setView((v: any) => ({ ...v, help_requested: true })); }))}>{view.help_requested ? "Help requested" : "I need help"}</button>}
       </div>
       {view.help_requested && <p className="muted">Your officer knows you asked for help.</p>}
     </section>

@@ -7,7 +7,7 @@ import { Alert, Drawer, EmptyState, Field, Skeleton, Table, confirmBox, useActio
 export type FieldDef = {
   key: string;
   label: string;
-  type?: "text" | "textarea" | "number" | "bool" | "select" | "anchors" | "lines" | "options" | "strlist" | "json";
+  type?: "text" | "textarea" | "number" | "bool" | "select" | "anchors" | "lines" | "options" | "strlist" | "json" | "translations";
   options?: [string, string][];
   hint?: string;
   createOnly?: boolean; // fixed once created (codes, parents)
@@ -41,6 +41,7 @@ const toText = (type: string | undefined, v: any): any => {
   if (type === "options") return (v as [string, string][]).map(([a, b]) => `${a} | ${b}`).join("\n");
   if (type === "strlist") return (v as string[]).join(", ");
   if (type === "json") return JSON.stringify(v, null, 2);
+  if (type === "translations") return v && typeof v === "object" ? v : {};
   return v;
 };
 const fromText = (type: string | undefined, v: any): any => {
@@ -137,7 +138,7 @@ export default function DataEditor(p: Props) {
             {p.fields.map((f) => {
               const locked = !writable || (!!editing.row && !!f.createOnly);
               const v = editing.draft[f.key];
-              const wide = f.full || ["textarea", "anchors", "lines", "options", "json"].includes(f.type ?? "");
+              const wide = f.full || ["textarea", "anchors", "lines", "options", "json", "translations"].includes(f.type ?? "");
               let input: ReactNode;
               switch (f.type) {
                 case "textarea": case "lines": case "options": case "json":
@@ -148,6 +149,8 @@ export default function DataEditor(p: Props) {
                   input = <label className="inline switch"><input disabled={locked} type="checkbox" checked={!!v} onChange={(e) => set(f.key, e.target.checked)} /> {f.hint ?? "Yes"}</label>; break;
                 case "select":
                   input = <select disabled={locked} value={v} onChange={(e) => set(f.key, e.target.value)}><option value="">Choose…</option>{f.options?.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>; break;
+                case "translations":
+                  input = <Translations value={v} languages={f.options ?? []} disabled={locked} onChange={(a) => set(f.key, a)} />; break;
                 case "anchors":
                   input = <Anchors value={v} disabled={locked} onChange={(a) => set(f.key, a)} />; break;
                 default:
@@ -166,6 +169,30 @@ export default function DataEditor(p: Props) {
         </Drawer>
       )}
     </>
+  );
+}
+
+/** Wording of a question in each other language. Blank means "show the English". Values never change, only labels. */
+function Translations({ value, languages, onChange, disabled }: { value: any; languages: [string, string][]; onChange: (v: any) => void; disabled: boolean }) {
+  const v: Record<string, { text?: string; options?: Record<string, string> }> = value && typeof value === "object" ? value : {};
+  const [raw, setRaw] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(v).map(([k, t]) => [k, Object.entries(t.options ?? {}).map(([a, b]) => `${a} | ${b}`).join("\n")])));
+  const setText = (k: string, text: string) => onChange({ ...v, [k]: { ...(v[k] ?? {}), text } });
+  const setOpts = (k: string, txt: string) => {
+    setRaw({ ...raw, [k]: txt });
+    const options = Object.fromEntries(txt.split("\n").map((l) => l.split("|")).filter((p) => p[0].trim() && p.slice(1).join("|").trim()).map((p) => [p[0].trim(), p.slice(1).join("|").trim()]));
+    onChange({ ...v, [k]: { ...(v[k] ?? {}), options } });
+  };
+  if (languages.length === 0) return <p className="muted">No other languages are switched on. Add them under Settings, Lists, Questionnaire languages.</p>;
+  return (
+    <div className="translations">
+      {languages.map(([code, label]) => (
+        <details key={code} open={!!(v[code]?.text || Object.keys(v[code]?.options ?? {}).length)}>
+          <summary>{label}{v[code]?.text ? <span className="badge plain">translated</span> : null}</summary>
+          <Field label={`Question in ${label}`}><textarea disabled={disabled} rows={2} value={v[code]?.text ?? ""} onChange={(e) => setText(code, e.target.value)} /></Field>
+          <Field label={`Answer labels in ${label}`} hint="Only for choice questions: one per line as  value | label. Leave a line out to keep the English label."><textarea disabled={disabled} rows={3} value={raw[code] ?? ""} onChange={(e) => setOpts(code, e.target.value)} /></Field>
+        </details>
+      ))}
+    </div>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 
 import DataEditor, { FieldDef } from "../DataEditor";
-import { api, invalidateLookups, useLoad } from "../api";
+import { api, invalidateLookups, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, Field, PageHeader, GroupedTabs, STAGES, Table, statusLabel, ask, can, toast, useAction } from "../ui";
 import { OrganisationsAndPeople } from "./Admin";
@@ -251,6 +251,8 @@ const PARTS: [string, string][] = [["A", "A About you"], ["B", "B Your business"
 
 function Questions({ version, canEdit }: { version: number; canEdit: boolean }) {
   const [part, setPart] = useState("");
+  const lk = useLookups();
+  const langs: [string, string][] = lk.list("language").filter((l) => l.code !== "en").map((l) => [l.code, l.label]);
   const sections = useLoad<any>(`settings/questions/?version=${version}`, [version]);
   const sectionList = useMemo(() => [...new Set<string>((sections.data?.items ?? []).map((q: any) => q.section))], [sections.data]);
   return (
@@ -279,10 +281,11 @@ function Questions({ version, canEdit }: { version: number; canEdit: boolean }) 
         { key: "estimate", label: "Estimate", type: "bool", hint: "Allow marking a figure as an estimate" },
         { key: "rapid", label: "Rapid", type: "bool", hint: "Shown in a Rapid Screen" },
         { key: "active", label: "Active", type: "bool", hint: "Shown to participants" },
+        { key: "translations", label: "Other languages", type: "translations", options: langs, hint: "A language appears in the participant's language picker only once at least one question has a translation." },
       ]}
-      newDefaults={{ part: "A", type: "text", active: true, order: 9999 }}
+      newDefaults={{ part: "A", type: "text", active: true, order: 9999, translations: {} }}
       columns={[["Code", (r) => <code>{r.code}</code>], ["Part", (r) => r.part], ["Question", (r) => trunc(r.text, 80)], ["Type", (r) => r.type],
-        ["Flags", (r) => <span className="badges">{r.optional && <Badge>optional</Badge>}{r.special && <Badge tone="amber">special</Badge>}{r.indicator_code && <Badge tone="blue">{r.indicator_code}</Badge>}</span>], ["Status", ACTIVE]]} />
+        ["Flags", (r) => <span className="badges">{r.optional && <Badge>optional</Badge>}{r.special && <Badge tone="amber">special</Badge>}{r.indicator_code && <Badge tone="blue">{r.indicator_code}</Badge>}{Object.keys(r.translations ?? {}).length > 0 && <Badge>{Object.keys(r.translations).join(" ")}</Badge>}</span>], ["Status", ACTIVE]]} />
   );
 }
 
