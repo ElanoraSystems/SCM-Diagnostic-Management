@@ -61,7 +61,7 @@ export default function Invitations({ eng }: { eng: any }) {
             </select>
           </Field>
           <Field label="Role"><select name="role" defaultValue="worker">{lk.list("beneficiary_role").map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}</select></Field>
-          <Field label="Language"><select name="language" defaultValue="en">{lk.list("language").map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
+          <Field label="Language" hint="Questions show in this language only where a translation has been entered in Settings; otherwise English"><select name="language" defaultValue="en">{lk.list("language").map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
           <div><button disabled={act.busy}>Send invitation</button></div>
         </form>
         <span className="muted">{act.note}</span>

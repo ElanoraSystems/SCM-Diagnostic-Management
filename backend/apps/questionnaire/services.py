@@ -171,6 +171,26 @@ def question_bank(inv):
     return [q.as_dict() for q in Question.objects.filter(version=inv.engagement.methodology, active=True)]
 
 
+def localize(qn, lang):
+    """The question in the participant's language where a translation was entered, else English. Never alters answers."""
+    qn = dict(qn)
+    t = (qn.pop("_t", None) or {}).get(lang) if lang and lang != "en" else None
+    if t:
+        if t.get("text"):
+            qn["text"] = t["text"]
+        if t.get("options") and qn.get("options"):
+            qn["options"] = [[v, t["options"].get(str(v)) or lbl] for v, lbl in qn["options"]]
+    return qn
+
+
+def offered_languages(inv):
+    """English plus the languages in which at least one question has a translation: no pick that changes nothing."""
+    have = set()
+    for q in Question.objects.filter(version=inv.engagement.methodology, active=True).exclude(translations={}):
+        have.update(k for k, v in (q.translations or {}).items() if v)
+    return [c for c in languages() if c == "en" or c in have]
+
+
 def languages():
     codes = list(Lookup.objects.filter(list_key="language", active=True).values_list("code", flat=True))
     return codes or content.LANGUAGES
@@ -204,9 +224,9 @@ def questions_for(inv):
 def view(inv, lang=None):
     rs = inv.response_set
     answers = {a.question_id: {"value": a.value, "estimate": a.estimate, "unknown": a.unknown} for a in rs.answers.all()}
-    qs = questions_for(inv)
     lang = lang or inv.language
-    langs = languages()
+    qs = [localize(qn, lang) for qn in questions_for(inv)]
+    langs = offered_languages(inv)
     skipped = is_closed(inv) and rs.status != "submitted" and any(p in CLOSED_PARTS for p in content.ROUTES[inv.route])
     return {"closed": skipped and not qs, "notice": (CLOSED_ALL if not qs else CLOSED_NOTE) if skipped else "",
             "version": inv.engagement.methodology.code, "language": lang if lang in langs else "en",
@@ -214,7 +234,7 @@ def view(inv, lang=None):
             "route": inv.route, "status": rs.status, "consent": rs.consent,
             "help_requested": rs.help_requested, "mode": rs.mode, "answers": answers,
             "participant_reference": inv.beneficiary.reference,
-            "questions": [{k: v for k, v in qn.items() if k != "personal"} | {"personal": bool(qn.get("personal"))}
+            "questions": [{k: v for k, v in qn.items() if k not in ("personal", "_t")} | {"personal": bool(qn.get("personal"))}
                           for qn in qs],
             "progress": {"answered": sum(1 for qn in qs if qn["id"] in answers), "total": len(qs)}}
 

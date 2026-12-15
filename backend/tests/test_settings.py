@@ -213,3 +213,13 @@ def test_settings_changes_are_audited(world):
 
     api(world.madmin).post("/api/settings/gates/", {"code": "G9", "name": "N", "test": "t", "typical_evidence": "e"}, format="json")
     assert AuditLog.objects.filter(action="settings_create", changes__area="gates").exists()
+
+
+def test_question_translations_are_validated_and_saved_through_settings(world):
+    c = api(world.madmin)
+    base = {"code": "Z2.t", "part": "A", "section": "A1", "type": "choice", "text": "Pick", "options": [["a", "A"]]}
+    assert c.post("/api/settings/questions/", {**base, "translations": "zulu"}, format="json").status_code == 400
+    assert c.post("/api/settings/questions/", {**base, "translations": {"zu": {"options": ["a"]}}}, format="json").status_code == 400
+    ok = c.post("/api/settings/questions/", {**base, "translations": {"zu": {"text": "Khetha", "options": {"a": "A (zu)"}}, "xh": {}}}, format="json")
+    assert ok.status_code == 201, ok.content
+    assert ok.json()["translations"] == {"zu": {"text": "Khetha", "options": {"a": "A (zu)"}}}  # empty languages are dropped
