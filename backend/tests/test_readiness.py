@@ -25,3 +25,16 @@ def test_programme_has_site_sections_and_roles_are_enforced(world):
     by = {x["tab"]: x for x in a.get(u(p, "section-readiness/")).json()["sections"]}
     assert by["sites"]["state"] == "done" and by["compliance"]["state"] == "started"
     assert api(world.viewer).get(u(p, "section-readiness/")).status_code in (403, 404)
+
+
+def test_scoring_summary_warns_about_low_scores_without_a_rationale(world, eng):
+    from apps.assessments.models import Response
+    a = api(world.assessor)
+    score_all(world.assessor, eng["id"])
+    Response.objects.filter(engagement_id=eng["id"]).update(rationale="Observed on site.")
+    def summary():
+        return {x["tab"]: x for x in a.get(u(eng, "section-readiness/")).json()["sections"]}["scoring"]["summary"]
+    assert "rationale" not in summary()
+    r = Response.objects.filter(engagement_id=eng["id"], not_applicable=False, score__isnull=False).first()
+    Response.objects.filter(pk=r.pk).update(score=0, rationale="")
+    assert "1 score of 0 or 1 still needs a rationale" in summary()

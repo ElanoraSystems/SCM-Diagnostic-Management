@@ -22,8 +22,11 @@ def readiness(eng):
     scored = sum(r["scored"] for r in rows.values())
     na = sum(r["na"] for r in rows.values())
     open_ = total - scored - na
+    # A low score needs a reason before approval. Say so here, so work scored before that rule was added is not a surprise at the end.
+    bare = eng.responses.filter(indicator__active=True, not_applicable=False, score__lte=1, rationale="").count()
+    lowbare = f"; {_plural(bare, 'score')} of 0 or 1 still {'needs' if bare == 1 else 'need'} a rationale" if bare else ""
     out.append(_sec("scoring", "Scoring", "empty" if scored == 0 else "done" if open_ <= 0 else "started",
-                    f"{scored} of {total} indicators scored" + (f", {na} not applicable" if na else "")))
+                    f"{scored} of {total} indicators scored" + (f", {na} not applicable" if na else "") + lowbare))
     ev = eng.evidence.count()
     lacking = sum(r["missing_evidence"] for r in rows.values())
     out.append(_sec("evidence", "Evidence", "empty" if ev == 0 else "started" if lacking else "done",
