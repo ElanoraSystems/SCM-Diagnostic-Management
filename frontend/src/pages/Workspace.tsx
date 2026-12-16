@@ -87,6 +87,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const cat = useLoad<any>(`methodology/current/?engagement=${eng.id}`);
   const resp = useLoad<any[]>(`engagements/${eng.id}/responses/`);
   const [domain, setDomain] = useState(() => (peekFocus("ind:") ?? "").split("-")[0]);
+  const [open, setOpen] = useState<Set<string> | null>(null); // null: only the area being worked on is open
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState(false);
@@ -138,11 +139,19 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   };
   const jumpNext = () => {
     const n = nextOpen(); if (!n) return;
-    setOnlyMissing(false); setDomain(n.domain);
+    setOnlyMissing(false); openArea(n.domain);
     if (focus) { const list = inds.filter((i) => i.domain === n.domain && byCode[i.code]); setFi(Math.max(0, list.findIndex((i) => i.code === n.code))); return; }
     window.setTimeout(() => { const el = document.getElementById(`ind-${n.code}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus({ preventScroll: true }); }, 60);
   };
-  const rowsHere = inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved) && byCode[i.code] && !(onlyMissing && byCode[i.code].evidence.length));
+  const rowsOf = (d: string) => inds.filter((i) => i.domain === d && !(naInfo(d) && naInfo(d)!.approved) && byCode[i.code] && !(onlyMissing && byCode[i.code].evidence.length));
+  const rowsHere = rowsOf(cur);
+  const openNow = (d: string) => (open ? open.has(d) : d === cur);
+  const openArea = (d: string) => { setDomain(d); setOpen((p) => new Set([...(p ?? [cur]), d])); };
+  const toggleArea = (d: string) => {
+    if (focus) { setDomain(d); setFi(0); return; }
+    if (openNow(d)) setOpen((p) => { const n = new Set(p ?? [cur]); n.delete(d); return n; });
+    else openArea(d);
+  };
   const toggleSel = (code: string, on: boolean) => setSel((p) => { const n = new Set(p); if (on) n.add(code); else n.delete(code); return n; });
   const bulk = (label: string, patchFor: (r: any) => any | null) =>
     bulkAct.run(async () => {
@@ -201,29 +210,16 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       </div>}
       <Coverage eng={eng} />
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
-      <div className="chips area-chips">
-        {domains.map((d) => (
-          <button key={d} className={d === cur ? "chip on" : "chip"} onClick={() => setDomain(d)} aria-label={`${domName[d]}, ${naInfo(d) ? "not applicable" : `${stats(d)} scored`}`}>
-            <span className="chip-name">{domName[d]}{showCodes && <small className="code"> {d}</small>}</span>
-            <span className="strip" aria-hidden="true">{inds.filter((i) => i.domain === d).map((i) => <i key={i.code} className={`dot-${dot(i.code)}`} title={`${dimName[i.dimension]}`} />)}</span>
-            <small>{naInfo(d) ? "not applicable" : `${stats(d)} scored`}</small>
-          </button>
-        ))}
+      <div className="area-toolbar no-print">
+        <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
+        {!focus && domains.length > 1 && (
+          <span className="area-toggles">
+            <button type="button" className="secondary" onClick={() => setOpen(new Set(domains))}>Expand all</button>
+            <button type="button" className="secondary" onClick={() => setOpen(new Set())}>Collapse all</button>
+          </span>
+        )}
       </div>
-      {cur && <h3 className="domain-title">{domName[cur]}{showCodes && <small className="code"> {cur}</small>}</h3>}
-      {cur && naInfo(cur) && (
-        <div className="alert info domain-na" role="status">
-          <strong>This domain does not apply{naInfo(cur)!.approved ? "" : " (waiting for approval)"}.</strong> {naInfo(cur)!.reason}
-          <div className="row">
-            {!naInfo(cur)!.approved && can("engagement_lead") && editable && <button onClick={() => approveDomainNA(cur)} disabled={domAct.busy}>Approve</button>}
-            {editable && <button className="secondary" onClick={() => restoreDomain(cur)} disabled={domAct.busy}>Put the domain back</button>}
-            {!naInfo(cur)!.approved && <small className="muted">Until it is approved the indicators still count in the score.</small>}
-          </div>
-        </div>
-      )}
-      {cur && !naInfo(cur) && editable && can("assessor", "engagement_lead") && <p className="muted"><button className="link" onClick={() => markDomainNA(cur)} disabled={domAct.busy}>This whole domain does not apply</button></p>}
       <Alert>{domAct.error}</Alert>
-      <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
       {domains.length === 0 && <EmptyState icon="clipboard" title="No indicators to score" text="Switch indicators on under Settings > Indicators." />}
       {editable && sel.size > 0 && (
         <div className="bulk-bar row" role="region" aria-label="Actions for selected indicators">
@@ -238,29 +234,58 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
           <button className="link" onClick={() => setSel(new Set())}>Clear selection</button>
         </div>
       )}
-      {editable && !focus && rowsHere.length > 1 && <p className="muted select-all"><button className="link" onClick={() => setSel(new Set(rowsHere.map((i) => i.code)))}>Select all {rowsHere.length} in this area</button></p>}
-      {focus ? (() => {
-        const i = rowsHere[Math.min(fi, rowsHere.length - 1)];
-        if (!i) return null;
-        const k = Math.min(fi, rowsHere.length - 1);
-        return (
-          <>
-            <p className="muted focus-count" role="status">Indicator {k + 1} of {rowsHere.length} in {domName[cur]}</p>
-            <IndicatorRow key={`focus-${i.code}`} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} openLadder onSaved={() => { resp.reload(); reloadEng(); }} />
-            <div className="domain-nav no-print">
-              <button className="secondary" disabled={k === 0} onClick={() => setFi(k - 1)}>← Previous</button>
-              <button disabled={k >= rowsHere.length - 1} onClick={() => setFi(k + 1)}>Next indicator →</button>
+      <div className="areas">
+        {domains.map((d) => {
+          const na = naInfo(d);
+          const all = inds.filter((i) => i.domain === d);
+          const done = all.filter((i) => byCode[i.code]?.score != null).length;
+          const rows = rowsOf(d);
+          const isO = focus ? d === cur : openNow(d);
+          return (
+            <div key={d} className={`area ${isO ? "open" : ""} ${na ? "na" : ""}`} id={`area-${d}`}>
+              <button type="button" className="area-head" aria-expanded={isO} aria-controls={`area-body-${d}`} onClick={() => toggleArea(d)}>
+                <Icon name="chevronRight" size={16} className="chev" />
+                <span className="area-name">{domName[d]}{showCodes && <small className="code"> {d}</small>}</span>
+                <span className="strip" aria-hidden="true">{all.map((i) => <i key={i.code} className={`dot-${dot(i.code)}`} title={`${dimName[i.dimension]}`} />)}</span>
+                <span className="area-meta">{na ? "Not applicable" : `${done}/${all.length} scored`}</span>
+                <span className="area-prog" aria-hidden="true"><i style={{ width: `${all.length ? Math.round((done / all.length) * 100) : 0}%` }} /></span>
+              </button>
+              {isO && (
+                <div className="area-body" id={`area-body-${d}`}>
+                  {na && (
+                    <div className="alert info domain-na" role="status">
+                      <strong>This domain does not apply{na.approved ? "" : " (waiting for approval)"}.</strong> {na.reason}
+                      <div className="row">
+                        {!na.approved && can("engagement_lead") && editable && <button onClick={() => approveDomainNA(d)} disabled={domAct.busy}>Approve</button>}
+                        {editable && <button className="secondary" onClick={() => restoreDomain(d)} disabled={domAct.busy}>Put the domain back</button>}
+                        {!na.approved && <small className="muted">Until it is approved the indicators still count in the score.</small>}
+                      </div>
+                    </div>
+                  )}
+                  {!na && editable && can("assessor", "engagement_lead") && <p className="muted"><button className="link" onClick={() => markDomainNA(d)} disabled={domAct.busy}>This whole domain does not apply</button></p>}
+                  {editable && !focus && rows.length > 1 && <p className="muted select-all"><button className="link" onClick={() => setSel(new Set(rows.map((i) => i.code)))}>Select all {rows.length} in this area</button></p>}
+                  {focus ? (() => {
+                    const i = rowsHere[Math.min(fi, rowsHere.length - 1)];
+                    if (!i) return null;
+                    const k = Math.min(fi, rowsHere.length - 1);
+                    return (
+                      <>
+                        <p className="muted focus-count" role="status">Indicator {k + 1} of {rowsHere.length} in {domName[cur]}</p>
+                        <IndicatorRow key={`focus-${i.code}`} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} openLadder onSaved={() => { resp.reload(); reloadEng(); }} />
+                        <div className="domain-nav no-print">
+                          <button className="secondary" disabled={k === 0} onClick={() => setFi(k - 1)}>← Previous</button>
+                          <button disabled={k >= rowsHere.length - 1} onClick={() => setFi(k + 1)}>Next indicator →</button>
+                        </div>
+                      </>
+                    );
+                  })() : rows.map((i) => <IndicatorRow key={i.code} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} selected={sel.has(i.code)} onSelect={(on: boolean) => toggleSel(i.code, on)} onSaved={() => { resp.reload(); reloadEng(); }} />)}
+                </div>
+              )}
             </div>
-          </>
-        );
-      })() : rowsHere.map((i) => <IndicatorRow key={i.code} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} selected={sel.has(i.code)} onSelect={(on: boolean) => toggleSel(i.code, on)} onSaved={() => { resp.reload(); reloadEng(); }} />)}
+          );
+        })}
+      </div>
       <Alert>{bulkAct.error}</Alert>
-      {cur && (
-        <div className="domain-nav no-print">
-          {domains.indexOf(cur) > 0 && <button className="secondary" onClick={() => { setDomain(domains[domains.indexOf(cur) - 1]); window.scrollTo({ top: 0 }); }}>← {domName[domains[domains.indexOf(cur) - 1]]}</button>}
-          {domains.indexOf(cur) < domains.length - 1 && <button onClick={() => { setDomain(domains[domains.indexOf(cur) + 1]); window.scrollTo({ top: 0 }); }}>Next: {domName[domains[domains.indexOf(cur) + 1]]} →</button>}
-        </div>
-      )}
     </section>
   );
 }

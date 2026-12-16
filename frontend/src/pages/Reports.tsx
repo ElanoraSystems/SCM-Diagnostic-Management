@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { api, download, niceDate, niceDateTime, useLoad } from "../api";
+import { Icon } from "../icons";
 import { Alert, Badge, Table, statusLabel, can, isStaff, useAction } from "../ui";
 
 const TYPES: [string, string][] = [
@@ -29,15 +30,23 @@ export default function Reports({ eng }: { eng: any }) {
   const list = useLoad<any[]>(`engagements/${eng.id}/reports/`);
   const act = useAction();
   const [making, setMaking] = useState("");
+  const [q, setQ] = useState("");
   const base = `engagements/${eng.id}/reports/`;
   return (
+    <>
+    <section className="card center-head">
+      <div>
+        <h2>Reports Center</h2>
+        <p className="muted">Every report is rendered from one approved snapshot, so figures reconcile across every report. A report is a draft until the engagement lead approves it; drafts and provisional publications carry a DRAFT watermark.</p>
+      </div>
+    </section>
     <section className="card">
-      <h2>Reports</h2>
-      <p className="muted">Every report is rendered from one approved snapshot, so figures reconcile across every report. A report is a draft until the engagement lead approves it; drafts and provisional publications carry a DRAFT watermark.</p>
+      {isStaff() && <h3 className="section-label">Available reports</h3>}
       {isStaff() && (
         <div className="report-grid">
           {TYPES.filter(([k]) => !(eng.purpose === "risk" && ["funder", "investment"].includes(k))).map(([k, l]) => (
             <div key={k} className="report-card">
+              <span className="rc-icon" aria-hidden="true"><Icon name={k === "slides" ? "chart" : k === "risk" ? "alert" : "clipboard"} size={20} /></span>
               <strong>{l}</strong>
               <small className="muted">{ABOUT[k][0]}</small>
               <p>{ABOUT[k][1]}</p>
@@ -51,10 +60,14 @@ export default function Reports({ eng }: { eng: any }) {
       )}
       <span className="muted">{act.note}</span>
       <Alert>{act.error || list.error}</Alert>
+      <div className="report-list-head">
+        <h3>Generated reports ({(list.data ?? []).length})</h3>
+        <label className="search" aria-label="Search generated reports"><Icon name="search" size={16} /><input placeholder="Search reports…" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+      </div>
       <Table
         head={["Report", "Status", "Generated", "Snapshot", "Download", ""]}
-        rows={(list.data ?? []).map((r) => [
-          label[r.type],
+        rows={(list.data ?? []).filter((r) => !q.trim() || `${label[r.type]} ${statusLabel(r.status)}`.toLowerCase().includes(q.trim().toLowerCase())).map((r) => [
+          <span className="doc-name"><span className="doc-icon" aria-hidden="true"><Icon name="clipboard" size={16} /></span>{label[r.type]}</span>,
           <span><Badge tone={r.status === "approved" ? "green" : r.status === "superseded" ? "red" : "grey"}>{statusLabel(r.status)}</Badge> {r.provisional && <Badge tone="amber">provisional</Badge>}</span>,
           niceDateTime(r.created_at),
           `#${r.snapshot}`,
@@ -72,5 +85,6 @@ export default function Reports({ eng }: { eng: any }) {
         ])}
       />
     </section>
+    </>
   );
 }

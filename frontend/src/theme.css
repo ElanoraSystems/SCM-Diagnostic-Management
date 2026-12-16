@@ -786,3 +786,64 @@ th { background: color-mix(in srgb, var(--panel-tint) 60%, var(--surface)); }
 .eng-card .meta-row { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.84rem; border-top: 1px solid var(--border); padding-top: 10px; }
 .eng-card .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: 0.78rem; }
 .eng-card .foot strong { display: block; color: var(--text); font-size: 0.86rem; font-weight: 600; }
+
+/* ------------------------------------------------------------------ scoring, reports and dashboard in the same style */
+.ind { border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-left-width: 1px; border-radius: 16px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(16, 32, 56, 0.04), 0 6px 18px rgba(31, 60, 120, 0.05); position: relative; }
+.ind::before { content: ""; position: absolute; left: 0; top: 18px; bottom: 18px; width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.ind.critical::before { background: var(--danger); }
+.ind.critical { border-left-color: color-mix(in srgb, var(--border) 70%, transparent); }
+.scores { gap: 10px; }
+.score { min-width: 44px; height: 44px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--border-strong); font-weight: 650; }
+.score:hover:not(:disabled) { background: var(--sky-100); color: var(--accent); border-color: var(--accent); }
+.score.on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 14px rgba(31, 95, 224, 0.32); }
+.area-chips .chip, .chips .chip { border-radius: 14px; }
+.domain-title { font-size: 1.2rem; margin: 10px 0 4px; }
+.bulk-bar { border-radius: 14px; background: var(--info-bg); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); padding: 10px 14px; }
+
+.report-card { border-radius: 16px; background: var(--surface); box-shadow: 0 1px 2px rgba(16, 32, 56, 0.04), 0 6px 18px rgba(31, 60, 120, 0.06); padding: 18px; gap: 6px; }
+.report-card .rc-icon { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: var(--info-bg); margin-bottom: 4px; }
+.report-card button { align-self: stretch; background: var(--surface); color: var(--accent); border: 1.5px solid var(--accent); border-radius: 10px; }
+.report-card button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.report-list-head { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 8px; }
+.report-list-head h3 { margin: 0; }
+
+.verdict { border-radius: 16px; }
+.kpis { gap: 16px; }
+.kpis > div { background: var(--surface); border-radius: 16px; padding: 16px 18px; border-color: color-mix(in srgb, var(--border) 70%, transparent); box-shadow: 0 1px 2px rgba(16, 32, 56, 0.04), 0 6px 18px rgba(31, 60, 120, 0.05); }
+.kpis > div::before { display: none; }
+.kpis strong { font-size: 1.8rem; }
+.track { height: 10px; background: color-mix(in srgb, var(--panel-tint) 70%, var(--surface)); border: 0; }
+.fill.blue { background: var(--accent); }
+.heat td { border-radius: 8px; }
+
+/* collapsible areas on the scoring screen */
+.area-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 12px; }
+.area-toolbar .inline { margin: 0; }
+.area-toggles { display: inline-flex; gap: 8px; }
+.areas { display: flex; flex-direction: column; gap: 10px; }
+.area { border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); border-radius: 16px; background: color-mix(in srgb, var(--panel-tint) 55%, var(--surface)); overflow: hidden; }
+.area.open { background: color-mix(in srgb, var(--panel-tint) 70%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 25%, var(--border)); }
+.area-head { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto 110px; align-items: center; gap: 14px; padding: 14px 18px; background: transparent; color: var(--text); border: 0; border-radius: 0; text-align: left; font-size: 0.95rem; font-weight: 650; box-shadow: none; min-height: 52px; }
+.area-head:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 6%, transparent); transform: none; box-shadow: none; }
+.area-head .chev { transition: transform 0.18s var(--ease); color: var(--muted); }
+.area.open .area-head .chev { transform: rotate(90deg); color: var(--accent); }
+.area-name { min-width: 0; overflow-wrap: anywhere; }
+.area-meta { color: var(--muted); font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+.area-prog { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--border-strong) 60%, transparent); overflow: hidden; }
+.area-prog i { display: block; height: 100%; background: var(--success); border-radius: 999px; }
+.area.na .area-head { opacity: 0.75; }
+.area-body { padding: 4px 18px 18px; background: var(--surface); border-top: 1px solid var(--border); }
+@media (max-width: 700px) { .area-head { grid-template-columns: auto minmax(0, 1fr) auto; } .area-head .strip, .area-head .area-prog { display: none; } }
+
+/* reports centre */
+.center-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.center-head h2 { margin: 0 0 4px; font-size: 1.35rem; }
+.center-head p { margin: 0; }
+.section-label { margin: 0 0 4px; font-size: 1rem; }
+.report-list-head .search { flex: 0 1 260px; margin: 0; }
+.doc-name { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+.doc-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--accent); background: var(--info-bg); flex: none; }
+.report-card .rc-icon + strong { font-size: 1rem; }
+td:has(> span > .badge), td:has(> span > button.link) { white-space: nowrap; }
+td > span > button.link { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); padding: 4px 10px; }
+td > span > button.link:hover:not(:disabled) { background: var(--sky-100); }
