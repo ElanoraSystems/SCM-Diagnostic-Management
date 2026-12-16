@@ -29,6 +29,8 @@ export default function Engagements() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("newest");
   const [limit, setLimit] = useState(25);
+  const [view, setView] = useState<"cards" | "list">(() => { try { return localStorage.getItem("scm.engView") === "list" ? "list" : "cards"; } catch { return "cards"; } });
+  const pickView = (v: "cards" | "list") => { setView(v); try { localStorage.setItem("scm.engView", v); } catch { /* ignore */ } };
   const [hint, setHint] = useState(() => { try { return localStorage.getItem("scm.startHere") !== "off"; } catch { return true; } });
   const all = list.data ?? [];
   const count = (names: string[]) => all.filter((e) => names.includes(e.status)).length;
@@ -94,6 +96,10 @@ export default function Engagements() {
               <button key={k} className={k === group ? "chip on" : "chip"} onClick={() => setGroup(k)} style={{ textTransform: "capitalize" }}>{k}</button>
             ))}
           </div>
+          <span className="view-switch" role="group" aria-label="View">
+            <button type="button" className={view === "cards" ? "on" : ""} aria-pressed={view === "cards"} aria-label="Card view" title="Card view" onClick={() => pickView("cards")}><Icon name="grid" size={16} /></button>
+            <button type="button" className={view === "list" ? "on" : ""} aria-pressed={view === "list"} aria-label="List view" title="List view" onClick={() => pickView("list")}><Icon name="list" size={16} /></button>
+          </span>
           <label className="sort-by">Sort
             <select value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Engagement name</option><option value="client">Client</option><option value="status">Status</option>
@@ -106,6 +112,17 @@ export default function Engagements() {
             action={canCreate && <button onClick={() => setOpen(true)}><Icon name="plus" size={16} /> New engagement</button>} />
         ) : rows.length === 0 ? (
           <EmptyState icon="search" title="No matches" text="Try a different search or filter." />
+        ) : view === "cards" ? (
+          <div className="eng-grid">
+            {shown.map((e) => (
+              <a key={e.id} className="eng-card" href={`#/e/${e.id}/${client ? "dashboard" : "workspace"}`}>
+                <span className={`ribbon ${statusTone(e.status)}`}>{statusLabel(e.status)}</span>
+                <h3>{e.name}</h3>
+                <div className="meta-row"><Icon name="clipboard" size={15} /><span className="clip" title={e.client.name}>{e.client.name}</span></div>
+                <div className="foot"><span><strong>{e.reference}</strong>Tier {e.tier}</span><span>{e.size_class ? `${e.size_class}${e.size_provisional ? " (provisional)" : ""}` : "Size not set"}</span></div>
+              </a>
+            ))}
+          </div>
         ) : (
           <Table
             head={["Reference", "Engagement", "Client", "Tier", "Size", "Status"]}
