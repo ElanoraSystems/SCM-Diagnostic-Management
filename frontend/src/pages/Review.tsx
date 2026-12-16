@@ -34,7 +34,7 @@ export default function Review({ eng, reloadEng }: { eng: any; reloadEng: () => 
         {(blockers.data ?? []).length === 0 && !blockers.error && <p>No blockers: final publication is allowed once approved.</p>}
         <Alert>{blockers.error}</Alert>
         {(blockers.data ?? []).length > 0 && !["draft", "returned"].includes(eng.status) && <p className="muted">Each check has a link that takes you to the item. Scores and ratings are locked once an assessment is approved, so an engagement lead must reopen it to make the change, then submit and approve it again.</p>}
-        <ul>{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber plain">{checkLabel(b.code)}</Badge> {withCodeTips(b.message.replace(/([^.])$/, "$1."), names)}{fixLink(b, eng)}</li>)}</ul>
+        <ul className="check-list">{(blockers.data ?? []).map((b: any, i: number) => <li key={i}><Badge tone="amber plain">{checkLabel(b.code)}</Badge> {withCodeTips(b.message.replace(/([^.])$/, "$1."), names)}{fixLink(b, eng)}</li>)}</ul>
         <h3>Decision</h3>
         <Field label="Comment for the record"><input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <div className="row">
