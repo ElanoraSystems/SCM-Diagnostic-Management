@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { api, useLoad } from "./api";
+import { api, niceDate, useLoad } from "./api";
 import { Icon, IconName } from "./icons";
 import Dashboard from "./pages/Dashboard";
 import Actions from "./pages/Actions";
@@ -241,6 +241,14 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   const ready = useLoad<any>(isStaff() ? `engagements/${id}/section-readiness/` : null, [id, tab, eng.data?.status, eng.data?.revision]);
   useEffect(() => { document.title = eng.data ? `${PAGE_TITLE[tab ?? ""] ?? "Engagement"} · ${eng.data.name || eng.data.reference} · SCM Diagnostic System` : "SCM Diagnostic System"; }, [eng.data, tab]);
   const [guided, setGuided] = useGuided();
+  // Printing or saving as PDF: open every collapsed section so nothing is missing from the page, then put them back.
+  useEffect(() => {
+    let opened: HTMLDetailsElement[] = [];
+    const before = () => { opened = [...document.querySelectorAll<HTMLDetailsElement>("details:not([open])")]; opened.forEach((d) => { d.open = true; }); };
+    const after = () => { opened.forEach((d) => { d.open = false; }); opened = []; };
+    window.addEventListener("beforeprint", before); window.addEventListener("afterprint", after);
+    return () => { window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); };
+  }, []);
   if (eng.error) {
     const missing = /no engagement matches|not found|404/i.test(String(eng.error));
     return <section className="card"><EmptyState icon="lock" title={missing ? "You can't open this engagement" : "This engagement could not be loaded"}
@@ -269,6 +277,7 @@ function EngagementPage({ id, tab }: { id: string; tab?: string }) {
   return (
     <>
       <section className="card">
+        <p className="print-only print-head">{e.name || e.reference} · {e.reference} · {e.client.name} · printed {niceDate(new Date().toISOString())}</p>
         <nav className="crumbs" aria-label="Breadcrumb"><a href="#/">Engagements</a><Icon name="chevronRight" size={14} /><span>{e.reference}</span><Icon name="chevronRight" size={14} /><span aria-current="page">{stage[1].replace(/^\d\.\s*/, "")} · {pages[active]}</span></nav>
         <div className="eng-head">
           <div>

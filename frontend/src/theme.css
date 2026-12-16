@@ -523,8 +523,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media print {
   .sidebar, .topbar, .tabs, .subtabs, .stepper, .crumbs, .no-print, .toast, .toasts { display: none !important; }
   main, .card { box-shadow: none !important; border: none !important; }
-  body { background: #fff; }
+  body { background: #fff; color: #000; }
+  .content, .main { padding: 0 !important; margin: 0 !important; }
+  .card, .ind, .rk-card, .invite, table tr { break-inside: avoid; page-break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  .bulk-bar, .ind-select, .select-all, .guide-foot, .guide-toggle, .print-link, .next-step, .readiness, button, .domain-nav, .palette-wrap { display: none !important; }
+  a[href]::after { content: ""; }
+  .print-only { display: block !important; }
+  .print-head { font-size: 11pt; font-weight: 700; border-bottom: 1px solid #999; padding-bottom: 6px; margin: 0 0 10px; }
+  @page { margin: 14mm; }
 }
+.print-only { display: none; }
 .top5 .rk-pill { white-space: nowrap; flex: none; }
 @keyframes flashRow { 0%, 60% { box-shadow: 0 0 0 3px var(--blue-600); background: var(--info-bg); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .flash { animation: flashRow 3s ease-out; border-radius: var(--r-md); scroll-margin-top: 90px; }
@@ -712,3 +721,12 @@ details.rk-card[open] > summary header::before { content: "▾"; }
 @media print { .palette-wrap, .bulk-bar { display: none !important; } }
 .print-link { margin: 0 0 8px; text-align: right; font-size: 0.86rem; }
 .trend { margin: 4px 0 10px; max-width: 420px; } .trend svg { width: 100%; height: auto; } .trend figcaption { font-size: 0.8rem; }
+.ind-select { width: 20px; height: 20px; margin-right: 4px; }
+.focus-count { margin: 8px 0 0; font-weight: 600; } .select-all { margin: 4px 0; }
+.push-right { margin-left: auto; }
+.checklist { list-style: none; padding: 0; margin: 10px 0 12px; display: grid; gap: 8px; }
+.checklist li { display: flex; gap: 10px; align-items: flex-start; }
+.checklist .tick { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 0.78rem; font-weight: 700; background: var(--surface-2); border: 2px solid var(--border-strong); color: var(--muted); }
+.checklist li.done .tick { background: var(--success); border-color: var(--success); color: #fff; }
+.checklist li.now .tick { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.checklist li.done { color: var(--muted); }

@@ -88,6 +88,10 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const resp = useLoad<any[]>(`engagements/${eng.id}/responses/`);
   const [domain, setDomain] = useState(() => (peekFocus("ind:") ?? "").split("-")[0]);
   const [onlyMissing, setOnlyMissing] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [focus, setFocus] = useState(false);
+  const [fi, setFi] = useState(0);
+  const bulkAct = useAction();
   const editable = ["draft", "returned"].includes(eng.status) && can("assessor", "engagement_lead");
   const byCode = useMemo(() => Object.fromEntries((resp.data ?? []).map((r) => [r.code, r])), [resp.data]);
   const dimOrder: string[] = (cat.data?.dimensions ?? []).map((d: any) => d.code);
@@ -135,7 +139,25 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   const jumpNext = () => {
     const n = nextOpen(); if (!n) return;
     setOnlyMissing(false); setDomain(n.domain);
+    if (focus) { const list = inds.filter((i) => i.domain === n.domain && byCode[i.code]); setFi(Math.max(0, list.findIndex((i) => i.code === n.code))); return; }
     window.setTimeout(() => { const el = document.getElementById(`ind-${n.code}`); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.focus({ preventScroll: true }); }, 60);
+  };
+  const rowsHere = inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved) && byCode[i.code] && !(onlyMissing && byCode[i.code].evidence.length));
+  const toggleSel = (code: string, on: boolean) => setSel((p) => { const n = new Set(p); if (on) n.add(code); else n.delete(code); return n; });
+  const bulk = (label: string, patchFor: (r: any) => any | null) =>
+    bulkAct.run(async () => {
+      let ok = 0; const skipped: string[] = [];
+      for (const code of sel) {
+        const r = byCode[code]; const patch = r && patchFor(r);
+        if (!patch) { skipped.push(code); continue; }
+        try { await api(`engagements/${eng.id}/responses/${code}/`, { method: "PUT", body: { ...patch, revision: r.revision } }); ok++; } catch { skipped.push(code); }
+      }
+      resp.reload(); reloadEng(); setSel(new Set());
+      if (skipped.length) throw new Error(`${label}: ${ok} changed. ${skipped.length} left alone (${skipped.slice(0, 6).join(", ")}${skipped.length > 6 ? "…" : ""}): they did not qualify or were changed by someone else.`);
+    }, `${label}: ${sel.size} indicators updated`);
+  const bulkNA = async () => {
+    const reason = await ask("Not applicable", { message: `${sel.size} indicators will be set aside and left out of the score once an engagement lead approves. Say why.`, placeholder: "e.g. No vehicles are operated here", confirm: "Mark not applicable", required: true });
+    if (reason) bulk("Marked not applicable", () => ({ score: null, grade: "", not_applicable: true, na_rationale: reason }));
   };
   const prefill = useAction();
   const prefillable = (resp.data ?? []).filter((r) => r.participant_answer && r.score == null && !r.not_applicable && r.grade !== "D"
@@ -175,6 +197,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       {editable && <div className="bulk-bar row">
         {nextOpen() ? <button onClick={jumpNext}>Go to next unscored indicator</button> : <strong className="ok-text">✓ Every indicator is scored or set aside</strong>}
         <small className="muted">{inds.filter((i) => { const r = byCode[i.code]; return r && r.score == null && !r.not_applicable && !naInfo(i.domain); }).length} left</small>
+        <label className="inline push-right"><input type="checkbox" checked={focus} onChange={(e) => { setFocus(e.target.checked); setFi(0); }} /> Focus mode (one indicator at a time)</label>
       </div>}
       <Coverage eng={eng} />
       <label className="inline"><input type="checkbox" checked={showCodes} onChange={(e) => toggleCodes(e.target.checked)} /> Show reference codes (D01, D02…)</label>
@@ -202,11 +225,36 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
       <Alert>{domAct.error}</Alert>
       <label className="inline"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> Show only indicators without evidence</label>
       {domains.length === 0 && <EmptyState icon="clipboard" title="No indicators to score" text="Switch indicators on under Settings > Indicators." />}
-      {inds.filter((i) => i.domain === cur && !(naInfo(cur) && naInfo(cur)!.approved)).map((i) => {
-        const r = byCode[i.code];
-        if (!r || (onlyMissing && r.evidence.length)) return null;
-        return <IndicatorRow key={i.code} eng={eng} ind={i} resp={r} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} onSaved={() => { resp.reload(); reloadEng(); }} />;
-      })}
+      {editable && sel.size > 0 && (
+        <div className="bulk-bar row" role="region" aria-label="Actions for selected indicators">
+          <strong>{sel.size} selected</strong>
+          <button className="secondary" disabled={bulkAct.busy} onClick={bulkNA}>Mark not applicable…</button>
+          <select aria-label="Set target level for selected" disabled={bulkAct.busy} value="" onChange={(e) => { const t = e.target.value; if (t !== "") bulk(`Target set to ${t}`, () => ({ target: Number(t) })); }}>
+            <option value="">Set target level…</option>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <select aria-label="Set evidence grade for selected" disabled={bulkAct.busy} value="" onChange={(e) => { const g = e.target.value; if (g) bulk(`Grade set to ${g}`, (r) => (r.score == null || r.not_applicable ? null : { grade: g })); }}>
+            <option value="">Set evidence grade (scored ones)…</option>{["A", "B", "C"].map((n) => <option key={n}>{n}</option>)}
+          </select>
+          <button className="link" onClick={() => setSel(new Set())}>Clear selection</button>
+        </div>
+      )}
+      {editable && !focus && rowsHere.length > 1 && <p className="muted select-all"><button className="link" onClick={() => setSel(new Set(rowsHere.map((i) => i.code)))}>Select all {rowsHere.length} in this area</button></p>}
+      {focus ? (() => {
+        const i = rowsHere[Math.min(fi, rowsHere.length - 1)];
+        if (!i) return null;
+        const k = Math.min(fi, rowsHere.length - 1);
+        return (
+          <>
+            <p className="muted focus-count" role="status">Indicator {k + 1} of {rowsHere.length} in {domName[cur]}</p>
+            <IndicatorRow key={`focus-${i.code}`} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} openLadder onSaved={() => { resp.reload(); reloadEng(); }} />
+            <div className="domain-nav no-print">
+              <button className="secondary" disabled={k === 0} onClick={() => setFi(k - 1)}>← Previous</button>
+              <button disabled={k >= rowsHere.length - 1} onClick={() => setFi(k + 1)}>Next indicator →</button>
+            </div>
+          </>
+        );
+      })() : rowsHere.map((i) => <IndicatorRow key={i.code} eng={eng} ind={i} resp={byCode[i.code]} dimName={dimName[i.dimension]} showCodes={showCodes} editable={editable} selected={sel.has(i.code)} onSelect={(on: boolean) => toggleSel(i.code, on)} onSaved={() => { resp.reload(); reloadEng(); }} />)}
+      <Alert>{bulkAct.error}</Alert>
       {cur && (
         <div className="domain-nav no-print">
           {domains.indexOf(cur) > 0 && <button className="secondary" onClick={() => { setDomain(domains[domains.indexOf(cur) - 1]); window.scrollTo({ top: 0 }); }}>← {domName[domains[domains.indexOf(cur) - 1]]}</button>}
@@ -217,7 +265,7 @@ function Scoring({ eng, reloadEng }: { eng: any; reloadEng: () => void }) {
   );
 }
 
-function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }: any) {
+function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved, selected, onSelect, openLadder }: any) {
   const [score, setScore] = useState<number | null>(resp.score);
   const [grade, setGrade] = useState<string>(resp.grade);
   const [rationale, setRationale] = useState<string>(resp.rationale);
@@ -225,7 +273,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
   const [na, setNa] = useState<boolean>(resp.not_applicable);
   const [naWhy, setNaWhy] = useState<string>(resp.na_rationale);
   const [flag, setFlag] = useState<boolean>(resp.red_flag);
-  const [ladder, setLadder] = useState(false);
+  const [ladder, setLadder] = useState(!!openLadder);
   const act = useAction();
   const rowRef = useRef<HTMLDivElement>(null);
   useFocusTarget("ind:", ind.code, rowRef);
@@ -292,6 +340,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
         if (/^[0-5]$/.test(e.key)) { setScore(Number(e.key)); e.preventDefault(); }
       }}>
       <div className="row">
+        {editable && onSelect && <input type="checkbox" className="ind-select" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Select ${ind.code} for bulk actions`} />}
         <span className="ind-title"><strong>{ind.title}</strong></span> <small className="code">{ind.code}</small>
         {ind.critical && <Badge tone="red">▲ critical</Badge>}
         <Badge tone="grey">{dimName}</Badge>
@@ -356,7 +405,7 @@ function IndicatorRow({ eng, ind, resp, dimName, showCodes, editable, onSaved }:
           <input disabled={!editable} value={naWhy} onChange={(e) => setNaWhy(e.target.value)} />
         </Field>
       )}
-      <Field label={<Term k="Rationale">Rationale</Term>} hint="Why you gave this score. Reviewers read it."><textarea disabled={!editable} value={rationale} onChange={(e) => setRationale(e.target.value)} rows={2} /></Field>
+      <Field label={<Term k="Rationale">Rationale</Term>} hint={score !== null && score <= 1 && !na && !rationale.trim() ? "Needed before approval: say why this score is so low." : "Why you gave this score. Reviewers read it."}><textarea disabled={!editable} value={rationale} onChange={(e) => setRationale(e.target.value)} rows={2} /></Field>
       <div className="form-actions">
         {editable && <span className={`save-state ${state}`} role="status" aria-live="polite">
           {state === "saving" ? "Saving…" : state === "dirty" ? "Saving shortly…" : state === "needs-reason" ? "Add the reason it is not applicable to save" : state === "needs-grade" ? "Choose an evidence grade to save this score" : state === "error" ? "Not saved" : (resp.score !== null || resp.not_applicable || resp.rationale) ? "✓ Saved" : ""}
