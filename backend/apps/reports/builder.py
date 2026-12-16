@@ -375,15 +375,26 @@ def qualitative_section(doc, data):
 
 def _plate_image(p):
     """The stored photo, scaled down and re-encoded as JPEG. Re-encoding drops EXIF data, which can carry the GPS position and
-    the camera owner. None when the file is gone or is not an image."""
+    the camera owner. None when the file is gone, is not an image, has changed since the snapshot, or is no longer fit to print
+    (access tightened or scan status changed after approval): a report rebuilt from an old snapshot must not print it."""
+    import hashlib
     import io
 
     from django.core.files.storage import default_storage
     from PIL import Image, ImageOps
 
     try:
+        if p.get("id") is not None:
+            from apps.assessments.models import Evidence
+            from apps.assessments.services import plate_problem
+
+            ev = Evidence.objects.filter(pk=p["id"]).first()
+            if ev is None or not ev.plate or plate_problem(ev):
+                return None
         with default_storage.open(p["file_path"]) as fh:
             raw = fh.read()
+        if p.get("sha256") and hashlib.sha256(raw).hexdigest() != p["sha256"]:
+            return None
         im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
         im.thumbnail((1000, 1000))
         out = io.BytesIO()
@@ -399,8 +410,8 @@ def photo_plates_section(doc, data):
     if not rows:
         return
     doc.h1("Photographic plates")
-    doc.p("Photographs taken or collected during the assessment. Only images marked open are shown; none shows an identifiable person, "
-          "and no position data is printed.")
+    doc.p("Photographs taken or collected during the assessment. Only images marked open are shown, and the assessment team chose "
+          "each one as showing no identifiable person. No position data is printed.")
     missing = []
     for n, p in enumerate(rows, 1):
         jpg = _plate_image(p)
@@ -818,7 +829,7 @@ def site_register_section(doc, data):
               "enterprise's own maturity classification, shown beside the site it runs, and is not part of the programme index.")
         doc.table(["Site", "Enterprise assessment", "Classification", "EHI", "Open critical gaps"],
                   [[x["name"], x["enterprise"]["name"] + (" (name differs from the site: confirm the link)" if x["enterprise"]["name_mismatch"] else ""),
-                    x["enterprise"]["headline"] or "Not yet shown", f(x["enterprise"]["ehi"]) if x["enterprise"]["ehi"] is not None else "n/a",
+                    x["enterprise"]["headline"] or ("Not yet shown" if x["enterprise"].get("approved", True) else "Not yet approved"), f(x["enterprise"]["ehi"]) if x["enterprise"]["ehi"] is not None else "n/a",
                     ", ".join(x["enterprise"]["open_critical_gaps"]) or "None"] for x in linked])
         unlinked = [x["name"] for x in rows if not x.get("enterprise")]
         if unlinked:
@@ -833,13 +844,9 @@ def programme_context_section(doc, data):
     doc.h1("Programme context")
     doc.p("This business runs a host site of a wider programme. The programme's own register shows where that site stands; "
           "it is reported here so the enterprise findings can be read against it.")
-    doc.table(["Programme", "Site", "Status", "Authorisations", "Outstanding barriers"],
+    doc.table(["Programme", "Site", "Status", "Authorisations"],
               [[x["programme"], x["site"], x["activity"].title(),
-                "Complete" if x["authorised"] else "Missing: " + (", ".join(x["missing_authorisations"]) or "see register"),
-                ", ".join(x["barriers"]) or "None recorded"] for x in rows])
-    for x in rows:
-        if x["gating_issue"]:
-            doc.p(f"{x['site']}: {x['gating_issue']}")
+                "Complete" if x["authorised"] else "Missing: " + (", ".join(x["missing_authorisations"]) or "see register")] for x in rows])
 
 
 def authored_risks_section(doc, data):

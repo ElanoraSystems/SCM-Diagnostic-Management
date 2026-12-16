@@ -394,7 +394,7 @@ export const GLOSSARY: Record<string, { name: string; text: string }> = {
   EHI: { name: "Enterprise Health Index", text: "One overall score out of 100 for how mature the business is, built from every indicator that has been scored. Higher is healthier." },
   FRI: { name: "Funding Readiness Index", text: "A score for how ready the business is to receive funding. It looks at a smaller set of indicators that funders care about." },
   IPS: { name: "Intervention Priority Score", text: "A score that ranks recommended actions, so the most important ones come first. It is worked out from ratings such as importance, urgency and feasibility." },
-  VCAM: { name: "VCAM stages", text: "The staged plan that recommended actions are grouped into, from building capability (stage 2) through to improving performance (stage 5)." },
+  VCAM: { name: "VCAM (Value Acceleration Model) stages", text: "The Value Acceleration Model: the staged plan that recommended actions are grouped into, from building capability (stage 2) through to improving performance (stage 5)." },
   Gate: { name: "Funding gate", text: "A pass or fail test a business must meet before a funder can lawfully and prudently work with it, such as being registered or tax compliant. Gates sit outside the health score." },
   Indicator: { name: "Indicator", text: "One thing that is checked and scored from 0 to 5, for example 'Capability in financial management'. Each business area has six." },
   Domain: { name: "Domain (business area)", text: "One of the areas of the business that is assessed, such as finance or operations." },

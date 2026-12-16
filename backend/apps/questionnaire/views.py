@@ -2,7 +2,7 @@ from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed, NotFound
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response as R
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 
 from django.shortcuts import get_object_or_404
@@ -16,7 +16,19 @@ from .models import Invitation
 
 
 class OtpThrottle(AnonRateThrottle):
+    """A loose ceiling per address. Many participants can share one address (an office, a school, a mobile network)."""
     scope = "otp"
+
+
+class LinkThrottle(SimpleRateThrottle):
+    """The real limit follows the link, not the address: one participant's mistakes never lock out the others."""
+    scope = "otp_link"
+
+    def get_cache_key(self, request, view):
+        token = request.data.get("token") if hasattr(request.data, "get") else None
+        if not isinstance(token, str) or not token:
+            return None  # no link given: the per-address ceiling still applies
+        return self.cache_format % {"scope": self.scope, "ident": s._h(token)}
 
 
 class ParticipantAuth(BaseAuthentication):
@@ -45,7 +57,7 @@ class _Participant(APIView):
 class Start(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
-    throttle_classes = [OtpThrottle]
+    throttle_classes = [OtpThrottle, LinkThrottle]
 
     def post(self, request):
         session, error = s.start(request.data.get("token", ""), request.data.get("code", ""))

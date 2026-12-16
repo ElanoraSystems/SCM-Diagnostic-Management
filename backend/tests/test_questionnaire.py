@@ -201,3 +201,19 @@ def test_translations_are_used_only_where_entered_and_fall_back_to_english(world
     assert other["text"] == next(x for x in en["questions"] if x["id"] == other["id"])["text"]  # untranslated question stays English
     af = c.get("/api/p/questionnaire/?lang=af").json()
     assert next(x for x in af["questions"] if x["id"] == q.code)["text"] == next(x for x in en["questions"] if x["id"] == q.code)["text"]
+
+
+def test_the_start_limit_follows_the_link_not_the_address(world, eng, monkeypatch):
+    from django.core.cache import cache
+    from apps.questionnaire.views import LinkThrottle, OtpThrottle
+    cache.clear()
+    monkeypatch.setitem(LinkThrottle.THROTTLE_RATES, "otp_link", "3/hour")
+    monkeypatch.setitem(OtpThrottle.THROTTLE_RATES, "otp", "100/hour")
+    _, t1, c1 = invite(world, eng)
+    _, t2, c2 = invite(world, eng)
+    anon = APIClient()
+    for _ in range(3):
+        assert anon.post("/api/p/start/", {"token": t1, "code": c1}, format="json").status_code == 200
+    assert anon.post("/api/p/start/", {"token": t1, "code": c1}, format="json").status_code == 429  # this link is used up
+    assert anon.post("/api/p/start/", {"token": t2, "code": c2}, format="json").status_code == 200  # same address, other link
+    cache.clear()

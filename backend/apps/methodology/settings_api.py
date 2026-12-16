@@ -123,6 +123,32 @@ def _coerce(model, name, value):
     return "" if value is None else str(value).strip()
 
 
+def _clean_translations(tr):
+    """{"zu": {"text": "...", "options": {"value": "label"}}}. Every piece must be plain text of sensible length, because
+    a participant's screen renders it as is; empty languages and empty labels are dropped."""
+    import re
+
+    bad = ValidationError({"translations": 'Use {"zu": {"text": "...", "options": {"value": "label"}}}, with text only.'})
+    if tr is None:
+        return {}
+    if not isinstance(tr, dict) or len(tr) > 20:
+        raise bad
+    out = {}
+    for lang, v in tr.items():
+        if not (isinstance(lang, str) and re.fullmatch(r"[a-z]{2,8}", lang)) or not isinstance(v, dict) or set(v) - {"text", "options"}:
+            raise bad
+        text, opts = v.get("text", ""), v.get("options", {})
+        if not isinstance(text, str) or len(text) > 2000 or not isinstance(opts, dict) or len(opts) > 50:
+            raise bad
+        if not all(isinstance(k, str) and len(k) <= 100 and isinstance(x, str) and len(x) <= 300 for k, x in opts.items()):
+            raise bad
+        opts = {k: x.strip() for k, x in opts.items() if x.strip()}
+        if text.strip() or opts:
+            out[lang] = {"text": text.strip(), "options": opts}
+    return out
+
+
+
 def _check(spec_name, obj, version):
     """Rules beyond field types, per resource."""
     if spec_name == "indicators":
@@ -161,11 +187,7 @@ def _check(spec_name, obj, version):
             raise ValidationError({"indicator_code": "No indicator has that code in this version."})
         if not obj.text:
             raise ValidationError({"text": "The question needs text."})
-        tr = obj.translations if obj.translations is not None else {}
-        if not isinstance(tr, dict) or not all(isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("text", ""), str)
-                                               and isinstance(v.get("options", {}), dict) for k, v in tr.items()):
-            raise ValidationError({"translations": 'Use {"zu": {"text": "...", "options": {"value": "label"}}}.'})
-        obj.translations = {k: v for k, v in tr.items() if v.get("text") or v.get("options")}
+        obj.translations = _clean_translations(obj.translations)
     elif spec_name == "lookups" and obj.list_key not in LOOKUP_KEYS:
         raise ValidationError({"list_key": f"List must be one of {', '.join(sorted(LOOKUP_KEYS))}."})
     elif spec_name == "kpis":

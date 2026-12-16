@@ -78,3 +78,14 @@ def test_stakeholders_carry_a_role_per_action_and_gaps_are_flagged(world, eng):
     assert "Stakeholders and responsibilities" in text and "1 of 2 stakeholders have committed" in text and "Obtain the municipal waste permit (A)" in text
     old = {**data, "governance": {k: v for k, v in data["governance"].items() if k not in ("stakeholder", "responsibility_gaps")}}
     builder.full_report(old, False)
+
+
+def test_responsibility_gaps_ignore_case_spacing_and_follow_the_intervention():
+    from apps.delivery.services import responsibility_gaps
+    st = lambda t, rs: {"title": t, "status": "engaged", "responsibilities": rs}
+    r = lambda a, role, iv=None: {"action": a, "role": role, "intervention": iv}
+    assert responsibility_gaps([st("A", [r("Install weighbridge", "A")]), st("B", [r("install  weighbridge ", "R")])]) == []
+    # renamed intervention: the same intervention id still counts as one action
+    assert responsibility_gaps([st("A", [r("Old name", "A", 7)]), st("B", [r("New name", "R", 7)])]) == []
+    two = responsibility_gaps([st("A", [r("Permit", "A")]), st("B", [r("permit", "A")])])
+    assert len(two) == 1 and two[0]["problem"] == "More than one party is accountable"
