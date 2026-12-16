@@ -842,10 +842,12 @@ def hub_link(site, ent=None):
     ent = ent or site.enterprise
     if ent is None:
         return None
-    c = asvc.compute(ent)
+    # Only an approved assessment may put figures into a programme report. A draft's numbers are still moving.
+    approved = ent.status in (Status.APPROVED, Status.PUBLISHED)
+    c = asvc.compute(ent) if approved else {}
     a, names = _norm(site.host_site or site.name), {_norm(ent.name), _norm(ent.client.name)} - {""}
     mismatch = bool(a) and not any(a in n or n in a for n in names)
-    return {"id": ent.pk, "name": ent.name, "client": ent.client.name, "reference": ent.reference, "status": ent.status,
+    return {"id": ent.pk, "name": ent.name, "client": ent.client.name, "reference": ent.reference, "status": ent.status, "approved": approved,
             "ehi": c.get("ehi"), "headline": c.get("headline_display"), "fri_status": c.get("fri_status"),
             "open_critical_gaps": c.get("open_critical_gaps", []), "name_mismatch": mismatch}
 
@@ -858,16 +860,16 @@ def linkable_enterprises(eng):
 
 
 def programme_context(ent):
-    """What the programmes this enterprise's site belongs to say about it. Empty for a business no programme has linked."""
+    """Where the programmes this enterprise's site belongs to stand on it. Empty for a business no programme has linked.
+    The enterprise's reports go to its own client, so only the site's status and which authorisations are outstanding cross over;
+    the programme team's barriers and gating notes stay on the programme register."""
     out = []
     for x in ent.programme_links.select_related("engagement", "engagement__methodology"):
         cfg = site_config(x.engagement.methodology)
-        labels = {b["code"]: b["label"] for b in cfg["barriers"]}
         d = site_dict(x, cfg)
         out.append({"programme": x.engagement.name, "programme_id": x.engagement.pk, "site": x.name, "district": x.district,
                     "activity": x.activity, "authorised": d["authorised"], "inspected": x.inspected,
-                    "missing_authorisations": [a["label"] for a in cfg["authorisations"] if d["authorisations"][a["code"]]["status"] not in AUTH_DONE],
-                    "barriers": [labels.get(b, b) for b in x.barriers], "gating_issue": x.gating_issue})
+                    "missing_authorisations": [a["label"] for a in cfg["authorisations"] if d["authorisations"][a["code"]]["status"] not in AUTH_DONE]})
     return out
 
 
@@ -1095,14 +1097,18 @@ def governance_pack(eng):
 
 def responsibility_gaps(stakeholders):
     """Every action needs exactly one accountable party. Returns the actions that have none, or more than one."""
-    held = {}
+    held, names = {}, {}
     for st in stakeholders:
         if st["status"] == "withdrawn":
             continue
         for r in st["responsibilities"]:
-            held.setdefault(r["action"], []).append((st["title"], r["role"]))
+            # one action is one intervention where the row is linked to one, else the same words ignoring case and spacing
+            key = ("iv", r["intervention"]) if r.get("intervention") else ("t", " ".join(r["action"].casefold().split()))
+            names.setdefault(key, r["action"])
+            held.setdefault(key, []).append((st["title"], r["role"]))
     gaps = []
-    for action, rows in held.items():
+    for key, rows in held.items():
+        action = names[key]
         owners = [n for n, role in rows if role == "A"]
         if len(owners) != 1:
             gaps.append({"action": action, "accountable": owners, "problem": "No one is accountable" if not owners else "More than one party is accountable"})

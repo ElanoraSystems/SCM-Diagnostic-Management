@@ -283,7 +283,7 @@ export function ProgrammeSites({ eng }: { eng: any }) {
             {editable ? <select aria-label={`Enterprise assessment for ${r.name}`} value={r.enterprise?.id ?? ""} onChange={(e) => patch(r.id, { enterprise: e.target.value ? Number(e.target.value) : null })}>
               <option value="">None linked</option>{linkable.filter((l) => !l.linked || l.id === r.enterprise?.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select> : (r.enterprise ? r.enterprise.name : "—")}
-            {r.enterprise && <div><small>{r.enterprise.headline ?? "No classification yet"}{r.enterprise.ehi != null ? ` · EHI ${r.enterprise.ehi}` : ""}</small>{r.enterprise.name_mismatch && <Badge tone="amber">Name differs: confirm</Badge>}</div>}
+            {r.enterprise && <div><small>{r.enterprise.headline ?? (r.enterprise.approved === false ? "Assessment not yet approved" : "No classification yet")}{r.enterprise.ehi != null ? ` · EHI ${r.enterprise.ehi}` : ""}</small>{r.enterprise.name_mismatch && <Badge tone="amber">Name differs: confirm</Badge>}</div>}
           </span>,
           editable ? <input aria-label={`${r.name} inspected`} type="checkbox" checked={r.inspected} onChange={(e) => patch(r.id, { inspected: e.target.checked })} /> : (r.inspected ? "Yes" : "No"),
           editable ? <button className="link" onClick={() => remove(r)}>Delete</button> : "",

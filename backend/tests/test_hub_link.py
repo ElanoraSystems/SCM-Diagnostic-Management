@@ -53,5 +53,16 @@ def test_link_reaches_programme_and_enterprise_reports(world, eng):
     assert ent["programme_context"][0]["programme"] == p["name"] and ent["programme_context"][0]["missing_authorisations"]
     doc = builder.full_report(ent, False)
     assert "Programme context" in [b["text"] for b in doc.blocks if b["t"] == "h1"]
-    assert "Waiting for the municipal permit." in " ".join(str(b) for b in doc.blocks)
+    text = " ".join(str(b) for b in doc.blocks)
+    assert "Waiting for the municipal permit." not in text and "permits" not in ent["programme_context"][0].get("barriers", [])
+    assert "gating_issue" not in ent["programme_context"][0]
     assert a.get(u(p, "programme-sites/")).json()["rollup"]["linked"][0]["headline"] == ent["calc"]["headline_display"]
+
+
+def test_a_draft_enterprise_shows_no_figures_in_the_programme(world, eng):
+    score_all(world.assessor, eng["id"])
+    p = mk(world).json()
+    a = api(world.assessor)
+    site = a.post(u(p, "programme-sites/"), {"name": "Acme Recyclers"}, format="json").json()
+    link = a.patch(u(p, f"programme-sites/{site['id']}/"), {"enterprise": eng["id"]}, format="json").json()["enterprise"]
+    assert link["approved"] is False and link["ehi"] is None and link["headline"] is None

@@ -220,6 +220,9 @@ def test_question_translations_are_validated_and_saved_through_settings(world):
     base = {"code": "Z2.t", "part": "A", "section": "A1", "type": "choice", "text": "Pick", "options": [["a", "A"]]}
     assert c.post("/api/settings/questions/", {**base, "translations": "zulu"}, format="json").status_code == 400
     assert c.post("/api/settings/questions/", {**base, "translations": {"zu": {"options": ["a"]}}}, format="json").status_code == 400
+    for bad in ({"zu": {"text": "x", "options": {"a": {"x": 1}}}}, {"zu": {"text": "x", "options": {"a": 5}}}, {"zu": {"text": 5}},
+                {"ZU!": {"text": "x"}}, {"zu": {"text": "x", "extra": 1}}, {"zu": {"text": "x" * 2001}}):
+        assert c.post("/api/settings/questions/", {**base, "translations": bad}, format="json").status_code == 400, bad
     ok = c.post("/api/settings/questions/", {**base, "translations": {"zu": {"text": "Khetha", "options": {"a": "A (zu)"}}, "xh": {}}}, format="json")
     assert ok.status_code == 201, ok.content
     assert ok.json()["translations"] == {"zu": {"text": "Khetha", "options": {"a": "A (zu)"}}}  # empty languages are dropped

@@ -72,3 +72,16 @@ def test_a_photo_made_confidential_after_choosing_drops_out(world, eng):
     from apps.assessments.services import photo_plates
     from apps.assessments.models import Engagement
     assert photo_plates(Engagement.objects.get(pk=eng["id"])) == []
+
+
+def test_an_old_snapshot_does_not_print_a_photo_that_changed_or_was_restricted(world, eng):
+    from apps.assessments.models import Evidence
+    from apps.reports import builder
+    a = api(world.assessor)
+    pid = up(a, eng, plate="true").json()["id"]
+    ev = Evidence.objects.get(pk=pid)
+    row = {"id": pid, "title": "t", "caption": "c", "source": "", "date": "", "location": "", "file_path": ev.file_path, "sha256": ev.sha256}
+    assert builder._plate_image(row) is not None
+    assert builder._plate_image({**row, "sha256": "0" * 64}) is None  # file differs from what was approved
+    Evidence.objects.filter(pk=pid).update(access="confidential")
+    assert builder._plate_image(row) is None
