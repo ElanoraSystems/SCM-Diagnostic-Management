@@ -158,3 +158,55 @@ def test_an_unused_organisation_can_be_deleted_but_one_in_use_cannot(world, doc_
     other = Organisation.objects.create(name="Other Firm", kind="consultancy")
     theirs = Organisation.objects.create(name="Their Client", kind="client", parent=other)
     assert c.delete(f"/api/organisations/{theirs.pk}/").status_code == 404  # another consultancy's record
+
+
+def test_a_user_edits_their_profile_but_not_username_role_or_a_taken_email(world):
+    c = api(world.assessor)
+    r = c.patch("/api/auth/profile/", {"first_name": "Ann", "last_name": "Lee", "email": "ann.new@x.test",
+                                       "role": "methodology_admin", "username": "root"}, format="json")
+    assert r.status_code == 200 and r.json()["email"] == "ann.new@x.test"
+    world.assessor.refresh_from_db()
+    assert (world.assessor.first_name, world.assessor.role, world.assessor.username) == ("Ann", "assessor", "ann")
+    assert c.patch("/api/auth/profile/", {"email": "rev@x.test"}, format="json").status_code == 400  # someone else's
+    assert c.patch("/api/auth/profile/", {"email": "not-an-email"}, format="json").status_code == 400
+    assert APIClient().get("/api/auth/profile/").status_code in (401, 403)
+
+
+def test_change_password_needs_the_current_one_and_a_strong_new_one(world):
+    c = APIClient()
+    assert c.login(username="ann", password="pw-12345-xyz")
+    url = "/api/auth/change-password/"
+    assert c.post(url, {"current_password": "wrong", "new_password": "Str0ng-Pass-9x!"}, format="json").status_code == 400
+    assert c.post(url, {"current_password": "pw-12345-xyz", "new_password": "12345678"}, format="json").status_code == 400
+    assert c.post(url, {"current_password": "pw-12345-xyz", "new_password": "pw-12345-xyz"}, format="json").status_code == 400
+    assert c.post(url, {"current_password": "pw-12345-xyz", "new_password": "Str0ng-Pass-9x!"}, format="json").status_code == 204
+    assert User.objects.get(username="ann").check_password("Str0ng-Pass-9x!")
+    assert c.get("/api/auth/me/").json()["username"] == "ann"  # this session stays signed in
+
+
+def test_forgot_password_emails_a_one_time_link_and_never_reveals_who_exists(world):
+    anon = APIClient()
+    n = len(mail.outbox)
+    assert anon.post("/api/auth/forgot-password/", {"identifier": "nobody"}, format="json").status_code == 204
+    assert len(mail.outbox) == n
+    assert anon.post("/api/auth/forgot-password/", {"identifier": "ANN@x.test"}, format="json").status_code == 204
+    assert mail.outbox[-1].to == ["ann@x.test"] and "Reset your" in mail.outbox[-1].subject
+    uid, token = link_from_mail()
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": token, "password": "Str0ng-Pass-9x!"}, format="json").status_code == 204
+    assert anon.post("/api/auth/set-password/", {"uid": uid, "token": token, "password": "An0ther-Pass-7y!"}, format="json").status_code == 400
+    world.assessor.is_active = False
+    world.assessor.save()
+    n = len(mail.outbox)
+    anon.post("/api/auth/forgot-password/", {"identifier": "ann"}, format="json")
+    assert len(mail.outbox) == n  # deactivated accounts get nothing
+
+
+def test_create_user_command_makes_admin_logins_once(world):
+    from django.core.management import call_command
+    call_command("create_user", "a@x.test", "b@x.test", "--password", "Str0ng-Pass-9x!")
+    u = User.objects.get(username="a@x.test")
+    assert u.role == "methodology_admin" and u.organisation == world.scm and u.check_password("Str0ng-Pass-9x!")
+    call_command("create_user", "a@x.test", "--password", "An0ther-Pass-7y!")
+    assert User.objects.get(username="a@x.test").check_password("Str0ng-Pass-9x!")  # not changed without --reset
+    call_command("create_user", "a@x.test", "--password", "An0ther-Pass-7y!", "--reset")
+    assert User.objects.get(username="a@x.test").check_password("An0ther-Pass-7y!")

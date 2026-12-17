@@ -8,6 +8,7 @@ import Risk from "./pages/Risk";
 import Delivery from "./pages/Delivery";
 import Engagements from "./pages/Engagements";
 import Invitations from "./pages/Invitations";
+import Account from "./pages/Account";
 import Login from "./pages/Login";
 import Participant from "./pages/Participant";
 import Portfolio from "./pages/Portfolio";
@@ -20,7 +21,7 @@ import Help from "./pages/Help";
 import { Alert, Avatar, Badge, EmptyState, Me, Skeleton, Stepper, Tabs, can, isStaff, statusTone, toast, statusLabel, useDirtyGuard, useGuided, GLOSSARY } from "./ui";
 import type { TabState } from "./ui";
 
-type User = { id: number; username: string; role: string; organisation: { id: number; name: string; kind: string } | null };
+type User = { id: number; username: string; role: string; email?: string; first_name?: string; last_name?: string; organisation: { id: number; name: string; kind: string } | null };
 
 function useHash() {
   const [h, setH] = useState(window.location.hash.slice(1) || "/");
@@ -33,7 +34,7 @@ function useHash() {
 }
 
 const PAGE_TITLE: Record<string, string> = { questionnaire: "Participants", workspace: "Scoring", dashboard: "Dashboard", risk: "Risk heat map", actions: "Action plan", delivery: "Detailed findings", review: "Review and approval", reports: "Reports" };
-const ROUTE_TITLE = (r: string) => r.startsWith("/portfolio") ? "Portfolio" : r.startsWith("/settings") ? "Settings" : r.startsWith("/e/") ? "" : "Engagements";
+const ROUTE_TITLE = (r: string) => r.startsWith("/portfolio") ? "Portfolio" : r.startsWith("/settings") ? "Settings" : r === "/account" ? "My account" : r.startsWith("/e/") ? "" : "Engagements";
 
 const titleCase = (s: string) => s.replace(/_/g, " ");
 
@@ -100,7 +101,7 @@ export default function App() {
     ["/help", "Help and glossary", "info", true],
   ];
   const st = route.match(/^\/settings(?:\/(\w+))?/);
-  const known = !!m || !!st || ["/", "/portfolio", "/help"].includes(route);
+  const known = !!m || !!st || ["/", "/portfolio", "/help", "/account"].includes(route);
   return (
     <div className="shell">
       <a href="#content" className="skip">Skip to content</a>
@@ -113,8 +114,10 @@ export default function App() {
         })}
         <button className="nav-item search-btn" onClick={() => window.dispatchEvent(new Event("scm-search"))}><Icon name="search" size={19} />Search <kbd>Ctrl K</kbd></button>
         <div className="sidebar-foot">
-          <Avatar name={me.username} />
-          <span className="who"><strong>{me.username}</strong><small>{titleCase(me.role) || "no role"}</small></span>
+          <a href="#/account" className="who-link" title="My account: profile and password" aria-label="My account">
+            <Avatar name={me.username} />
+            <span className="who"><strong>{me.username}</strong><small>{titleCase(me.role) || "no role"}</small></span>
+          </a>
           <button className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out"><Icon name="logout" size={18} /></button>
         </div>
       </aside>
@@ -127,7 +130,7 @@ export default function App() {
         </header>
         <main id="content" className="content">
           <div className="page-enter" key={route.split("/").slice(0, 4).join("/")}>
-            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route === "/help" ? <Help /> : route.startsWith("/portfolio") ? (isStaff() ? <Portfolio /> : <section className="card"><EmptyState icon="lock" title="Portfolio is for the consulting team" text="Open one of your engagements from the list instead." action={<a href="#/"><button>Back to engagements</button></a>} /></section>) : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
+            {m ? <EngagementPage id={m[1]} tab={m[2]} /> : route === "/account" ? <Account me={me} onSaved={(u) => adopt({ ...me, ...u })} /> : route === "/help" ? <Help /> : route.startsWith("/portfolio") ? (isStaff() ? <Portfolio /> : <section className="card"><EmptyState icon="lock" title="Portfolio is for the consulting team" text="Open one of your engagements from the list instead." action={<a href="#/"><button>Back to engagements</button></a>} /></section>) : st ? (leadish ? <Settings tab={st[1]} onTab={(t) => (window.location.hash = `/settings/${t}`)} /> : <section className="card"><EmptyState icon="lock" title="Settings are for administrators" text="Ask an engagement lead or methodology administrator." /></section>) : known ? <Engagements /> : (
               <section className="card"><EmptyState icon="search" title="Page not found" text="That address does not exist." action={<a href="#/"><button>Back to engagements</button></a>} /></section>
             )}
           </div>

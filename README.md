@@ -40,8 +40,10 @@ Local development needs none of this: `manage.py` keeps DEBUG on by default.
 `python manage.py seed_demo` creates seven fictional clients (published to draft, plus a Rapid Screen) with scores, evidence,
 findings, interventions, reports and questionnaire submissions. It runs freely in development (`DJANGO_DEBUG=1`, password
 `demo-pass-2026` or `DEMO_PASSWORD`). On a deployment it needs `SEED_DEMO_DATA=1` and your own strong `DEMO_PASSWORD`, and it
-refuses if the database holds any engagement that is not demo data (`SEED_DEMO_DATA=force` overrides that for a disposable test database). Demo data cannot be deleted afterwards (approved snapshots
-are protected), so put it on a separate demo database, never next to real client records. The Blueprint runs it on start-up
+refuses if the database holds any engagement that is not demo data (`SEED_DEMO_DATA=force` overrides that for a disposable test database). Approved snapshots are protected in normal use, so prefer a separate demo database; to clear it later, run
+`python manage.py backup_db`, then `python manage.py purge_demo` (dry run) and `purge_demo --yes`. That removes the sample
+engagements, their sample client companies and the dummy logins, and never touches the methodology. Unset `SEED_DEMO_DATA` and
+`DEMO_PASSWORD` first or it is seeded again at the next start. The Blueprint runs it on start-up
 when `SEED_DEMO_DATA=1`; it is idempotent.
 
 ### Deploying on Render

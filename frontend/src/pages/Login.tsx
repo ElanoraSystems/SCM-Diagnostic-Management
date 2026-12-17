@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 
+import { api } from "../api";
 import { Icon } from "../icons";
 
 /** Deterministic mini "heatmap" that echoes the product: scores 0-5 appearing cell by cell. */
@@ -16,6 +17,17 @@ export default function Login({ onLogin, backend, notice }: { onLogin: (u: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [shaking, setShaking] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function sendReset(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const id = String(new FormData(e.currentTarget).get("identifier") ?? "").trim();
+    setBusy(true); setError("");
+    try { await api("auth/forgot-password/", { body: { identifier: id } }); setSent(true); }
+    catch (err: any) { setError(err.status === 429 ? "Too many requests. Please wait a while and try again." : "Cannot reach the server. Check your connection."); }
+    setBusy(false);
+  }
   useEffect(() => { document.title = "Sign in · SCM Diagnostic System"; }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -61,6 +73,31 @@ export default function Login({ onLogin, backend, notice }: { onLogin: (u: strin
       <main className="login-panel">
         <div className="login-card rise" style={{ ["--d" as any]: "100ms" }}>
           <img src="/scm-logo.png" alt="SCM Management Consulting" className="login-logo" />
+          {forgot ? (
+            <>
+              <h2>Reset your password</h2>
+              {sent ? (
+                <>
+                  <p className="alert info">If that account exists and has an email address, a reset link is on its way. It works once and expires in a few days.</p>
+                  <button type="button" className="btn-primary wide" onClick={() => { setForgot(false); setSent(false); }}>Back to sign in</button>
+                </>
+              ) : (
+                <>
+                  <p className="muted">Enter your username or email and we will send you a link to choose a new password.</p>
+                  <form onSubmit={sendReset}>
+                    <label className="input-wrap">
+                      <span>Username or email</span>
+                      <div className="input-icon"><Icon name="user" size={18} /><input name="identifier" autoFocus required autoComplete="username" /></div>
+                    </label>
+                    {error && <p className="alert" role="alert"><Icon name="alert" size={16} /> {error}</p>}
+                    <button type="submit" className={`btn-primary wide ${busy ? "loading" : ""}`} disabled={busy}>{busy ? "Sending…" : "Send reset link"}</button>
+                  </form>
+                  <p className="login-help"><a href="#/" onClick={(e) => { e.preventDefault(); setForgot(false); setError(""); }}>Back to sign in</a></p>
+                </>
+              )}
+            </>
+          ) : (
+            <>
           <h2>Welcome back</h2>
           <p className="muted">Sign in to continue to your workspace.</p>
           {notice && <p className="alert info">{notice}</p>}
@@ -80,10 +117,13 @@ export default function Login({ onLogin, backend, notice }: { onLogin: (u: strin
               </div>
             </label>
             {error && <p className="alert" role="alert"><Icon name="alert" size={16} /> {error}</p>}
+            <p className="forgot-row"><a href="#/" onClick={(e) => { e.preventDefault(); setForgot(true); setError(""); }}>Forgot your password?</a></p>
             <button type="submit" className={`btn-primary wide ${busy ? "loading" : ""}`} disabled={busy}>
               {busy ? "Signing in…" : <>Sign in <Icon name="arrowRight" size={18} /></>}
             </button>
           </form>
+            </>
+          )}
           <p className="login-help">Need access? Ask your engagement lead to invite you.</p>
           <p className={`status-dot ${backend}`}><span /> {backend === "ok" ? "All systems operational" : backend === "down" ? "Cannot reach the server" : "Checking connection…"}</p>
         </div>
