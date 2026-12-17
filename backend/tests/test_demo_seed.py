@@ -127,3 +127,27 @@ def test_paper_form_is_keyed_in_with_unknowns(world, monkeypatch):
     n = Engagement.objects.count()
     call_command("seed_demo")  # idempotent
     assert Engagement.objects.count() == n and ResponseSet.objects.filter(invitation__engagement=eng).count() == 1
+
+
+def test_purge_demo_removes_samples_and_dummy_logins_but_keeps_methodology_and_real_data(world, eng, monkeypatch, doc_table):
+    from apps.assessments.models import Snapshot
+    from apps.methodology.models import Indicator, MethodologyVersion
+    monkeypatch.setenv("SEED_DEMO_DATA", "force")
+    monkeypatch.setenv("DEMO_PASSWORD", STRONG)
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_USERNAME", "admin_m")
+    User.objects.create_user("real_admin", password="pw-12345-xyz", role="methodology_admin", organisation=world.scm)
+    call_command("seed_demo")
+    assert Snapshot.objects.exists()
+    indicators, versions, real = Indicator.objects.count(), MethodologyVersion.objects.count(), Engagement.objects.filter(pk=eng["id"]).exists()
+
+    call_command("purge_demo")  # dry run changes nothing
+    assert User.objects.filter(username="lee").exists() and Snapshot.objects.exists()
+
+    call_command("purge_demo", "--yes")
+    assert not User.objects.filter(username__in=["lee", "ann", "rev", "client_view", "client_edit", "funder_view"]).exists()
+    assert User.objects.filter(username="admin_m").exists() and User.objects.filter(username="real_admin").exists()
+    assert not Snapshot.objects.filter(engagement__name__startswith="Demo").exists()
+    assert Engagement.objects.filter(pk=eng["id"]).exists() == real
+    assert not User.objects.filter(username__startswith="view_").exists()
+    assert Indicator.objects.count() == indicators and MethodologyVersion.objects.count() == versions
+    assert not Organisation.objects.filter(name__startswith="Karoo").exists()  # sample client gone; a company a real engagement uses stays
