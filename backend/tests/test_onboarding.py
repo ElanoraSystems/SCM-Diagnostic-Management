@@ -199,3 +199,14 @@ def test_forgot_password_emails_a_one_time_link_and_never_reveals_who_exists(wor
     n = len(mail.outbox)
     anon.post("/api/auth/forgot-password/", {"identifier": "ann"}, format="json")
     assert len(mail.outbox) == n  # deactivated accounts get nothing
+
+
+def test_create_user_command_makes_admin_logins_once(world):
+    from django.core.management import call_command
+    call_command("create_user", "a@x.test", "b@x.test", "--password", "Str0ng-Pass-9x!")
+    u = User.objects.get(username="a@x.test")
+    assert u.role == "methodology_admin" and u.organisation == world.scm and u.check_password("Str0ng-Pass-9x!")
+    call_command("create_user", "a@x.test", "--password", "An0ther-Pass-7y!")
+    assert User.objects.get(username="a@x.test").check_password("Str0ng-Pass-9x!")  # not changed without --reset
+    call_command("create_user", "a@x.test", "--password", "An0ther-Pass-7y!", "--reset")
+    assert User.objects.get(username="a@x.test").check_password("An0ther-Pass-7y!")
