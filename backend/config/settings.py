@@ -105,7 +105,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "EXCEPTION_HANDLER": "apps.core.exceptions.handler",
-    "DEFAULT_THROTTLE_RATES": {"login": "20/hour", "otp": "300/hour", "otp_link": "30/hour"},
+    "DEFAULT_THROTTLE_RATES": {"login": "20/hour", "forgot": "10/hour", "pwchange": "20/hour", "otp": "300/hour", "otp_link": "30/hour"},
 }
 
 # Participant links and one-time codes (M18). Console email in development; set EMAIL_HOST etc. in production.

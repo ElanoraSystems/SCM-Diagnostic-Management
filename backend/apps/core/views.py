@@ -17,6 +17,9 @@ def _me(user):
         "id": user.pk,
         "username": user.username,
         "role": user.role,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
         "organisation": {"id": org.pk, "name": org.name, "kind": org.kind} if org else None,
     }
 
