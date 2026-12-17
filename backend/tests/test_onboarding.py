@@ -143,7 +143,7 @@ def test_resend_link_works(world):
     assert c.post(f"/api/users/{created['id']}/").status_code == 204 and len(mail.outbox) == n + 1
 
 
-def test_an_unused_organisation_can_be_deleted_but_one_in_use_cannot(world):
+def test_an_unused_organisation_can_be_deleted_but_one_in_use_cannot(world, doc_table):
     from apps.core.models import AuditLog
     c = api(world.lead)
     mistake = c.post("/api/organisations/", {"name": "Added by mistake", "kind": "client"}, format="json").json()
