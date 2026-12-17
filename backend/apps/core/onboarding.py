@@ -7,7 +7,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from django.shortcuts import get_object_or_404
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -95,6 +95,21 @@ class OrganisationOne(APIView):
         o.save()
         AuditLog.record(request.user, "update_organisation", o, {"name": name, "kind": kind})
         return Response(org_dict(o) | org_usage(o))
+
+    def delete(self, request, oid):
+        """Only a company or funder nothing depends on can be removed; otherwise its people and engagements come first."""
+        require_role(request.user, *ADMIN_ROLES)
+        o = get_object_or_404(Organisation, pk=oid, parent=request.user.organisation)
+        use = org_usage(o)
+        if use["people"] or use["engagements"]:
+            raise ValidationError({"detail": f"{o.name} has {use['people']} people and {use['engagements']} engagements, so it cannot be "
+                                             "deleted. Deactivate its people instead; engagements are kept as the record."})
+        AuditLog.record(request.user, "delete_organisation", o, {"name": o.name, "kind": o.kind})
+        try:
+            o.delete()
+        except ProtectedError:
+            raise ValidationError({"detail": f"{o.name} is still referenced by other records, so it cannot be deleted."})
+        return Response(status=204)
 
 
 class Users(APIView):

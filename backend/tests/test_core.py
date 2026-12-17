@@ -2,12 +2,12 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import connection, models
+from django.db import connection
 from django.test import Client
 
 from apps.core.models import AuditLog, FileBlob, Organisation, User
 from apps.core.storage import DatabaseStorage
-from apps.core.tenancy import TenantModel
+from tests.doc_model import Doc
 
 pytestmark = pytest.mark.django_db
 
@@ -35,27 +35,6 @@ def test_storage_rejects_oversize(settings):
 
 
 # ---- tenancy ----------------------------------------------------------------
-class Doc(TenantModel):
-    title = models.CharField(max_length=20)
-
-    class Meta:
-        app_label = "core"
-
-
-@pytest.fixture
-def doc_table(db):
-    if connection.vendor == "sqlite":
-        # SQLite's schema editor refuses to run inside the test transaction while foreign keys are enforced
-        with connection.cursor() as c:
-            c.execute("CREATE TABLE core_doc (id integer PRIMARY KEY AUTOINCREMENT, tenant_id bigint NOT NULL "
-                      "REFERENCES core_organisation (id), client_id bigint NULL REFERENCES core_organisation (id), "
-                      "title varchar(20) NOT NULL)")
-    else:
-        with connection.schema_editor() as editor:
-            editor.create_model(Doc)
-    # no drop: Postgres DDL is transactional, so the test rollback removes the table
-
-
 def test_tenant_scoping(doc_table):
     scm = Organisation.objects.create(name="SCM", kind="consultancy")
     other = Organisation.objects.create(name="Other Consulting", kind="consultancy")
