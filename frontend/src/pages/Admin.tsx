@@ -93,6 +93,12 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
     if (!d.organisation) delete d.organisation;
     await act.run(() => api("users/", { body: d }).then(() => { fm.reset(); setOrgId(""); users.reload(); }), "Invitation emailed");
   }
+  const [editing, setEditing] = useState<any>(null);
+  async function saveEdit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.currentTarget).entries());
+    await act.run(() => api(`users/${editing.id}/`, { method: "PATCH", body: d }).then(() => { setEditing(null); users.reload(); }), "User updated");
+  }
   const patch = (id: number, body: any) => act.run(() => api(`users/${id}/`, { method: "PATCH", body }).then(users.reload));
   return (
     <section className="card">
@@ -112,6 +118,15 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
         <div><button disabled={act.busy}>Invite</button> <span className="muted">{act.note}</span></div>
       </form>
       <Alert>{act.error || users.error}</Alert>
+      {editing && (
+        <form className="grid4 edit-user" onSubmit={saveEdit} key={editing.id}>
+          <Field label="Username"><input name="username" defaultValue={editing.username} required /></Field>
+          <Field label="Email"><input name="email" type="email" defaultValue={editing.email} /></Field>
+          <Field label="First name"><input name="first_name" defaultValue={editing.first_name ?? ""} /></Field>
+          <Field label="Last name"><input name="last_name" defaultValue={editing.last_name ?? ""} /></Field>
+          <div><button disabled={act.busy}>Save {editing.username}</button> <button type="button" className="link" onClick={() => setEditing(null)}>Cancel</button></div>
+        </form>
+      )}
       <div className="toolbar">
         <input aria-label="Search people" placeholder="Search by username or email" value={userQ} onChange={(e) => setUserQ(e.target.value)} style={{ maxWidth: 280 }} />
         <label className="sort-by">Role
@@ -130,8 +145,9 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
           </select>,
           <span>{u.is_active ? <Badge tone="green">active</Badge> : <Badge tone="red">deactivated</Badge>} {!u.has_password && <Badge tone="amber">invite pending</Badge>}</span>,
           <span>
+            <button className="link" onClick={() => setEditing(u)}>Edit</button>{" "}
             <button className="link" onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? "Deactivate" : "Reactivate"}</button>{" "}
-            {!u.has_password && <button className="link" onClick={() => act.run(() => api(`users/${u.id}/`, { method: "POST" }), "Link resent")}>Resend link</button>}
+            {u.email && <button className="link" onClick={() => act.run(() => api(`users/${u.id}/`, { method: "POST" }), "Link emailed")}>{u.has_password ? "Send reset link" : "Resend link"}</button>}
           </span>,
         ])}
       />
