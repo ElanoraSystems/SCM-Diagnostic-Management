@@ -36,7 +36,8 @@ def org_usage(o):
 
 
 def user_dict(u):
-    return {"id": u.pk, "username": u.username, "email": u.email, "role": u.role, "is_active": u.is_active,
+    return {"id": u.pk, "username": u.username, "email": u.email, "first_name": u.first_name, "last_name": u.last_name,
+            "role": u.role, "is_active": u.is_active,
             "organisation": org_dict(u.organisation) if u.organisation else None,
             "has_password": u.has_usable_password()}
 
@@ -152,6 +153,28 @@ class UserOne(APIView):
             if u.pk == request.user.pk and not request.data["is_active"]:
                 raise ValidationError({"detail": "You cannot deactivate your own account."})
             u.is_active = bool(request.data["is_active"])
+        errors = {}
+        if "username" in request.data:
+            name = v.text(request.data["username"], "username", 150)
+            if not v.USERNAME.fullmatch(name):
+                errors["username"] = "Use letters, numbers and . @ + - _ only (no spaces)."
+            elif User.objects.filter(username__iexact=name).exclude(pk=u.pk).exists():
+                errors["username"] = "That username is taken."
+            else:
+                u.username = name
+        if "email" in request.data:
+            email = v.text(request.data["email"], "email", 254)
+            if email and not v.EMAIL.fullmatch(email):
+                errors["email"] = "Enter a valid email address."
+            elif email and User.objects.filter(email__iexact=email).exclude(pk=u.pk).exists():
+                errors["email"] = "Another account already uses this email address."
+            else:
+                u.email = email
+        for f in ("first_name", "last_name"):
+            if f in request.data:
+                u.__dict__[f] = v.text(request.data[f], f, 150)
+        if errors:
+            raise ValidationError(errors)
         if "role" in request.data:
             if u.pk == request.user.pk and request.data["role"] != u.role:
                 raise ValidationError({"role": "You cannot change your own role. Ask another administrator."})
