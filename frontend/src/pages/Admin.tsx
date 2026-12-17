@@ -10,12 +10,17 @@ const ROLES: Record<string, [string, string][]> = {
 };
 
 /** Clients, funders, people and funder access: sections of the Settings page. */
-export function OrganisationsAndPeople() {
+export function Companies() {
+  const orgs = useLoad<any[]>("organisations/");
+  return <Orgs orgs={orgs} />;
+}
+
+/** Who can sign in, as what, and which funders see which engagement. */
+export function UsersAndAccess() {
   const orgs = useLoad<any[]>("organisations/");
   const users = useLoad<any[]>("users/");
   return (
     <>
-      <Orgs orgs={orgs} />
       <People orgs={orgs.data ?? []} users={users} />
       <FunderAccess funders={(orgs.data ?? []).filter((o) => o.kind === "funder")} />
     </>
@@ -40,6 +45,11 @@ function Orgs({ orgs }: { orgs: ReturnType<typeof useLoad<any[]>> }) {
       act.run(() => api(`organisations/${o.id}/`, { method: "PATCH", body }).then(orgs.reload), `${o.name} is now a ${to}`);
     }
   };
+  const remove = async (o: any) => {
+    if (await confirmBox(`Delete ${o.name}?`, "This cannot be undone. It is allowed only because no people or engagements belong to it.")) {
+      act.run(() => api(`organisations/${o.id}/`, { method: "DELETE" }).then(orgs.reload), `${o.name} deleted`);
+    }
+  };
   return (
     <section className="card">
       <h2>Client companies and funders</h2>
@@ -59,6 +69,9 @@ function Orgs({ orgs }: { orgs: ReturnType<typeof useLoad<any[]>> }) {
           <span className="cell-actions">
             <button className="link" onClick={() => rename(o)}>Rename</button>
             {o.people === 0 && o.engagements === 0 && <button className="link" onClick={() => retype(o)}>Make {o.kind === "client" ? "funder" : "client"}</button>}
+            {o.people === 0 && o.engagements === 0
+              ? <button className="link danger-link" onClick={() => remove(o)}>Delete</button>
+              : <span className="muted" title="Companies with people or engagements are kept as the record. Deactivate their people instead.">In use</span>}
           </span>,
         ])}
       />
@@ -83,7 +96,8 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
   const patch = (id: number, body: any) => act.run(() => api(`users/${id}/`, { method: "PATCH", body }).then(users.reload));
   return (
     <section className="card">
-      <h2>People</h2>
+      <h2>Users and access</h2>
+      <p className="muted">Invite someone and choose their role. They get an emailed link and set their own password. A user is never deleted, so the record of who did what stays whole: deactivate to remove access, reactivate to restore it.</p>
       <form className="grid4" onSubmit={add}>
         <Field label="Username"><input name="username" required /></Field>
         <Field label="Email"><input name="email" type="email" required /></Field>
@@ -110,7 +124,10 @@ function People({ orgs, users }: { orgs: any[]; users: ReturnType<typeof useLoad
       <Table
         head={["Username", "Email", "Organisation", "Role", "Status", ""]}
         rows={(users.data ?? []).filter((u) => (!roleF || u.role === roleF) && (!userQ || `${u.username} ${u.email}`.toLowerCase().includes(userQ.toLowerCase()))).map((u) => [
-          <span className="clip" title={u.username}>{u.username}</span>, <span className="clip" title={u.email}>{u.email || "—"}</span>, u.organisation?.name ?? "—", (u.role || "no role").replace(/_/g, " ").replace(/^./, (c: string) => c.toUpperCase()),
+          <span className="clip" title={u.username}>{u.username}</span>, <span className="clip" title={u.email}>{u.email || "—"}</span>, u.organisation?.name ?? "—", <select aria-label={`Role of ${u.username}`} className="role-pick" value={u.role || ""} onChange={(e) => patch(u.id, { role: e.target.value })}>
+            {!u.role && <option value="">No role</option>}
+            {(ROLES[u.organisation?.kind ?? "consultancy"] ?? []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>,
           <span>{u.is_active ? <Badge tone="green">active</Badge> : <Badge tone="red">deactivated</Badge>} {!u.has_password && <Badge tone="amber">invite pending</Badge>}</span>,
           <span>
             <button className="link" onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? "Deactivate" : "Reactivate"}</button>{" "}

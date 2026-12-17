@@ -141,3 +141,20 @@ def test_resend_link_works(world):
                      format="json").json()
     n = len(mail.outbox)
     assert c.post(f"/api/users/{created['id']}/").status_code == 204 and len(mail.outbox) == n + 1
+
+
+def test_an_unused_organisation_can_be_deleted_but_one_in_use_cannot(world):
+    from apps.core.models import AuditLog
+    c = api(world.lead)
+    mistake = c.post("/api/organisations/", {"name": "Added by mistake", "kind": "client"}, format="json").json()
+    assert api(world.assessor).delete(f"/api/organisations/{mistake['id']}/").status_code == 403
+    assert c.delete(f"/api/organisations/{mistake['id']}/").status_code == 204
+    assert not Organisation.objects.filter(pk=mistake["id"]).exists()
+    assert AuditLog.objects.filter(action="delete_organisation").exists()
+    assert c.delete(f"/api/organisations/{mistake['id']}/").status_code == 404
+    r = c.delete(f"/api/organisations/{world.client.pk}/")  # has people and engagements
+    assert r.status_code == 400 and "cannot be deleted" in str(r.json())
+    assert Organisation.objects.filter(pk=world.client.pk).exists()
+    other = Organisation.objects.create(name="Other Firm", kind="consultancy")
+    theirs = Organisation.objects.create(name="Their Client", kind="client", parent=other)
+    assert c.delete(f"/api/organisations/{theirs.pk}/").status_code == 404  # another consultancy's record

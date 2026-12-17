@@ -4,10 +4,11 @@ import DataEditor, { FieldDef } from "../DataEditor";
 import { api, invalidateLookups, useLoad, useLookups } from "../api";
 import { Icon } from "../icons";
 import { Alert, Badge, Field, PageHeader, GroupedTabs, STAGES, Table, statusLabel, ask, can, toast, useAction } from "../ui";
-import { OrganisationsAndPeople } from "./Admin";
+import { Companies, UsersAndAccess } from "./Admin";
 
 const TABS: [string, string][] = [
-  ["organisations", "Organisations & people"],
+  ["organisations", "Companies and funders"],
+  ["people", "Users and access"],
   ["versions", "Versions"],
   ["indicators", "Indicators"],
   ["structure", "Scoring structure"],
@@ -27,7 +28,7 @@ export default function Settings({ tab, onTab }: { tab?: string; onTab: (t: stri
   const [picked, setPicked] = useState<number | null>(null);
   const vlist = versions.data ?? [];
   const current = vlist.find((v) => v.id === picked) ?? vlist.find((v) => v.is_default) ?? vlist[0];
-  const methodologyTab = !["organisations", "versions", "reference"].includes(active);
+  const methodologyTab = !["organisations", "people", "versions", "reference"].includes(active);
   const admin = can("methodology_admin");
 
   return (
@@ -37,7 +38,7 @@ export default function Settings({ tab, onTab }: { tab?: string; onTab: (t: stri
         sub="Everything the diagnostic is built from is data you can change here: who can use it, what is scored, which gates apply and what participants are asked."
       />
       <div className="card tight"><GroupedTabs active={active} onChange={onTab} groups={[
-        { label: "People and access", tabs: TABS.filter(([k]) => k === "organisations") },
+        { label: "People and access", tabs: TABS.filter(([k]) => ["organisations", "people"].includes(k)) },
         { label: "Methodology", tabs: TABS.filter(([k]) => ["versions", "indicators", "structure", "gates", "questions", "rules"].includes(k)) },
         { label: "Reference", tabs: TABS.filter(([k]) => ["legal", "reference"].includes(k)) },
       ]} /></div>
@@ -54,7 +55,8 @@ export default function Settings({ tab, onTab }: { tab?: string; onTab: (t: stri
         </div>
       )}
 
-      {active === "organisations" && <OrganisationsAndPeople />}
+      {active === "organisations" && <Companies />}
+      {active === "people" && <UsersAndAccess />}
       {active === "versions" && <Versions versions={vlist} reload={versions.reload} error={versions.error} admin={admin} onPick={(id) => { setPicked(id); onTab("indicators"); }} />}
       {methodologyTab && current && <MethodologyTabs tab={active} version={current.id} admin={admin} />}
       {active === "reference" && <Reference admin={admin} />}
