@@ -210,3 +210,13 @@ def test_create_user_command_makes_admin_logins_once(world):
     assert User.objects.get(username="a@x.test").check_password("Str0ng-Pass-9x!")  # not changed without --reset
     call_command("create_user", "a@x.test", "--password", "An0ther-Pass-7y!", "--reset")
     assert User.objects.get(username="a@x.test").check_password("An0ther-Pass-7y!")
+
+
+def test_an_administrator_edits_a_users_name_email_and_username(world):
+    c = api(world.lead)
+    r = c.patch(f"/api/users/{world.assessor.pk}/", {"first_name": "Ann", "email": "ann.new@x.test", "username": "ann2"}, format="json")
+    assert r.status_code == 200 and r.json()["username"] == "ann2" and r.json()["first_name"] == "Ann"
+    assert c.patch(f"/api/users/{world.assessor.pk}/", {"username": "rev"}, format="json").status_code == 400  # taken
+    assert c.patch(f"/api/users/{world.assessor.pk}/", {"email": "rev@x.test"}, format="json").status_code == 400
+    assert c.patch(f"/api/users/{world.assessor.pk}/", {"email": "bad"}, format="json").status_code == 400
+    assert api(world.assessor).patch(f"/api/users/{world.assessor.pk}/", {"first_name": "X"}, format="json").status_code == 403
